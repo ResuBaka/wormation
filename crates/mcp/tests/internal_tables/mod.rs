@@ -201,6 +201,45 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
         created,
         "MCP and the shared service return the same row"
     );
+    let update = json!({"table_id":table,"revision":2,
+        "change":{"operation":"update_table","name":"Requests","icon":{"action":"set","id":"clipboard-check"}}});
+    assert!(
+        reader
+            .call_tool(tool("edit_internal_table", update.clone()))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("tables:manage")
+    );
+    let updated = manager
+        .call_tool(tool("edit_internal_table", update))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(updated["schema"]["icon"], "clipboard-check");
+    let rating = manager.call_tool(tool("edit_internal_table", json!({
+        "table_id":table,"revision":3,"change":{"operation":"add_column","column":{
+            "name":"Score","kind":"rating","settings":{"type":"rating","max":8,"glyph":"heart","color":"ffaa11"}
+        }}
+    }))).await.unwrap().structured_content.unwrap();
+    assert_eq!(
+        rating["schema"]["columns"][1]["settings"],
+        json!({"type":"rating","max":8,"glyph":"heart","color":"#FFAA11"})
+    );
+    let list = reader
+        .call_tool(tool("list_internal_tables", json!({})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert!(
+        list["icon_choices"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("clipboard-check"))
+    );
+    assert_eq!(list["tables"][0]["icon"], "clipboard-check");
     reader.cancel().await.unwrap();
     manager.cancel().await.unwrap();
     outsider.cancel().await.unwrap();

@@ -38,6 +38,7 @@ const problem = computed(() => {
       :value="operand.value"
       :readonly="readonly"
       required
+      filter
       @change="emit('change', { ...operand, value: $event })"
     />
     <TableNodeValue
@@ -47,6 +48,7 @@ const problem = computed(() => {
       :value="operand.upper"
       :readonly="readonly"
       required
+      filter
       @change="emit('change', { ...operand, upper: $event })"
     />
   </template>

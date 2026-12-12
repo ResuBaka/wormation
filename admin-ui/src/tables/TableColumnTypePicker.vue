@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { AlignLeft, Braces, Calculator, CalendarClock, CalendarDays, Check, Clock, Coins, Globe, Hash, Link2, ListOrdered, ToggleLeft, Type, type LucideIcon } from '@lucide/vue'
+import { AlignLeft, Braces, Calculator, CalendarClock, CalendarDays, Check, Clock, Coins, Globe, Hash, Link2, ListFilter, ListOrdered, Palette, SquareCheck, Star, ToggleLeft, Type, type LucideIcon } from '@lucide/vue'
 import { useId } from 'vue'
 
 import { Kind, kindLabels } from '@/tables/values'
 
 defineProps<{ disabled: boolean }>()
-const model = defineModel<Kind>({ required: true })
+const model = defineModel<Kind | 'checkbox'>({ required: true })
 const id = useId()
 
 const groups = [
@@ -15,6 +15,9 @@ const groups = [
       { kind: Kind.VARCHAR, icon: Type, example: 'Maya Patel' },
       { kind: Kind.TEXT, icon: AlignLeft, example: 'Please call after 3 pm.' },
       { kind: Kind.BOOLEAN, icon: ToggleLeft, example: 'Yes' },
+      { kind: 'checkbox', icon: SquareCheck, example: 'Checked, unchecked, or empty' },
+      { kind: Kind.SINGLE_SELECT, icon: ListFilter, example: 'Needs review' },
+      { kind: Kind.COLOR, icon: Palette, example: '#2468AC' },
     ],
   },
   {
@@ -24,6 +27,7 @@ const groups = [
       { kind: Kind.BIGINT, icon: ListOrdered, example: '9223372036854775807' },
       { kind: Kind.FLOAT, icon: Calculator, example: '3.14' },
       { kind: Kind.MONEY, icon: Coins, example: '19.9900' },
+      { kind: Kind.RATING, icon: Star, example: '4 out of 5' },
     ],
   },
   {
@@ -42,7 +46,7 @@ const groups = [
       { kind: Kind.JSON, icon: Braces, example: '{"priority":"high"}' },
     ],
   },
-] satisfies { label: string; types: { kind: Exclude<Kind, Kind.UNSPECIFIED>; icon: LucideIcon; example: string }[] }[]
+] satisfies { label: string; types: { kind: Exclude<Kind, Kind.UNSPECIFIED> | 'checkbox'; icon: LucideIcon; example: string }[] }[]
 </script>
 
 <template>
@@ -101,7 +105,7 @@ const groups = [
               <span
                 :id="`${id}-name-${type.kind}`"
                 class="block text-sm leading-5 font-medium"
-              >{{ kindLabels[type.kind] }}</span>
+              >{{ type.kind === 'checkbox' ? 'Checkbox' : kindLabels[type.kind] }}</span>
               <span
                 :id="`${id}-example-${type.kind}`"
                 class="block font-mono text-xs leading-4 break-words text-muted-foreground"

@@ -9,7 +9,7 @@ use crate::{PgPool, Uuid, team};
 use super::{
     Error, FilterClause, FilterCombinator, Filters, Result,
     catalog::{Lock, load, name},
-    rows::check_filter,
+    rows::saved_filter,
     set_timeouts,
 };
 
@@ -70,7 +70,7 @@ pub async fn edit_view(
                     "a saved view allows at most 16 KiB of filter data",
                 ));
             }
-            match &filters {
+            match &mut filters {
                 Filters::Flat(filters) => {
                     if filters.is_empty() || filters.len() > schema.columns.len() {
                         return Err(Error::Invalid(
@@ -84,12 +84,12 @@ pub async fn edit_view(
                                 "provide at most one filter per column".into(),
                             ));
                         }
-                        check_filter(filter, &schema)?;
+                        *filter = saved_filter(filter, &schema)?;
                     }
                 }
                 Filters::Group(group) => {
-                    group.try_map(&mut |filter, path| {
-                        check_filter(filter, &schema)
+                    *group = group.try_map(&mut |filter, path| {
+                        saved_filter(filter, &schema)
                             .map_err(|error| Error::Invalid(format!("{path}: {error}")))
                     })?;
                     if group.combinator == FilterCombinator::And {

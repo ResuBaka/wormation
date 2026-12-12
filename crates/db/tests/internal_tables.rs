@@ -3,6 +3,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use wormation_db::{DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, internal_tables::*};
 
+#[path = "internal_tables/settings.rs"]
+mod settings;
+
 async fn create(pool: &PgPool, name: &str) -> Schema {
     update_schema(
         pool,
@@ -47,6 +50,7 @@ async fn add(
                 length: None,
                 target_table: target,
                 label_column: label,
+                settings: None,
             },
         },
     )
@@ -643,6 +647,7 @@ async fn upgrade_keeps_legacy_row_order_and_appends_new_rows(pool: PgPool) {
         .await
         .unwrap();
     let table = Uuid::from_u128(42);
+    let boolean = Uuid::from_u128(11);
     let first = Uuid::from_u128(u128::MAX - 1);
     let second = Uuid::from_u128(u128::MAX);
     sqlx::query(
@@ -656,15 +661,18 @@ async fn upgrade_keeps_legacy_row_order_and_appends_new_rows(pool: PgPool) {
     sqlx::query(
         "CREATE TABLE tenant_default.it_0000000000000000000000000000002a (
             tenant_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(),
-            revision integer NOT NULL DEFAULT 1, PRIMARY KEY (tenant_id, id)
+            revision integer NOT NULL DEFAULT 1,
+            c_0000000000000000000000000000000b boolean,
+            PRIMARY KEY (tenant_id, id)
         )",
     )
     .execute(&pool)
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO tenant_default.it_0000000000000000000000000000002a (tenant_id, id)
-         VALUES ($1, $2), ($1, $3)",
+        "INSERT INTO tenant_default.it_0000000000000000000000000000002a
+             (tenant_id, id, c_0000000000000000000000000000000b)
+         VALUES ($1, $2, NULL), ($1, $3, false)",
     )
     .bind(TENANT)
     .bind(second)
@@ -672,7 +680,46 @@ async fn upgrade_keeps_legacy_row_order_and_appends_new_rows(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO internal_table_columns
+        (tenant_id,table_id,id,name,key,position,kind)
+        VALUES ($1,$2,$3,'Sent','sent_1',1,'boolean')",
+    )
+    .bind(TENANT)
+    .bind(table)
+    .bind(boolean)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO internal_table_views (tenant_id,table_id,name,filters) VALUES ($1,$2,'Not sent',$3)")
+        .bind(TENANT).bind(table)
+        .bind(json!([{"column":boolean,"operator":"is_false"}]))
+        .execute(&pool).await.unwrap();
     wormation_db::MIGRATOR.run(&pool).await.unwrap();
+    let upgraded = schema(&pool, TENANT, table).await.unwrap();
+    assert!(upgraded.table.icon.is_none());
+    assert!(upgraded.columns[0].settings.is_none());
+    assert_eq!(upgraded.columns[0].key, "sent_1");
+    let filters = list_views(&pool, TENANT, table)
+        .await
+        .unwrap()
+        .remove(0)
+        .filters
+        .0;
+    let selected = page(
+        &pool,
+        table,
+        &RowQuery {
+            filters,
+            ..Default::default()
+        },
+        PAGE_BYTES,
+    )
+    .await
+    .unwrap();
+    assert_eq!(selected.rows.len(), 1);
+    assert_eq!(selected.rows[0].id, first);
+    assert_eq!(selected.rows[0].values.0[&boolean], false);
 
     let initial = page(
         &pool,

@@ -90,12 +90,14 @@ function apply() {
             v-model="value"
             :spec="column.spec"
             label="Filter value"
+            filter
           />
           <TableValueInput
             v-if="operator === Op.RANGE"
             v-model="upper"
             :spec="column.spec"
             label="Upper bound"
+            filter
           />
           <p
             v-if="error"

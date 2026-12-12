@@ -46,6 +46,9 @@ fn kind(input: i32) -> Result<store::Kind, Status> {
         Ok(Time) => store::Kind::Time,
         Ok(Money) => store::Kind::Money,
         Ok(Link) => store::Kind::Link,
+        Ok(Rating) => store::Kind::Rating,
+        Ok(Color) => store::Kind::Color,
+        Ok(SingleSelect) => store::Kind::SingleSelect,
         Err(_) => return Err(Status::invalid_argument("select a column type")),
     })
 }
@@ -66,6 +69,9 @@ fn kind_pb(input: store::Kind) -> i32 {
         Time => pb::InternalColumnKind::Time,
         Money => pb::InternalColumnKind::Money,
         Link => pb::InternalColumnKind::Link,
+        Rating => pb::InternalColumnKind::Rating,
+        Color => pb::InternalColumnKind::Color,
+        SingleSelect => pb::InternalColumnKind::SingleSelect,
     }
     .into()
 }
@@ -75,6 +81,7 @@ fn table_pb(table: store::Table) -> pb::InternalTable {
         id: table.id.to_string(),
         name: table.name,
         revision: table.revision,
+        icon: table.icon,
     }
 }
 
@@ -99,9 +106,118 @@ fn schema_pb(schema: store::Schema) -> pb::InternalTableSchema {
                         .label_column
                         .map(|id| id.to_string())
                         .unwrap_or_default(),
+                    settings: column.settings.map(settings_pb),
                 }),
             })
             .collect(),
+    }
+}
+
+fn settings(input: pb::InternalFieldSettings) -> Result<store::FieldSettings, Status> {
+    use pb::internal_field_settings::Presentation::*;
+    Ok(match input.presentation {
+        Some(Rating(setting)) => store::FieldSettings::Rating {
+            max: setting.max.unwrap_or(5),
+            glyph: match pb::InternalRatingGlyph::try_from(setting.glyph) {
+                Ok(pb::InternalRatingGlyph::Unspecified | pb::InternalRatingGlyph::Star) => {
+                    store::RatingGlyph::Star
+                }
+                Ok(pb::InternalRatingGlyph::Heart) => store::RatingGlyph::Heart,
+                Ok(pb::InternalRatingGlyph::Circle) => store::RatingGlyph::Circle,
+                Err(_) => return Err(Status::invalid_argument("select a rating glyph")),
+            },
+            color: setting.color,
+        },
+        Some(Checkbox(setting)) => store::FieldSettings::Checkbox {
+            glyph: match pb::InternalCheckboxGlyph::try_from(setting.glyph) {
+                Ok(pb::InternalCheckboxGlyph::Unspecified | pb::InternalCheckboxGlyph::Check) => {
+                    store::CheckboxGlyph::Check
+                }
+                Ok(pb::InternalCheckboxGlyph::X) => store::CheckboxGlyph::X,
+                Ok(pb::InternalCheckboxGlyph::Dot) => store::CheckboxGlyph::Dot,
+                Err(_) => return Err(Status::invalid_argument("select a checkbox glyph")),
+            },
+            color: setting.color,
+        },
+        Some(Color(setting)) => store::FieldSettings::Color {
+            swatches: setting
+                .swatches
+                .into_iter()
+                .map(|swatch| store::ColorSwatch {
+                    name: swatch.name,
+                    color: swatch.color,
+                })
+                .collect(),
+        },
+        Some(SingleSelect(setting)) => store::FieldSettings::SingleSelect {
+            options: setting
+                .options
+                .into_iter()
+                .map(|option| store::SelectOption {
+                    key: option.key,
+                    label: option.label,
+                    color: option.color,
+                    archived: option.archived,
+                })
+                .collect(),
+        },
+        None => return Err(Status::invalid_argument("select a field settings type")),
+    })
+}
+
+fn settings_pb(settings: store::FieldSettings) -> pb::InternalFieldSettings {
+    use pb::internal_field_settings::Presentation;
+    let presentation = match settings {
+        store::FieldSettings::Rating { max, glyph, color } => {
+            Presentation::Rating(pb::InternalRatingSettings {
+                max: Some(max),
+                glyph: match glyph {
+                    store::RatingGlyph::Star => pb::InternalRatingGlyph::Star,
+                    store::RatingGlyph::Heart => pb::InternalRatingGlyph::Heart,
+                    store::RatingGlyph::Circle => pb::InternalRatingGlyph::Circle,
+                }
+                .into(),
+                color,
+            })
+        }
+        store::FieldSettings::Checkbox { glyph, color } => {
+            Presentation::Checkbox(pb::InternalCheckboxSettings {
+                glyph: match glyph {
+                    store::CheckboxGlyph::Check => pb::InternalCheckboxGlyph::Check,
+                    store::CheckboxGlyph::X => pb::InternalCheckboxGlyph::X,
+                    store::CheckboxGlyph::Dot => pb::InternalCheckboxGlyph::Dot,
+                }
+                .into(),
+                color,
+            })
+        }
+        store::FieldSettings::Color { swatches } => {
+            Presentation::Color(pb::InternalColorSettings {
+                swatches: swatches
+                    .into_iter()
+                    .map(|swatch| pb::InternalColorSwatch {
+                        name: swatch.name,
+                        color: swatch.color,
+                    })
+                    .collect(),
+            })
+        }
+        store::FieldSettings::SingleSelect { options } => {
+            Presentation::SingleSelect(pb::InternalSingleSelectSettings {
+                options: options
+                    .into_iter()
+                    .map(|option| pb::InternalSelectOption {
+                        key: option.key,
+                        label: option.label,
+                        color: option.color,
+                        archived: option.archived,
+                    })
+                    .collect(),
+            })
+        }
+    };
+    pb::InternalFieldSettings {
+        presentation: Some(presentation),
     }
 }
 
@@ -317,6 +433,10 @@ impl TableService for TableApi {
             .map_err(status)?;
         Ok(Response::new(pb::ListTablesResponse {
             tables: rows.into_iter().map(table_pb).collect(),
+            icon_choices: store::TABLE_ICONS
+                .iter()
+                .map(|icon| (*icon).to_owned())
+                .collect(),
         }))
     }
 
@@ -342,7 +462,23 @@ impl TableService for TableApi {
         use pb::edit_table_request::Change::*;
         let change = match input.change {
             Some(CreateName(name)) => store::SchemaEdit::CreateTable { name },
+            Some(CreateTable(table)) => store::SchemaEdit::CreateTableWithIcon {
+                name: table.name,
+                icon: table.icon,
+            },
             Some(RenameName(name)) => store::SchemaEdit::RenameTable { name },
+            Some(UpdateTable(table)) => {
+                use pb::update_internal_table::IconChange;
+                let icon = match table.icon_change {
+                    Some(IconChange::SetIcon(id)) => Some(store::IconEdit::Set { id }),
+                    Some(IconChange::ClearIcon(true)) => Some(store::IconEdit::Clear),
+                    Some(IconChange::ClearIcon(false)) | None => None,
+                };
+                store::SchemaEdit::UpdateTable {
+                    name: table.name,
+                    icon,
+                }
+            }
             Some(DeleteTable(true)) => store::SchemaEdit::DeleteTable,
             Some(AddColumn(spec)) => store::SchemaEdit::AddColumn {
                 column: store::ColumnSpec {
@@ -351,11 +487,17 @@ impl TableService for TableApi {
                     length: spec.length,
                     target_table: optional_id(&spec.target_table)?,
                     label_column: optional_id(&spec.label_column)?,
+                    settings: spec.settings.map(settings).transpose()?,
                 },
             },
             Some(RenameColumn(column)) => store::SchemaEdit::RenameColumn {
                 column_id: parse_id(&column.id)?,
                 name: column.name,
+            },
+            Some(UpdateColumn(column)) => store::SchemaEdit::UpdateColumn {
+                column_id: parse_id(&column.id)?,
+                name: column.name,
+                settings: column.settings.map(settings).transpose()?,
             },
             Some(DeleteColumnId(id)) => store::SchemaEdit::DeleteColumn {
                 column_id: parse_id(&id)?,

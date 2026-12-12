@@ -10,6 +10,7 @@ import type { InternalTable, InternalTableSchema } from '@/gen/wormation/v1/tabl
 import { useAuthStore } from '@/stores/auth'
 import TableNodeFilters from '@/tables/TableNodeFilters.vue'
 import TableNodeValue from '@/tables/TableNodeValue.vue'
+import TableIcon from '@/tables/TableIcon.vue'
 
 defineProps<{ readonly?: boolean }>()
 const model = defineModel<Config>({ required: true })
@@ -35,6 +36,7 @@ const tableOptions = computed(() => {
   if (tableId.value && !options.some(({ value }) => value === tableId.value)) options.push({ value: tableId.value, label: 'Unavailable table' })
   return options
 })
+const tableIcons = computed(() => new Map(tables.value?.map(({ id, icon }) => [id, icon])))
 const missing = computed(() => {
   if (!schema.value) return []
   const known = new Set(schema.value.columns.map((column) => column.id))
@@ -120,7 +122,26 @@ watch([tableId, () => auth.user?.tenantId], async ([id], _, onCleanup) => {
       :disabled="!tables || readonly"
       aria-label="Internal table"
       @update:model-value="setTable"
-    />
+    >
+      <template #selected="{ option }">
+        <span class="flex min-w-0 items-center gap-2">
+          <TableIcon
+            :icon="tableIcons.get(option.value)"
+            class="size-4 shrink-0"
+          />
+          <span class="truncate">{{ option.label }}</span>
+        </span>
+      </template>
+      <template #option="{ option }">
+        <span class="flex items-center gap-2">
+          <TableIcon
+            :icon="tableIcons.get(option.value)"
+            class="size-4 shrink-0"
+          />
+          {{ option.label }}
+        </span>
+      </template>
+    </SimpleSelect>
     <p
       v-if="listError || schemaError"
       role="alert"
@@ -207,6 +228,7 @@ watch([tableId, () => auth.user?.tenantId], async ([id], _, onCleanup) => {
             :spec="column.spec"
             :label="column.spec.name"
             :value="cells[column.id]"
+            :readonly="readonly"
             @change="setCell(column.id, 'set', $event)"
           />
         </template>

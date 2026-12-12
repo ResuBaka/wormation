@@ -33,6 +33,7 @@ export default {
         'To find requests with priority above 2 that are open or awaiting review, keep All (AND) at the top. Add a Priority condition with Greater than and 2, then choose Add group and set that group to Any (OR).',
         'In the group, add two conditions on Status: Starts with open and Ends with review. These operators ignore case and match the text you enter literally. Use Expression next to a value to read it from the workflow input.',
         'Execute the workflow and open the node’s Output to check the matching rows. If a column is unavailable, choose another column or remove its condition before running again.',
+        'For Rating, use a number; for Color, use a six-digit hex value; and for Checkbox, use true or false. Single select uses an option key. Filters can still match archived keys, but row writes require active options.',
       ],
     },
     {

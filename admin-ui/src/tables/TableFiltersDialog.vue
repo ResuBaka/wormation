@@ -98,6 +98,7 @@ async function submit() {
                   :link-label="`${label} value`"
                   :model-value="gridFilterOperands(condition).value ?? ''"
                   :disabled="applying"
+                  filter
                   @update:model-value="update({ ...gridFilterOperands(condition), value: $event })"
                 />
                 <TableValueInput
@@ -106,6 +107,7 @@ async function submit() {
                   :label="`${label} upper bound`"
                   :model-value="gridFilterOperands(condition).upper ?? ''"
                   :disabled="applying"
+                  filter
                   @update:model-value="update({ ...gridFilterOperands(condition), upper: $event })"
                 />
               </template>

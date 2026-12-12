@@ -1379,7 +1379,7 @@ impl Mcp {
         )
         .await
         .map_err(table_error)?;
-        output(json!({"tables": rows}))
+        output(json!({"tables": rows, "icon_choices": table_store::TABLE_ICONS}))
     }
 
     #[tool(
@@ -1399,7 +1399,7 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Create, rename or delete an internal table or column. Updates and deletes require the current table revision.",
+        description = "Create, rename, update, or delete an internal table or column. List tables for allowed icon IDs. Updates and deletes require the current table revision.",
         annotations(destructive_hint = true, open_world_hint = false)
     )]
     async fn edit_internal_table(

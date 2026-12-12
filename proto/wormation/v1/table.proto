@@ -31,6 +31,63 @@ enum InternalColumnKind {
   INTERNAL_COLUMN_KIND_TIME = 11;
   INTERNAL_COLUMN_KIND_MONEY = 12;
   INTERNAL_COLUMN_KIND_LINK = 13;
+  INTERNAL_COLUMN_KIND_RATING = 14;
+  INTERNAL_COLUMN_KIND_COLOR = 15;
+  INTERNAL_COLUMN_KIND_SINGLE_SELECT = 16;
+}
+
+enum InternalRatingGlyph {
+  INTERNAL_RATING_GLYPH_UNSPECIFIED = 0;
+  INTERNAL_RATING_GLYPH_STAR = 1;
+  INTERNAL_RATING_GLYPH_HEART = 2;
+  INTERNAL_RATING_GLYPH_CIRCLE = 3;
+}
+
+enum InternalCheckboxGlyph {
+  INTERNAL_CHECKBOX_GLYPH_UNSPECIFIED = 0;
+  INTERNAL_CHECKBOX_GLYPH_CHECK = 1;
+  INTERNAL_CHECKBOX_GLYPH_X = 2;
+  INTERNAL_CHECKBOX_GLYPH_DOT = 3;
+}
+
+message InternalRatingSettings {
+  optional int32 max = 1;
+  InternalRatingGlyph glyph = 2;
+  optional string color = 3;
+}
+
+message InternalCheckboxSettings {
+  InternalCheckboxGlyph glyph = 1;
+  optional string color = 2;
+}
+
+message InternalColorSwatch {
+  string color = 1;
+  optional string name = 2;
+}
+
+message InternalColorSettings {
+  repeated InternalColorSwatch swatches = 1;
+}
+
+message InternalSelectOption {
+  string key = 1;
+  string label = 2;
+  optional string color = 3;
+  bool archived = 4;
+}
+
+message InternalSingleSelectSettings {
+  repeated InternalSelectOption options = 1;
+}
+
+message InternalFieldSettings {
+  oneof presentation {
+    InternalRatingSettings rating = 1;
+    InternalColorSettings color = 2;
+    InternalCheckboxSettings checkbox = 3;
+    InternalSingleSelectSettings single_select = 4;
+  }
 }
 
 message InternalColumnSpec {
@@ -40,6 +97,7 @@ message InternalColumnSpec {
   optional int32 length = 3;
   string target_table = 4;
   string label_column = 5;
+  InternalFieldSettings settings = 6;
 }
 
 message InternalColumn {
@@ -52,6 +110,7 @@ message InternalTable {
   string id = 1;
   string name = 2;
   int32 revision = 3;
+  optional string icon = 4;
 }
 
 message InternalTableSchema {
@@ -68,13 +127,38 @@ message InternalRow {
 }
 
 message ListTablesRequest { string search = 1; }
-message ListTablesResponse { repeated InternalTable tables = 1; }
+message ListTablesResponse {
+  repeated InternalTable tables = 1;
+  repeated string icon_choices = 2;
+}
 message GetTableRequest { string table_id = 1; }
 message GetTableResponse { InternalTableSchema schema = 1; }
 
 message RenameInternalColumn {
   string id = 1;
   string name = 2;
+}
+
+message CreateInternalTable {
+  string name = 1;
+  optional string icon = 2;
+}
+
+message UpdateInternalTable {
+  string name = 1;
+  // An absent icon change preserves the current icon.
+  oneof icon_change {
+    string set_icon = 2;
+    bool clear_icon = 3;
+  }
+}
+
+message UpdateInternalColumn {
+  string id = 1;
+  string name = 2;
+  // An absent setting selects the default presentation. Use RenameInternalColumn
+  // to change only the name and keep settings.
+  InternalFieldSettings settings = 3;
 }
 
 message EditTableRequest {
@@ -87,6 +171,9 @@ message EditTableRequest {
     InternalColumnSpec add_column = 6;
     RenameInternalColumn rename_column = 7;
     string delete_column_id = 8;
+    CreateInternalTable create_table = 9;
+    UpdateInternalTable update_table = 10;
+    UpdateInternalColumn update_column = 11;
   }
 }
 message EditTableResponse { InternalTableSchema schema = 1; }

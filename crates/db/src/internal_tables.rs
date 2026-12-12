@@ -1,5 +1,6 @@
 mod catalog;
 mod rows;
+mod settings;
 mod values;
 mod views;
 
@@ -7,9 +8,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
 
 pub use catalog::{
-    Column, ColumnSpec, Schema, SchemaEdit, Table, row_schema, schema, tables, update_schema,
+    Column, ColumnSpec, IconEdit, Schema, SchemaEdit, TABLE_ICONS, Table, row_schema, schema,
+    tables, update_schema,
 };
 pub use rows::{Row, RowPage, edit_rows, get_row, link_labels, list_rows, validate_filter_fields};
+pub use settings::{CheckboxGlyph, ColorSwatch, FieldSettings, RatingGlyph, SelectOption};
 pub use values::Kind;
 pub use views::{View, ViewEdit, edit_view, list_views};
 pub use wormation_engine::internal_table::{

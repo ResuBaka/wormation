@@ -8,17 +8,29 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { InternalColumnSpecSchema, RenameInternalColumnSchema, type EditTableRequest, type InternalTable, type InternalTableSchema } from '@/gen/wormation/v1/table_pb'
+import {
+  InternalCheckboxGlyph, InternalColumnSpecSchema, InternalFieldSettingsSchema, UpdateInternalColumnSchema,
+  UpdateInternalTableSchema, type EditTableRequest, type InternalColumn, type InternalFieldSettings,
+  type InternalTable, type InternalTableSchema, type UpdateInternalTable,
+} from '@/gen/wormation/v1/table_pb'
 import TableColumnTypePicker from '@/tables/TableColumnTypePicker.vue'
-import { isText, Kind } from '@/tables/values'
+import TableFieldSettings from '@/tables/TableFieldSettings.vue'
+import TableIconPicker from '@/tables/TableIconPicker.vue'
+import { isText, Kind, selectOptions } from '@/tables/values'
 
 const props = defineProps<{
   table: InternalTable
-  action: { kind: 'add' } | { kind: 'table' } | { kind: 'column'; id: string; name: string }
+  action: { kind: 'add' } | { kind: 'table' } | { kind: 'column'; column: InternalColumn }
 }>()
 const emit = defineEmits<{ close: []; saved: [schema: InternalTableSchema]; reload: [] }>()
-const name = ref(props.action.kind === 'table' ? props.table.name : props.action.kind === 'column' ? props.action.name : '')
-const kind = ref(Kind.VARCHAR)
+const existingSpec = props.action.kind === 'column' ? props.action.column.spec : undefined
+const name = ref(props.action.kind === 'table' ? props.table.name : existingSpec?.name ?? '')
+const choice = ref<Kind | 'checkbox'>(existingSpec?.kind ?? Kind.VARCHAR)
+const kind = computed(() => choice.value === 'checkbox' ? Kind.BOOLEAN : choice.value)
+const settings = ref<InternalFieldSettings | undefined>(existingSpec?.settings)
+const lockedKeys = new Set(existingSpec ? selectOptions(existingSpec).map(({ key }) => key) : [])
+const icon = ref(props.table.icon)
+const iconChoices = ref<string[]>([])
 const length = ref<number | string>(255)
 const targets = ref<InternalTable[]>([])
 const target = ref('')
@@ -27,17 +39,25 @@ const labelOptions = ref([{ value: 'none', label: 'Use row ID' }])
 const error = ref('')
 const conflict = ref(false)
 const saving = ref(false)
-const title = computed(() => props.action.kind === 'add' ? 'Add column' : props.action.kind === 'table' ? 'Rename table' : 'Rename column')
+const title = computed(() => props.action.kind === 'add' ? 'Add column' : props.action.kind === 'table' ? 'Edit table' : 'Edit column')
 const targetOptions = computed(() => targets.value.filter((table) => table.id !== props.table.id)
   .map((table) => ({ value: table.id, label: table.name })))
 
 onMounted(async () => {
-  if (props.action.kind !== 'add') return
+  if (props.action.kind === 'column') return
   try {
-    targets.value = (await tableClient.listTables({})).tables
+    const response = await tableClient.listTables({})
+    targets.value = response.tables
+    iconChoices.value = response.iconChoices
   } catch (failure) {
     error.value = errorMessage(failure)
   }
+})
+
+watch(choice, (type) => {
+  settings.value = type === 'checkbox'
+    ? create(InternalFieldSettingsSchema, { presentation: { case: 'checkbox', value: { glyph: InternalCheckboxGlyph.CHECK } } })
+    : undefined
 })
 
 watch(target, async (id, _, onCleanup) => {
@@ -61,15 +81,22 @@ async function save() {
   saving.value = true
   error.value = ''
   let change: EditTableRequest['change']
-  if (props.action.kind === 'table') change = { case: 'renameName', value: name.value }
+  if (props.action.kind === 'table') {
+    const iconChange: UpdateInternalTable['iconChange'] | undefined = icon.value === props.table.icon ? undefined
+      : icon.value ? { case: 'setIcon', value: icon.value } : { case: 'clearIcon', value: true }
+    change = { case: 'updateTable', value: create(UpdateInternalTableSchema, { name: name.value, iconChange }) }
+  }
   else if (props.action.kind === 'column') {
-    change = { case: 'renameColumn', value: create(RenameInternalColumnSchema, { id: props.action.id, name: name.value }) }
+    change = { case: 'updateColumn', value: create(UpdateInternalColumnSchema, {
+      id: props.action.column.id, name: name.value, settings: settings.value,
+    }) }
   } else {
     change = { case: 'addColumn', value: create(InternalColumnSpecSchema, {
       name: name.value, kind: kind.value,
       length: kind.value === Kind.VARCHAR ? Number(length.value) : undefined,
       targetTable: kind.value === Kind.LINK ? target.value : '',
       labelColumn: kind.value === Kind.LINK && label.value !== 'none' ? label.value : '',
+      settings: settings.value,
     }) }
   }
   try {
@@ -89,11 +116,14 @@ async function save() {
     :open="true"
     @update:open="(open) => { if (!open && !saving) emit('close') }"
   >
-    <DialogContent :class="action.kind === 'add' ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl' : ''">
+    <DialogContent
+      class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+      :class="{ 'sm:max-w-3xl': action.kind !== 'table' }"
+    >
       <DialogHeader>
         <DialogTitle>{{ title }}</DialogTitle>
         <DialogDescription>
-          {{ action.kind === 'add' ? 'Choose what this column will store. Existing rows start empty.' : 'Renaming preserves existing values and workflow mappings.' }}
+          {{ action.kind === 'add' ? 'Choose what this column will store. Existing rows start empty.' : 'Changes keep the existing table and column bindings.' }}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -107,9 +137,15 @@ async function save() {
           maxlength="100"
           required
         />
+        <TableIconPicker
+          v-if="action.kind === 'table'"
+          v-model="icon"
+          :choices="iconChoices"
+          :disabled="saving"
+        />
         <template v-if="action.kind === 'add'">
           <TableColumnTypePicker
-            v-model="kind"
+            v-model="choice"
             :disabled="saving"
           />
           <div
@@ -145,6 +181,14 @@ async function save() {
             />
           </template>
         </template>
+        <TableFieldSettings
+          v-if="action.kind !== 'table'"
+          :key="kind"
+          v-model="settings"
+          :kind="kind"
+          :locked-keys="lockedKeys"
+          :disabled="saving"
+        />
         <p
           v-if="error"
           role="alert"

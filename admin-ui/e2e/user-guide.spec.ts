@@ -256,6 +256,8 @@ test('illustrated guide tasks preserve editor, library, and table context', asyn
   const newTable = page.getByRole('dialog', { name: 'New table' })
   const tableName = capture ? 'Requests' : 'Guide requests'
   await newTable.getByLabel('Table name').fill(tableName)
+  await newTable.getByLabel('Search table icons').fill('clipboard')
+  await newTable.getByRole('radio', { name: 'Clipboard Check' }).check()
   await newTable.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('button', { name: 'Add column' }).click()
   const newColumn = page.getByRole('dialog', { name: 'Add column' })

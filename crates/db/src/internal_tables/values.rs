@@ -3,7 +3,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Column, Error, Result};
+use super::{Column, Error, FieldSettings, Result, settings};
 
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, JsonSchema,
@@ -25,6 +25,9 @@ pub enum Kind {
     Time,
     Money,
     Link,
+    Rating,
+    Color,
+    SingleSelect,
 }
 
 impl Kind {
@@ -36,6 +39,7 @@ impl Kind {
         matches!(
             self,
             Self::Int
+                | Self::Rating
                 | Self::Bigint
                 | Self::Float
                 | Self::Money
@@ -55,11 +59,11 @@ impl Kind {
 
     pub(super) fn cast(self) -> &'static str {
         match self {
-            Self::Int => "integer",
+            Self::Int | Self::Rating => "integer",
             Self::Bigint => "bigint",
             Self::Float => "double precision",
             Self::Boolean => "boolean",
-            Self::Varchar | Self::Text => "text",
+            Self::Varchar | Self::Text | Self::Color | Self::SingleSelect => "text",
             Self::Json => "jsonb",
             Self::Date => "date",
             Self::Datetime => "timestamp without time zone",
@@ -82,6 +86,14 @@ impl Kind {
 }
 
 pub(super) fn value(column: &Column, input: &Value) -> Result<String> {
+    typed_value(column, input, false)
+}
+
+pub(super) fn filter_value(column: &Column, input: &Value) -> Result<String> {
+    typed_value(column, input, true)
+}
+
+fn typed_value(column: &Column, input: &Value, filter: bool) -> Result<String> {
     let error = |reason: &str| Error::Invalid(format!("{}: {reason}", column.name));
     let string = || input.as_str().ok_or_else(|| error("expected a string"));
     let parse_temporal = |valid: bool, format: &str| {
@@ -97,6 +109,36 @@ pub(super) fn value(column: &Column, input: &Value) -> Result<String> {
             .and_then(|value| i32::try_from(value).ok())
             .map(|value| value.to_string())
             .ok_or_else(|| error("expected a signed 32-bit integer")),
+        Kind::Rating => {
+            let max = if filter {
+                10
+            } else {
+                i64::from(settings::rating_max(column.settings.as_ref()))
+            };
+            input
+                .as_i64()
+                .filter(|value| (1..=max).contains(value))
+                .map(|value| value.to_string())
+                .ok_or_else(|| error(&format!("expected a whole rating from 1 to {max}")))
+        }
+        Kind::Color => settings::normalize_color(string()?)
+            .ok_or_else(|| error("expected a six-digit hex color (#RRGGBB)")),
+        Kind::SingleSelect => {
+            let key = string()?;
+            let Some(FieldSettings::SingleSelect { options }) = &column.settings else {
+                return Err(error("single-select options are unavailable"));
+            };
+            let option = options
+                .iter()
+                .find(|option| option.key == key)
+                .ok_or_else(|| error("unknown single-select option key"))?;
+            if !filter && option.archived {
+                return Err(error(
+                    "that option is archived; choose an active option or restore it",
+                ));
+            }
+            Ok(key.into())
+        }
         Kind::Bigint => string()?
             .parse::<i64>()
             .map(|value| value.to_string())

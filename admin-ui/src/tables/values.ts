@@ -1,4 +1,6 @@
-import { InternalColumnKind as Kind, InternalFilterOperator as Op } from '@/gen/wormation/v1/table_pb'
+import { Check, Dot, X } from '@lucide/vue'
+
+import { InternalCheckboxGlyph, InternalColumnKind as Kind, InternalFilterOperator as Op, type InternalColumnSpec } from '@/gen/wormation/v1/table_pb'
 
 export { Kind, Op }
 
@@ -17,9 +19,31 @@ export const kindLabels: Record<Kind, string> = {
   [Kind.TIME]: 'Time',
   [Kind.MONEY]: 'Money',
   [Kind.LINK]: 'Link to table',
+  [Kind.RATING]: 'Rating',
+  [Kind.COLOR]: 'Color',
+  [Kind.SINGLE_SELECT]: 'Single select',
 }
 
-const ordered = new Set([Kind.INT, Kind.BIGINT, Kind.FLOAT, Kind.DATE, Kind.DATETIME, Kind.TIMESTAMP, Kind.TIME, Kind.MONEY])
+const ordered = new Set([Kind.INT, Kind.BIGINT, Kind.FLOAT, Kind.DATE, Kind.DATETIME, Kind.TIMESTAMP, Kind.TIME, Kind.MONEY, Kind.RATING])
+
+export function normalizeColor(value: string) {
+  return /^#?[0-9a-f]{6}$/i.test(value) ? `#${value.replace(/^#/, '').toUpperCase()}` : undefined
+}
+
+export function checkboxIcon(glyph: InternalCheckboxGlyph) {
+  if (glyph === InternalCheckboxGlyph.X) return X
+  if (glyph === InternalCheckboxGlyph.DOT) return Dot
+  return Check
+}
+
+export function selectOptions(spec: InternalColumnSpec) {
+  const settings = spec.settings?.presentation
+  return settings?.case === 'singleSelect' ? settings.value.options : []
+}
+
+export function columnKindLabel(spec?: InternalColumnSpec) {
+  return spec?.settings?.presentation.case === 'checkbox' ? 'Checkbox' : kindLabels[spec?.kind ?? Kind.UNSPECIFIED]
+}
 
 export function isText(kind: Kind | undefined) {
   return kind === Kind.TEXT || kind === Kind.VARCHAR
@@ -78,13 +102,22 @@ export function encodeValue(value: string, kind: Kind): string {
     JSON.parse(value)
     return value
   }
-  if (kind === Kind.INT || kind === Kind.FLOAT) {
+  if (kind === Kind.INT || kind === Kind.FLOAT || kind === Kind.RATING) {
     const number = Number(value)
+    if (kind === Kind.RATING && (!Number.isInteger(number) || number < 1 || number > 10)) {
+      throw new Error('Enter a whole rating from 1 to 10.')
+    }
     if (!value.trim() || !Number.isFinite(number) || (kind === Kind.INT && !Number.isInteger(number))) {
-      throw new Error(kind === Kind.INT ? 'Enter a whole number.' : 'Enter a finite number.')
+      throw new Error(kind === Kind.FLOAT ? 'Enter a finite number.' : 'Enter a whole number.')
     }
     return JSON.stringify(number)
   }
+  if (kind === Kind.COLOR) {
+    const color = normalizeColor(value)
+    if (!color) throw new Error('Enter a six-digit hex color (#RRGGBB).')
+    return JSON.stringify(color)
+  }
+  if (kind === Kind.SINGLE_SELECT && !value) throw new Error('Choose a single-select option.')
   if (kind === Kind.BOOLEAN) return value === 'true' ? 'true' : 'false'
   if (kind === Kind.DATETIME && value.length === 16) return JSON.stringify(`${value}:00`)
   return JSON.stringify(value)

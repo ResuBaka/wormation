@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { Input } from '@/components/ui/input'
 import type { InternalColumnSpec } from '@/gen/wormation/v1/table_pb'
 import TableValueInput from '@/tables/TableValueInput.vue'
-import { controlValue, encodeValue } from '@/tables/values'
+import { controlValue, encodeValue, Kind, selectOptions } from '@/tables/values'
 
-const props = defineProps<{ spec: InternalColumnSpec; label: string; value: unknown; required?: boolean; readonly?: boolean }>()
+const props = defineProps<{ spec: InternalColumnSpec; label: string; value: unknown; required?: boolean; readonly?: boolean; filter?: boolean }>()
 const emit = defineEmits<{ change: [value: unknown] }>()
 const expression = ref(false)
 const raw = ref('')
 const error = ref('')
+const archived = computed(() => !props.filter && !expression.value && props.spec.kind === Kind.SINGLE_SELECT
+  && selectOptions(props.spec).some(({ key, archived }) => key === raw.value && archived))
 
 watch(() => props.value, (value) => {
   if (props.required && value === undefined) return
@@ -73,15 +75,16 @@ function change(value: string) {
       :spec="spec"
       :label="label"
       :disabled="readonly"
+      :filter="filter"
       :link-label="required ? label : undefined"
       @update:model-value="change"
     />
     <p
-      v-if="error"
+      v-if="error || archived"
       role="alert"
       class="text-xs text-destructive"
     >
-      {{ error }}
+      {{ error || 'This option is archived. Choose an active option or restore it.' }}
     </p>
   </div>
 </template>

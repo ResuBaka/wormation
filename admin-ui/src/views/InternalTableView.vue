@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Code, ConnectError } from '@connectrpc/connect'
-import { ArrowDownRight, ArrowLeft, Bookmark, ChevronLeft, ChevronRight, Ellipsis, Filter, Plus, RotateCw, Table2, Trash2, X } from '@lucide/vue'
+import { ArrowDownRight, ArrowLeft, Bookmark, ChevronLeft, ChevronRight, Ellipsis, Filter, Plus, RotateCw, Trash2, X } from '@lucide/vue'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -16,18 +16,20 @@ import { useAuthStore } from '@/stores/auth'
 import { type GridFilters, gridFilterLeaves, noGridFilters, sameGridFilters, viewFilters } from '@/tables/gridFilters'
 import SaveTableViewDialog from '@/tables/SaveTableViewDialog.vue'
 import TableFiltersDialog from '@/tables/TableFiltersDialog.vue'
+import TableCellValue from '@/tables/TableCellValue.vue'
 import TableGridCellEditor from '@/tables/TableGridCellEditor.vue'
+import TableIcon from '@/tables/TableIcon.vue'
 import TableQuickFilter from '@/tables/TableQuickFilter.vue'
 import TableRowDialog from '@/tables/TableRowDialog.vue'
 import TableSchemaDialog from '@/tables/TableSchemaDialog.vue'
-import { controlValue, isNumeric, Kind, kindLabels } from '@/tables/values'
+import { columnKindLabel, controlValue, isNumeric, Kind, selectOptions } from '@/tables/values'
 
 const props = defineProps<{ id: string }>()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const confirm = useConfirm()
-type SchemaAction = { kind: 'add' } | { kind: 'table' } | { kind: 'column'; id: string; name: string }
+type SchemaAction = { kind: 'add' } | { kind: 'table' } | { kind: 'column'; column: InternalColumn }
 type CellAddress = { row: string; column: string }
 type CellDestination = CellAddress | 'before' | 'after' | 'new'
 const schemaAction = ref<SchemaAction>()
@@ -342,9 +344,15 @@ const canEditCell = computed(() => !loadingRows.value && !deleting.value && !row
 
 function cellValue(row: InternalRow, column: InternalColumn) {
   const encoded = row.valuesJson[column.id]
+  if (column.spec?.settings?.presentation.case === 'checkbox') {
+    return encoded === undefined ? 'Empty' : encoded === 'true' ? 'Checked' : 'Unchecked'
+  }
   if (encoded === undefined) return '—'
   if (column.spec?.kind === Kind.BOOLEAN) return encoded === 'true' ? 'Yes' : 'No'
-  return row.linkLabels[column.id] || controlValue(encoded, column.spec?.kind ?? Kind.UNSPECIFIED)
+  const raw = row.linkLabels[column.id] || controlValue(encoded, column.spec?.kind ?? Kind.UNSPECIFIED)
+  if (column.spec?.kind !== Kind.SINGLE_SELECT) return raw
+  const option = selectOptions(column.spec).find(({ key }) => key === raw)
+  return option ? `${option.label}${option.archived ? ' (Archived)' : ''}` : raw
 }
 
 function startCell(row: InternalRow, column: InternalColumn) {
@@ -583,9 +591,9 @@ async function removeRow(row: InternalRow) {
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
           <div class="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary-text">
-            <Table2
+            <TableIcon
+              :icon="schema.table.icon"
               class="size-4.5"
-              aria-hidden="true"
             />
           </div>
           <h1 class="min-w-0 break-words text-xl font-semibold tracking-tight sm:text-2xl">
@@ -622,7 +630,7 @@ async function removeRow(row: InternalRow) {
                   class="cursor-default rounded-sm px-2 py-1.5 text-sm outline-none data-highlighted:bg-muted"
                   @select="schemaAction = { kind: 'table' }"
                 >
-                  Rename table
+                  Edit table
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   class="cursor-default rounded-sm px-2 py-1.5 text-sm outline-none data-highlighted:bg-muted"
@@ -774,7 +782,7 @@ async function removeRow(row: InternalRow) {
                         {{ column.spec?.name }}
                       </div>
                       <div class="truncate text-[0.6875rem] leading-4 text-muted-foreground">
-                        {{ kindLabels[column.spec?.kind ?? Kind.UNSPECIFIED] }}
+                        {{ columnKindLabel(column.spec) }}
                       </div>
                     </div>
                     <div class="flex shrink-0 items-center gap-px">
@@ -817,9 +825,9 @@ async function removeRow(row: InternalRow) {
                           >
                             <DropdownMenuItem
                               class="cursor-default rounded-sm px-2 py-1.5 text-sm outline-none data-highlighted:bg-muted"
-                              @select="schemaAction = { kind: 'column', id: column.id, name: column.spec?.name ?? '' }"
+                              @select="schemaAction = { kind: 'column', column }"
                             >
-                              Rename column
+                              Edit column
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               class="cursor-default rounded-sm px-2 py-1.5 text-sm outline-none data-highlighted:bg-muted"
@@ -914,6 +922,7 @@ async function removeRow(row: InternalRow) {
                       :data-cell-column="column.id"
                       :tabindex="tabStop?.row === row.id && tabStop.column === column.id ? 0 : -1"
                       :aria-label="`Edit ${column.spec.name}`"
+                      :aria-description="cellValue(row, column)"
                       :aria-disabled="!canEditCell"
                       @mousedown="activeCell && $event.preventDefault()"
                       @focus="!activeCell && (selectedCell = { row: row.id, column: column.id })"
@@ -922,7 +931,11 @@ async function removeRow(row: InternalRow) {
                       @keydown.f2.prevent="startCell(row, column)"
                       @keydown.delete.prevent="clearSelectedCell(row, column)"
                     >
-                      {{ cellValue(row, column) }}
+                      <TableCellValue
+                        :spec="column.spec"
+                        :encoded="row.valuesJson[column.id]"
+                        :text="cellValue(row, column)"
+                      />
                     </button>
                     <RouterLink
                       v-if="column.spec?.targetTable && row.valuesJson[column.id] && !gridLocked"
@@ -944,7 +957,13 @@ async function removeRow(row: InternalRow) {
                     <span
                       v-else-if="!auth.editor"
                       class="block truncate px-2.5 leading-9"
-                    >{{ cellValue(row, column) }}</span>
+                    >
+                      <TableCellValue
+                        :spec="column.spec"
+                        :encoded="row.valuesJson[column.id]"
+                        :text="cellValue(row, column)"
+                      />
+                    </span>
                   </div>
                 </TableCell>
                 <TableCell

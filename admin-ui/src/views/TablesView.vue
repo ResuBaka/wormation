@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
+import { create } from '@bufbuild/protobuf'
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -8,8 +9,10 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { registerQuickActions } from '@/composables/useQuickActions'
-import type { InternalTable } from '@/gen/wormation/v1/table_pb'
+import { CreateInternalTableSchema, type InternalTable } from '@/gen/wormation/v1/table_pb'
 import { useAuthStore } from '@/stores/auth'
+import TableIcon from '@/tables/TableIcon.vue'
+import TableIconPicker from '@/tables/TableIconPicker.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -20,10 +23,13 @@ const loading = ref(false)
 const creating = ref(false)
 const saving = ref(false)
 const name = ref('')
+const icon = ref<string>()
+const iconChoices = ref<string[]>([])
 const createError = ref('')
 
 function openCreate() {
   name.value = ''
+  icon.value = undefined
   createError.value = ''
   creating.value = true
 }
@@ -39,7 +45,10 @@ watch([search, () => auth.user?.tenantId], async (_, __, onCleanup) => {
   error.value = ''
   try {
     const response = await tableClient.listTables({ search: search.value }, { signal: abort.signal })
-    if (!abort.signal.aborted) tables.value = response.tables
+    if (!abort.signal.aborted) {
+      tables.value = response.tables
+      iconChoices.value = response.iconChoices
+    }
   } catch (failure) {
     if (!abort.signal.aborted) error.value = errorMessage(failure)
   } finally {
@@ -51,7 +60,9 @@ async function createTable() {
   saving.value = true
   createError.value = ''
   try {
-    const { schema } = await tableClient.editTable({ change: { case: 'createName', value: name.value } })
+    const { schema } = await tableClient.editTable({
+      change: { case: 'createTable', value: create(CreateInternalTableSchema, { name: name.value, icon: icon.value }) },
+    })
     if (schema?.table) {
       creating.value = false
       await router.push({ name: 'internal-table', params: { id: schema.table.id } })
@@ -118,9 +129,13 @@ async function createTable() {
         :key="table.id"
       >
         <RouterLink
-          class="block px-4 py-3 font-medium hover:bg-muted"
+          class="flex items-center gap-2 px-4 py-3 font-medium hover:bg-muted"
           :to="{ name: 'internal-table', params: { id: table.id } }"
         >
+          <TableIcon
+            :icon="table.icon"
+            class="size-4 text-muted-foreground"
+          />
           {{ table.name }}
         </RouterLink>
       </li>
@@ -141,6 +156,11 @@ async function createTable() {
             placeholder="Table name"
             maxlength="100"
             required
+          />
+          <TableIconPicker
+            v-model="icon"
+            :choices="iconChoices"
+            :disabled="saving"
           />
           <p
             v-if="createError"

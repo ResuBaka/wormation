@@ -1,20 +1,45 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{AssertSqlSafe, PgExecutor, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, PgExecutor, Postgres, Transaction, types::Json};
 
 use crate::{PgPool, Uuid, team};
 
-use super::{Error, Kind, Result, set_timeouts};
+use super::{Error, FieldSettings, Kind, Result, set_timeouts, settings};
 
 const TABLE_LIMIT: i64 = 50;
 const COLUMN_LIMIT: usize = 64;
+pub const TABLE_ICONS: &[&str] = &[
+    "archive",
+    "book-text",
+    "box",
+    "calendar-days",
+    "clipboard-check",
+    "database",
+    "file-text",
+    "folder",
+    "folder-lock",
+    "globe",
+    "inbox",
+    "layers",
+    "list",
+    "mail",
+    "message-square",
+    "package",
+    "shield-check",
+    "sparkles",
+    "table-2",
+    "tags",
+    "workflow",
+];
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Table {
     pub id: Uuid,
     pub name: String,
     pub revision: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(skip)]
     pub(super) next_column: i32,
     #[serde(skip)]
@@ -30,6 +55,9 @@ pub struct Column {
     pub length: Option<i32>,
     pub target_table: Option<Uuid>,
     pub label_column: Option<Uuid>,
+    #[sqlx(json(nullable))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<FieldSettings>,
 }
 
 #[derive(Debug, Serialize)]
@@ -58,17 +86,49 @@ pub struct ColumnSpec {
     pub length: Option<i32>,
     pub target_table: Option<Uuid>,
     pub label_column: Option<Uuid>,
+    pub settings: Option<FieldSettings>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum IconEdit {
+    Set { id: String },
+    Clear,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum SchemaEdit {
-    CreateTable { name: String },
-    RenameTable { name: String },
+    CreateTable {
+        name: String,
+    },
+    CreateTableWithIcon {
+        name: String,
+        icon: Option<String>,
+    },
+    RenameTable {
+        name: String,
+    },
+    UpdateTable {
+        name: String,
+        icon: Option<IconEdit>,
+    },
     DeleteTable,
-    AddColumn { column: ColumnSpec },
-    RenameColumn { column_id: Uuid, name: String },
-    DeleteColumn { column_id: Uuid },
+    AddColumn {
+        column: ColumnSpec,
+    },
+    RenameColumn {
+        column_id: Uuid,
+        name: String,
+    },
+    UpdateColumn {
+        column_id: Uuid,
+        name: String,
+        settings: Option<FieldSettings>,
+    },
+    DeleteColumn {
+        column_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -105,7 +165,7 @@ pub async fn tables(pool: &PgPool, tenant: Uuid, search: &str) -> Result<Vec<Tab
         ));
     }
     Ok(sqlx::query_as(
-        "SELECT id, name, revision, next_column, row_count FROM internal_tables
+        "SELECT id, name, revision, icon, next_column, row_count FROM internal_tables
          WHERE tenant_id = $1 AND strpos(lower(name), lower($2)) > 0 ORDER BY lower(name), id",
     )
     .bind(tenant)
@@ -146,7 +206,7 @@ pub(super) async fn load(
     macro_rules! query {
         ($lock:literal) => {
             concat!(
-                "SELECT t.id, t.name, t.revision, t.next_column, t.row_count, n.nspname::text
+                "SELECT t.id, t.name, t.revision, t.icon, t.next_column, t.row_count, n.nspname::text
                  FROM internal_tables t JOIN pg_class c ON c.oid = t.tableoid
                  JOIN pg_namespace n ON n.oid = c.relnamespace
                  WHERE t.tenant_id = $1 AND t.id = $2 ",
@@ -171,7 +231,7 @@ pub(super) async fn load(
     .await?
     .ok_or(Error::Missing("table"))?;
     let columns = sqlx::query_as(
-        "SELECT id, name, key, kind, length, target_table, label_column FROM internal_table_columns
+        "SELECT id, name, key, kind, length, target_table, label_column, settings FROM internal_table_columns
          WHERE tenant_id = $1 AND table_id = $2 ORDER BY position",
     )
     .bind(tenant)
@@ -197,13 +257,23 @@ pub async fn update_schema(
     set_timeouts(&mut tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('wormation.internal_tables:' || $1::uuid::text, 0))")
         .bind(tenant).execute(&mut *tx).await?;
-    if let SchemaEdit::CreateTable { name: input } = edit {
+    if matches!(
+        edit,
+        SchemaEdit::CreateTable { .. } | SchemaEdit::CreateTableWithIcon { .. }
+    ) {
         if table.is_some() || revision.is_some() {
             return Err(Error::Invalid(
                 "omit the table ID and revision when creating a table".into(),
             ));
         }
-        let created = create(&mut tx, tenant, actor, name(&input)?).await?;
+        let (input, icon) = match &edit {
+            SchemaEdit::CreateTable { name } => (name, None),
+            SchemaEdit::CreateTableWithIcon { name, icon } => {
+                (name, icon.as_deref().map(icon_id).transpose()?)
+            }
+            _ => unreachable!("creation variant checked above"),
+        };
+        let created = create(&mut tx, tenant, actor, name(input)?, icon).await?;
         tx.commit().await?;
         return Ok(Some(created));
     }
@@ -227,6 +297,23 @@ pub async fn update_schema(
                 .execute(&mut *tx)
                 .await?;
             ("table.rename", None, false)
+        }
+        SchemaEdit::UpdateTable { name: input, icon } => {
+            let icon = match &icon {
+                Some(IconEdit::Set { id }) => Some(icon_id(id)?),
+                Some(IconEdit::Clear) => None,
+                None => current.table.icon.as_deref(),
+            };
+            sqlx::query(
+                "UPDATE internal_tables SET name = $3, icon = $4 WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(tenant)
+            .bind(table)
+            .bind(name(&input)?)
+            .bind(icon)
+            .execute(&mut *tx)
+            .await?;
+            ("table.update", None, false)
         }
         SchemaEdit::DeleteTable => {
             if let Some((source, column)) = inbound_links(&mut *tx, tenant, table).await?.first() {
@@ -257,6 +344,35 @@ pub async fn update_schema(
                 .bind(tenant).bind(table).bind(column_id).bind(name(&input)?).execute(&mut *tx).await?;
             ("table.column.rename", Some(column_id), false)
         }
+        SchemaEdit::UpdateColumn {
+            column_id,
+            name: input,
+            settings,
+        } => {
+            let column = current.column(column_id)?;
+            let settings = settings::validate(column.kind, settings, column.settings.as_ref())?;
+            let max = settings::rating_max(settings.as_ref());
+            if column.kind == Kind::Rating && max < settings::rating_max(column.settings.as_ref()) {
+                let column = column_sql(column_id);
+                let out_of_range: bool = sqlx::query_scalar(AssertSqlSafe(format!(
+                    "SELECT EXISTS (SELECT 1 FROM {} WHERE tenant_id = $1 AND {column} > $2)",
+                    current.relation
+                )))
+                .bind(tenant)
+                .bind(max)
+                .fetch_one(&mut *tx)
+                .await?;
+                if out_of_range {
+                    return Err(Error::Conflict(format!(
+                        "update ratings above {max} before lowering the maximum"
+                    )));
+                }
+            }
+            sqlx::query("UPDATE internal_table_columns SET name = $4, settings = $5 WHERE tenant_id = $1 AND table_id = $2 AND id = $3")
+                .bind(tenant).bind(table).bind(column_id).bind(name(&input)?)
+                .bind(settings.map(Json)).execute(&mut *tx).await?;
+            ("table.column.update", Some(column_id), false)
+        }
         SchemaEdit::DeleteColumn { column_id } => {
             current.column(column_id)?;
             let column = column_sql(column_id);
@@ -270,7 +386,7 @@ pub async fn update_schema(
                 .bind(tenant).bind(table).bind(column_id).execute(&mut *tx).await?;
             ("table.column.delete", Some(column_id), false)
         }
-        SchemaEdit::CreateTable { .. } => {
+        SchemaEdit::CreateTable { .. } | SchemaEdit::CreateTableWithIcon { .. } => {
             unreachable!("creation is handled before loading the schema")
         }
     };
@@ -299,11 +415,22 @@ pub async fn update_schema(
     Ok(saved)
 }
 
+fn icon_id(icon: &str) -> Result<&str> {
+    if TABLE_ICONS.contains(&icon) {
+        Ok(icon)
+    } else {
+        Err(Error::Invalid(
+            "select an icon from the table icon catalog".into(),
+        ))
+    }
+}
+
 async fn create(
     tx: &mut Transaction<'_, Postgres>,
     tenant: Uuid,
     actor: Option<Uuid>,
     name: &str,
+    icon: Option<&str>,
 ) -> Result<Schema> {
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM internal_tables WHERE tenant_id = $1")
@@ -314,10 +441,11 @@ async fn create(
         return Err(Error::Limit("a tenant can have at most 50 internal tables"));
     }
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO internal_tables (tenant_id, name) VALUES ($1, $2) RETURNING id",
+        "INSERT INTO internal_tables (tenant_id, name, icon) VALUES ($1, $2, $3) RETURNING id",
     )
     .bind(tenant)
     .bind(name)
+    .bind(icon)
     .fetch_one(&mut **tx)
     .await?;
     let schema = load(tx, tenant, id, Lock::Read).await?;
@@ -361,6 +489,7 @@ async fn add_column(
         return Err(Error::Limit("a table can have at most 64 active columns"));
     }
     let name = name(&spec.name)?;
+    let settings = settings::validate(spec.kind, spec.settings, None)?;
     let length = match (spec.kind, spec.length) {
         (Kind::Varchar, Some(length @ 1..=4096)) => Some(length),
         (Kind::Varchar, None) => Some(255),
@@ -414,10 +543,11 @@ async fn add_column(
     let column = column_sql(id);
     let sql_type = spec.kind.sql_type(length);
     sqlx::query(
-        "INSERT INTO internal_table_columns (tenant_id, table_id, id, name, key, position, kind, length, target_table, label_column)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        "INSERT INTO internal_table_columns (tenant_id, table_id, id, name, key, position, kind, length, target_table, label_column, settings)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     ).bind(tenant).bind(schema.table.id).bind(id).bind(name).bind(key).bind(position)
-        .bind(spec.kind).bind(length).bind(spec.target_table).bind(spec.label_column).execute(&mut **tx).await?;
+        .bind(spec.kind).bind(length).bind(spec.target_table).bind(spec.label_column)
+        .bind(settings.map(Json)).execute(&mut **tx).await?;
     sqlx::query(AssertSqlSafe(format!(
         "ALTER TABLE {} ADD COLUMN {column} {sql_type}",
         schema.relation

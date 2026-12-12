@@ -93,7 +93,7 @@ pub(super) fn check_filter(filter: &Filter, schema: &Schema) -> Result<CheckedFi
     use FilterOperator::*;
     let column = filter_column(filter, schema)?;
     let filter_value = if filter.operator.takes_value() {
-        values::value(column, &filter.value)?
+        values::filter_value(column, &filter.value)?
     } else {
         String::new()
     };
@@ -108,11 +108,21 @@ pub(super) fn check_filter(filter: &Filter, schema: &Schema) -> Result<CheckedFi
         operator: filter.operator,
         value: filter_value,
         upper: if filter.operator == Range {
-            values::value(column, &filter.upper)?
+            values::filter_value(column, &filter.upper)?
         } else {
             String::new()
         },
     })
+}
+
+pub(super) fn saved_filter(filter: &Filter, schema: &Schema) -> Result<Filter> {
+    let checked = check_filter(filter, schema)?;
+    let mut filter = filter.clone();
+    if filter.operator == FilterOperator::Equal && schema.column(filter.column)?.kind == Kind::Color
+    {
+        filter.value = Value::String(checked.value);
+    }
+    Ok(filter)
 }
 
 #[derive(Serialize, Deserialize)]

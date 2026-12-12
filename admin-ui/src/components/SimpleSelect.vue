@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-export type Option = { value: string; label: string }
+export type Option = { value: string; label: string; disabled?: boolean }
 
 defineOptions({ inheritAttrs: false })
-defineProps<{ options: Option[]; placeholder?: string; id?: string; size?: 'sm' | 'default'; disabled?: boolean }>()
+const props = defineProps<{ options: Option[]; placeholder?: string; id?: string; size?: 'sm' | 'default'; disabled?: boolean }>()
 const model = defineModel<string | undefined>()
+const selected = computed(() => props.options.find(({ value }) => value === model.value))
 </script>
 
 <template>
@@ -20,15 +23,33 @@ const model = defineModel<string | undefined>()
       :size="size ?? 'sm'"
       class="w-full"
     >
-      <SelectValue :placeholder="placeholder ?? 'Select…'" />
+      <SelectValue
+        v-if="$slots.selected && selected"
+        :placeholder="placeholder ?? 'Select…'"
+      >
+        <slot
+          name="selected"
+          :option="selected"
+        />
+      </SelectValue>
+      <SelectValue
+        v-else
+        :placeholder="placeholder ?? 'Select…'"
+      />
     </SelectTrigger>
     <SelectContent>
       <SelectItem
         v-for="o in options"
         :key="o.value"
         :value="o.value"
+        :disabled="o.disabled"
       >
-        {{ o.label }}
+        <slot
+          name="option"
+          :option="o"
+        >
+          {{ o.label }}
+        </slot>
       </SelectItem>
     </SelectContent>
   </Select>

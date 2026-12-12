@@ -9,6 +9,7 @@ export default {
       steps: [
         'Select a cell to edit it, or focus it with the keyboard and press Enter. Press Enter to save a text edit, Tab to save and move to the next cell, or Escape to cancel.',
         'Use Add row to enter a new record at the end of the grid. If someone else edits the same row, use Reload row before you try again.',
+        'Use marks or a number for Rating, pick a swatch or type a hex value for Color, and choose an option for Single select. Checkbox has three states: Empty, Checked, and Unchecked. Use Clear cell to return any of these fields to Empty.',
       ],
       figures: [{
         file: 'table-cell.png',
@@ -38,7 +39,8 @@ export default {
       title: 'Manage columns',
       paragraphs: [
         'Tenant administrators can use the plus in the header to add a column. Use Link to table when a field should select a record from another table.',
-        'Column types determine the editors and filters available. Editors can save a filtered view for the tenant.',
+        'Use Edit column to set a rating scale or glyph, add color swatches, change a Yes / No field to a checkbox, or organize single-select options. Lower a rating maximum only after updating any scores above the new maximum.',
+        'Single-select keys are permanent after saving and are used in workflows. Archiving an option keeps existing cells and saved filters working but prevents new assignments. Restore it to make it available again.',
       ],
     },
   ],

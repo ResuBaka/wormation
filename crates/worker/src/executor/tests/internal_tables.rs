@@ -22,6 +22,172 @@ const WRITER: Authority = Authority {
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn configured_table_fields_execute_literal_and_expression_writes_and_grouped_pages(
+    pool: PgPool,
+) {
+    let mut table = table(&pool, "Feedback workflow").await;
+    for (name, kind, settings) in [
+        ("Score", Kind::Rating, Value::Null),
+        ("Color", Kind::Color, Value::Null),
+        ("Reviewed", Kind::Boolean, json!({"type":"checkbox"})),
+        (
+            "Status",
+            Kind::SingleSelect,
+            json!({"type":"single_select","options":[
+                {"key":"needs_review","label":"Needs review"},{"key":"ready","label":"Ready"}
+            ]}),
+        ),
+    ] {
+        table = tables::update_schema(
+            &pool,
+            TENANT,
+            None,
+            Some(table.table.id),
+            Some(table.table.revision),
+            SchemaEdit::AddColumn {
+                column: ColumnSpec {
+                    name: name.into(),
+                    kind,
+                    settings: serde_json::from_value(settings).unwrap(),
+                    length: None,
+                    target_table: None,
+                    label_column: None,
+                },
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+    let [score, color, reviewed, status] = <[Uuid; 4]>::try_from(
+        table
+            .columns
+            .iter()
+            .map(|column| column.id)
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let id = table.table.id;
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let graph = |config| FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", Value::Null),
+            node("sheet", KIND, config),
+        ],
+        edges: vec![Edge::new("start", "sheet")],
+    };
+    let create = graph(json!({"tableId":id,"operation":"create","values":{
+        (score.to_string()):"{{ $json.rating }}",
+        (color.to_string()):"{{ $json.accent }}",
+        (reviewed.to_string()):false,
+        (status.to_string()):"needs_review"
+    }}));
+    let flow = flows::save_version(
+        &pool,
+        &registry,
+        TENANT,
+        flows::Save {
+            id: None,
+            name: "Configured fields",
+            definition: &create,
+            enabled: false,
+            settings: None,
+            expected_updated_at: None,
+        },
+        versions::Edit {
+            table_authority: WRITER,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let run = async |draft: &FlowDefinition, input: Value| {
+        let run = runs::start_authorized(
+            &pool,
+            &registry,
+            TENANT,
+            runs::Start {
+                flow: flow.id,
+                draft: Some(draft),
+                trace_detail: false,
+                trigger_node: None,
+                target_node: None,
+                stop_before_target: false,
+                reuse_run: None,
+                historical: None,
+                breakpoint_nodes: &[],
+                settings: None,
+                input: &input,
+            },
+            WRITER,
+        )
+        .await
+        .unwrap();
+        let claim = queue::claim_next(&pool, "configured-table")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(claim.id, run);
+        assert_eq!(execute_parallel(&pool, claim).await, Outcome::Succeeded);
+        run
+    };
+    let made = run(&create, json!([
+        {"rating":4,"accent":"1166aa"},{"rating":3,"accent":"#1166AA"},{"rating":1,"accent":"1166aa"}
+    ])).await;
+    let output = queue::port_items(&pool, TENANT, made, "sheet", MAIN)
+        .await
+        .unwrap();
+    assert_eq!(output.len(), 3);
+    let values = |record: &Value| {
+        table
+            .columns
+            .iter()
+            .map(|column| record[&column.key].clone())
+            .collect::<Vec<_>>()
+    };
+    for (record, score) in output.iter().zip([4, 3, 1]) {
+        assert_eq!(
+            values(record),
+            [
+                json!(score),
+                json!("#1166AA"),
+                json!(false),
+                json!("needs_review")
+            ]
+        );
+    }
+    let list = graph(
+        json!({"tableId":id,"limit":1,"cursor":"{{ $json.cursor }}","filters":{
+            "combinator":"and", "children":[
+                {"column":score,"operator":"range","value":"{{ $json.minimum }}","upper":10},
+                {"combinator":"or","children":[
+                    {"column":color,"operator":"equal","value":"1166aa"},
+                    {"column":status,"operator":"equal","value":"ready"}
+                ]},
+                {"column":reviewed,"operator":"is_false"}
+            ]
+        }}),
+    );
+    let mut cursor = Value::Null;
+    for expected in &output[..2] {
+        let page = run(&list, json!({"minimum":2,"cursor":cursor})).await;
+        assert_eq!(
+            queue::port_items(&pool, TENANT, page, "sheet", MAIN)
+                .await
+                .unwrap()
+                .as_slice(),
+            std::slice::from_ref(expected)
+        );
+        cursor = queue::port_items(&pool, TENANT, page, "sheet", "page")
+            .await
+            .unwrap()[0]["nextCursor"]
+            .clone();
+    }
+    assert!(cursor.is_null());
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn pages_grouped_table_filters_with_resolved_operands(pool: PgPool) {
     let table = column(
         &pool,
@@ -226,6 +392,7 @@ async fn column(
                 length: None,
                 target_table: target,
                 label_column: None,
+                settings: None,
             },
         },
     )

@@ -7,7 +7,10 @@ credential. Tables belong to a tenant and are shared across its environments.
 
 == Manage tables and rows
 
-. Choose *New table*. Use the *+* at the end of the headers to add a column.
+. Choose *New table* and optionally pick an icon. Use *Edit table* to change
+  the name or icon, or select *Default table icon* to clear it. The icon
+  appears in the table list and the Internal Table node picker.
+  Use the *+* at the end of the headers to add a column.
   The type picker groups related types and shows an example of each. New columns default to
   *Short text* with a 255-character limit and leave existing rows empty.
   Renaming a table or column keeps bookmarks and mappings.
@@ -46,6 +49,28 @@ also support equality, ordering and inclusive ranges; text matching ignores
 case and treats wildcard characters literally. JSON equality compares the whole
 value. Short text uses `varchar` with a configurable limit of 1–4096 characters.
 
+=== Configure ratings, colors, checkboxes, and choices
+
+Open *Edit column* in the column's actions to change its settings.
+
+* *Rating* stores a whole number from 1 through its configured maximum
+  (2–10, default 5). Choose a glyph and an optional color. Click a mark or
+  enter a number to set the rating. Clear the cell to leave it unrated.
+  Update any values above a proposed maximum before lowering the scale.
+  Rating filters accept 1–10 even if the current scale is smaller.
+* *Color* stores uppercase `#RRGGBB`. Use the palette, the color picker, or
+  type six hex digits with or without `#`. Add up to 24 named or unnamed
+  custom swatches. Removing or recoloring a swatch does not change any cells.
+* *Checkbox* stores the same Boolean as *Yes / No*. Switch between those
+  presentations without rewriting values. Customize the checked glyph and
+  color. Checked (`true`), unchecked (`false`), and empty are distinct.
+* *Single select* stores one option key, such as `needs_review`. Create at
+  least one active option; you can keep up to 100 options including archived
+  ones. Edit labels and colors or reorder options without changing their keys.
+  Archive unused options to hide them from new assignments. Existing cells
+  keep their values and saved filters still match; restore the option to
+  assign it again. A key cannot be edited or removed after it is saved.
+
 == Use tables from a workflow
 
 Add an *Internal Table* node and select the operation and table. Use the
@@ -53,6 +78,10 @@ type-aware fields to set values, clear cells or add filters. Row IDs and revisio
 filter values, cell values and cursors can be expressions. The operation, table
 and mapped column IDs are fixed in the definition. Assignments use those IDs;
 outputs use the immutable keys shown beside the column names.
+For these field types the outputs contain raw values: rating numbers, hex color
+strings, Booleans, and single-select keys. Table icons, option labels, and swatches
+are display settings. List filters can match archived option keys; Create and
+Update reject assignments of archived keys, including from expressions.
 
 * *List rows* evaluates mappings on the first input item and returns one page on
   `main`, with one item per row. The `page` port always returns `{rowsReturned, hasMore, nextCursor}`,
@@ -140,3 +169,8 @@ views with `ListViews`. For grouped filters, use `ListRowsWithFilterGroup`,
 `ListFilterViews`, and `CreateFilterView`; use `EditView` to delete a view of
 either kind. Upgrade all servers before saving grouped views. Downgrading the
 server while grouped views are stored is unsupported.
+
+Upgrade the server and every worker before using ratings, colors, checkboxes,
+single-select fields, or field settings. Earlier workers cannot interpret the
+new kinds or enforce the settings. Downgrading after using the new kinds is
+unsupported.

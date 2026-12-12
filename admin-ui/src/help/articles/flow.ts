@@ -119,6 +119,16 @@ export default {
       ],
     },
     {
+      title: 'Schedule a Postiz post after review',
+      id: 'postiz-scheduling',
+      steps: [
+        'In Postiz, select an HTTP Header credential for the API origin. The header must be Authorization and its value is the raw API key from Postiz.',
+        'Enter the selected channel’s Integration ID, Post text, and a future Scheduled at time with a UTC offset. Fill in Provider settings if your channel requires them.',
+        'To require review, connect the approved port of Approval to Postiz. Use one input item. After approval, open Output for the scheduled post ID and UTC time.',
+      ],
+      paragraphs: ['If the scheduling result is unknown, check the Postiz calendar before running it again.'],
+    },
+    {
       title: 'Read repository details and files from Forgejo',
       id: 'forgejo-repository',
       steps: [

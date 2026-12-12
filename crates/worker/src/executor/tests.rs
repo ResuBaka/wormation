@@ -17,6 +17,7 @@ mod file_conversion;
 mod flow_packages;
 mod interactive_debug;
 mod internal_tables;
+mod postiz;
 mod screen_text;
 mod serial_batches;
 mod ssh_command;

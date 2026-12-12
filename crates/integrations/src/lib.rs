@@ -11,6 +11,7 @@ mod http;
 mod imap;
 mod kv;
 mod mqtt;
+mod postiz;
 mod rss;
 mod s3;
 mod sftp;
@@ -86,6 +87,7 @@ pub fn register(
     external_agent::register(registry, network);
     google_calendar::register(registry, network);
     google_drive::register(registry, pool.clone(), network);
+    postiz::register(registry, network);
     database::register(registry);
     brokers::register(registry);
     events::register(registry);

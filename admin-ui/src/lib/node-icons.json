@@ -341,6 +341,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "calendar-plus",
+    "kind": "integration.postiz"
+  },
+  {
+    "category": "Integrations",
     "icon": "brand:redis",
     "kind": "integration.redis"
   },

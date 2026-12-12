@@ -52,6 +52,7 @@ their owners and are used only to show which service a node connects to.
 |Google Sheets |Read cells or append rows. Use an OAuth 2 Authorization Code credential.
 |Gmail |List, get, or send messages. Use an OAuth 2 Authorization Code credential.
 |GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests. Forgejo also reads repository details, pull request details, and individual files.
+|Postiz |Schedule one text post on a connected account, optionally after an Approval.
 |GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
 |===
 
@@ -176,6 +177,23 @@ is missing or inaccessible, check the parent ID, the OAuth grant, and folder
 permissions. Wormation does not retry or replay an interrupted upload:
 check Drive for the file before manually running it again because Drive may
 have created the file before the connection failed.
+
+=== Schedule a text post with Postiz
+
+Create an *HTTP Header* credential for the Postiz origin. Enter `Authorization`
+as the header name and the raw Postiz API key as its value. Use
+`https://api.postiz.com/public/v1` for Postiz Cloud or your instance's
+`/api/public/v1` base for self-hosted Postiz.
+
+Enter the integration ID of a connected channel, the post text, and a future
+timestamp with a UTC offset. The node verifies the channel and sends the time
+as UTC. Supply *Provider settings (JSON)* if the channel requires them. The
+node uses one input item and returns `postId`, `integrationId`, `status`, and
+`scheduledAt` when Postiz acknowledges the request.
+
+For review, connect the *approved* port of *Approval* to Postiz. If the
+scheduling result is unknown, check the Postiz calendar before running it
+again. The node does not automatically retry scheduling requests.
 
 === List, create, and update Google Calendar events
 

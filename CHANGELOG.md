@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Add **Postiz** to schedule a text post on a connected account, including from the approved branch of an **Approval** node.
 - Extend **Forgejo** with repository and pull request details and binary file reads by ref.
 - Add **Workflow Git** to clone, pull, commit, and push workflow files through a configured HTTPS repository.
 - Add **Workspace Files** to write, find, and read named files in a workspace that follows the run between workers.

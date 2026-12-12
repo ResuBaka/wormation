@@ -128,6 +128,15 @@ export default {
       ],
     },
     {
+      title: 'Create or read a Todoist task',
+      id: 'todoist-tasks',
+      steps: [
+        'Select an HTTP Bearer credential for https://api.todoist.com and choose Create Task, Get Task, or List Project Tasks.',
+        'To create, enter the content and optionally choose a project. Use a date such as 2026-12-13 or a timestamp with an offset such as 2026-12-13T12:00:00+02:00.',
+        'Create returns the task ID. For safe retry, supply the same Command UUID and unchanged input within 14 days. To continue a project listing, pass its nextCursor with the same project and page size.',
+      ],
+    },
+    {
       title: 'List liked YouTube videos',
       id: 'youtube-liked-videos',
       steps: [

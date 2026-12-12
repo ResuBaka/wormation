@@ -57,6 +57,7 @@ their owners and are used only to show which service a node connects to.
 |Home Assistant |Read an entity's state, attributes, and timestamps.
 |Capacities |Append to a daily note, create an object from Markdown, or save a web link.
 |YouTube |List liked videos using read-only OAuth.
+|Todoist |Create a task, get a task, or list active tasks in a project.
 |GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
 |===
 
@@ -268,6 +269,28 @@ node uses one input item and returns `postId`, `integrationId`, `status`, and
 For review, connect the *approved* port of *Approval* to Postiz. If the
 scheduling result is unknown, check the Postiz calendar before running it
 again. The node does not automatically retry scheduling requests.
+
+=== Create and read Todoist tasks
+
+Save a Todoist API token in an *HTTP Bearer* credential with origin
+`https://api.todoist.com`. In the *Todoist* node, select the credential and
+choose an operation:
+
+* *Create Task*: enter the task content and optionally a project ID (defaults
+  to the Inbox) and due date. Use `YYYY-MM-DD` for a full-day due date or an
+  RFC 3339 timestamp with a UTC offset for a timed due date. The node returns
+  the created task `id` and `commandId`.
+* *Get Task*: enter a task ID to get the task object.
+* *List Project Tasks*: enter a project ID. The node returns `{tasks, nextCursor}`
+  for active tasks. It reads one page by default, up to 50 tasks per page, and
+  can read up to ten pages per item. Pass `nextCursor` back with the same project
+  and page size to continue.
+
+To safely repeat a create, provide a unique *Command UUID* for the logical
+write and use it with the same input. Todoist's Sync API remembers successful
+command UUIDs for at least 14 days. If you omit the UUID, the node generates
+one for that attempt. Automatic retries are disabled; after an ambiguous
+response without a known UUID, check the project before creating the task again.
 
 === List liked YouTube videos
 

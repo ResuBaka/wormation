@@ -406,6 +406,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "list-todo",
+    "kind": "integration.todoist"
+  },
+  {
+    "category": "Integrations",
     "icon": "newspaper",
     "kind": "integration.wordpress"
   },

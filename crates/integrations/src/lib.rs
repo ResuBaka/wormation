@@ -20,6 +20,7 @@ mod s3;
 mod sftp;
 mod smtp;
 mod ssh_command;
+mod todoist;
 mod wordpress;
 mod youtube;
 
@@ -96,6 +97,7 @@ pub fn register(
     google_drive::register(registry, pool.clone(), network);
     home_assistant::register(registry, network);
     postiz::register(registry, network);
+    todoist::register(registry, network);
     database::register(registry);
     brokers::register(registry);
     events::register(registry);

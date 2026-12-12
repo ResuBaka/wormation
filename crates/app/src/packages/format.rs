@@ -301,7 +301,7 @@ pub(super) fn validate_local_node(
 }
 
 pub(super) fn helper_target(node: &wormation_engine::Node) -> Option<Uuid> {
-    if node.kind != subflow::EXECUTE_KIND {
+    if node.kind != subflow::EXECUTE_KIND || node.config["mode"] == subflow::DYNAMIC_MODE {
         return None;
     }
     node.config["flowId"].as_str()?.parse().ok()

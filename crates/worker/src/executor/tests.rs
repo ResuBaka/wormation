@@ -12,6 +12,7 @@ mod agent_results;
 mod bookmark_sync;
 mod document_retrieval;
 mod durable_approvals;
+mod dynamic_subflows;
 mod file_conversion;
 mod flow_packages;
 mod interactive_debug;

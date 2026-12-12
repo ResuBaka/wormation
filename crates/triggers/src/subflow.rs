@@ -9,6 +9,8 @@ pub const EXECUTE_KIND: &str = "core.executeFlow";
 pub const MAX_DEPTH: i16 = 10;
 pub const MAX_CALLS: usize = 1_000;
 pub const BATCH_MODE: &str = "batches";
+pub const DYNAMIC_MODE: &str = "dynamic";
+pub const MAX_DYNAMIC_TARGETS: usize = 32;
 pub const MAX_BATCH_SIZE: usize = 1_000;
 pub const MAX_BATCH_ITEMS: usize = 100_000;
 pub const DEFAULT_BATCH_SIZE: usize = 100;
@@ -16,11 +18,44 @@ pub const DEFAULT_BATCH_SIZE: usize = 100;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Target {
     Flow(Uuid),
+    PublishedFlow(Uuid),
     Package(super::package::Reference),
 }
 
 pub fn is_batched(node: &wormation_engine::Node) -> bool {
     node.kind == EXECUTE_KIND && node.config["mode"] == BATCH_MODE
+}
+
+#[derive(Deserialize)]
+pub struct Alias {
+    pub name: String,
+    pub value: Uuid,
+}
+
+pub fn dynamic_targets(config: &Value) -> Result<BTreeMap<String, Uuid>, crate::Error> {
+    let values = config["targets"].as_array().ok_or_else(|| {
+        crate::Error::Subflow("define the allowed sub-flow aliases and IDs".into())
+    })?;
+    if !(1..=MAX_DYNAMIC_TARGETS).contains(&values.len()) {
+        return Err(crate::Error::Subflow(format!(
+            "define between 1 and {MAX_DYNAMIC_TARGETS} sub-flow aliases"
+        )));
+    }
+    let mut targets = BTreeMap::new();
+    for value in values {
+        let Alias { name, value } = serde_json::from_value(value.clone())?;
+        if name.trim() != name || name.is_empty() || name.len() > 64 {
+            return Err(crate::Error::Subflow(
+                "aliases must contain 1–64 bytes with no surrounding whitespace".into(),
+            ));
+        }
+        if targets.insert(name, value).is_some() {
+            return Err(crate::Error::Subflow(
+                "sub-flow aliases must be unique".into(),
+            ));
+        }
+    }
+    Ok(targets)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]

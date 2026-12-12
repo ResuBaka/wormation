@@ -278,6 +278,24 @@ pub(crate) fn references(definition: &FlowDefinition, error_flow: Option<Uuid>) 
     }
     for node in definition.nodes.iter().filter(|node| !node.disabled) {
         match node.kind.as_str() {
+            subflow::EXECUTE_KIND if node.config["mode"] == subflow::DYNAMIC_MODE => {
+                match subflow::dynamic_targets(&node.config) {
+                    Ok(targets) => result.extend(
+                        targets
+                            .into_values()
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .map(|target_id| Dependency {
+                                relation: Relation::ExecuteFlow,
+                                node_id: Some(label(&node.id)),
+                                target_id: Some(target_id),
+                                target_name: None,
+                                status: DependencyStatus::Missing,
+                            }),
+                    ),
+                    Err(_) => result.push(reference(Relation::ExecuteFlow, &node.id, &Value::Null)),
+                }
+            }
             subflow::EXECUTE_KIND => result.push(reference(
                 Relation::ExecuteFlow,
                 &node.id,

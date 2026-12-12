@@ -1,8 +1,8 @@
 = Sub-flows
 
 Use *Execute Flow* to call a saved flow in the same tenant. The target needs a *Sub-flow*
-trigger. Manual runs use the child's saved draft. Production runs use the child's
-published version, even if the child's own production triggers are inactive.
+trigger. For a fixed target, manual runs use the child's saved draft. Production runs use
+the child's published version, even if the child's own production triggers are inactive.
 
 To share a stable contract backed by a versioned set of flows, use
 xref:flow-packages.adoc[Call Package Entry].
@@ -57,6 +57,25 @@ To open the saved sub-flow in the editor, click *Open sub-flow* below the target
 *Execute Flow* node, or follow an expanded sub-flow link on the *Flows* page. Use the
 breadcrumb above the canvas to return to a caller or to *Flows*. The path shows the callers
 you followed, so a shared sub-flow can have a different path depending on how you opened it.
+
+== Select a published sub-flow by alias
+
+Set *Calls* to *Select a published sub-flow by alias*. Add an entry under
+*Allowed targets* for each alias and the ID of its published sub-flow in this
+tenant. You can copy the flow ID from the target's editor URL. Set *Target alias*
+to a literal alias or an expression such as
+`\{{ $json.route }}`. The expression sees the first incoming item as `$json`
+and all incoming items as `$input`. Aliases are case sensitive.
+
+The node sends all incoming items to one child. Use *Input mapping* to send a
+new object per item, or leave it empty to pass items through. A missing alias,
+an unavailable target, or invalid child input stops the call before a child is
+queued. Both manual and production runs use the selected sub-flow's published
+version. An already queued child is reused after worker recovery.
+
+*Flow health* lists all configured targets. Include all of them when exporting
+a workflow bundle so the importer can remap their IDs. Dynamic calls are
+available in ordinary workflows; package members use fixed targets.
 
 == Process items in serial batches
 

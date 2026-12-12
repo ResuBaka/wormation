@@ -183,11 +183,25 @@ fn rewrite_graph(
             position.y = (position.y * 100.0).round() / 100.0;
         }
         if node.kind == wormation_triggers::subflow::EXECUTE_KIND {
-            let target = node
-                .config
-                .get_mut("flowId")
-                .ok_or_else(|| Error::Invalid("bundled Execute Flow node needs a target".into()))?;
-            linked_flow(target, flow_ids)?;
+            if node.config["mode"] == wormation_triggers::subflow::DYNAMIC_MODE {
+                wormation_triggers::subflow::dynamic_targets(&node.config)
+                    .map_err(|error| Error::Invalid(error.to_string()))?;
+                for alias in node.config["targets"].as_array_mut().into_iter().flatten() {
+                    linked_flow(&mut alias["value"], flow_ids)?;
+                }
+                if let Some(config) = node.config.as_object_mut() {
+                    config.remove("flowId");
+                }
+            } else {
+                let target = node.config.get_mut("flowId").ok_or_else(|| {
+                    Error::Invalid("bundled Execute Flow node needs a target".into())
+                })?;
+                linked_flow(target, flow_ids)?;
+                if let Some(config) = node.config.as_object_mut() {
+                    config.remove("targets");
+                    config.remove("selector");
+                }
+            }
         }
         if node.kind == "ai.agent" {
             // Agent tools accept either JSON text or a native array.

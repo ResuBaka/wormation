@@ -598,6 +598,24 @@ impl Execution<'_> {
                     "ai.chat" | "ai.extract" | "ai.classify" | "ai.embed"
                 )
                 || wormation_db::ai::within_budget(self.pool, self.tenant).await?;
+            // Select and map only when scheduling a new call. Expressions may
+            // depend on the clock, while a recovered node already owns a child.
+            let scheduled_call = if !pinned
+                && node.kind == wormation_triggers::subflow::EXECUTE_KIND
+                && node.config["mode"] == wormation_triggers::subflow::DYNAMIC_MODE
+                && previous.is_some_and(|state| state.attempts == attempt)
+            {
+                subflows::scheduled_dynamic_call(
+                    self.pool,
+                    self.tenant,
+                    self.claim.id,
+                    &node.id,
+                    attempt,
+                )
+                .await?
+            } else {
+                None
+            };
             let execute_start = if pinned { None } else { trace.begin() };
             let (result, timed_out) = tokio::select! {
                 biased;
@@ -617,6 +635,13 @@ impl Execution<'_> {
                     }
                     if !budget_ok {
                         return Err(NodeError::Execution("tenant reached its monthly AI token budget".into()));
+                    }
+                    if let Some((flow, wait)) = scheduled_call {
+                        return Ok(NodeResult::CallFlow {
+                            target: wormation_triggers::subflow::Target::PublishedFlow(flow),
+                            wait,
+                            inputs: Vec::new(),
+                        });
                     }
                     if bound_parameters {
                         wormation_nodes::execute_with_parameters(implementation.as_ref(), context).await

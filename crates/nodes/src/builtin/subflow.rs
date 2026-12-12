@@ -12,6 +12,13 @@ use crate::{
     util::{KeyValue, config, schema, to_items},
 };
 
+fn dynamic_selector(value: &Value) -> Result<&str, String> {
+    value
+        .as_str()
+        .filter(|text| !text.trim().is_empty() && text.len() <= 16_384)
+        .ok_or_else(|| "enter a target alias or selector expression of at most 16 KiB".into())
+}
+
 pub struct Start;
 
 #[async_trait]
@@ -65,6 +72,7 @@ enum Mode {
     Once,
     PerItem,
     Batches,
+    Dynamic,
 }
 
 #[async_trait]
@@ -74,10 +82,9 @@ impl Node for Execute {
             subflow::EXECUTE_KIND,
             "Execute Flow",
             "Utility",
-            "Calls a saved sub-flow once, per item, or in resumable serial batches.",
+            "Calls a sub-flow once, per item, in serial batches, or by selecting an allowed alias.",
             "workflow",
             schema::form(vec![
-                schema::field("flowId", "Sub-flow", "subflow"),
                 schema::select(
                     "mode",
                     "Calls",
@@ -85,8 +92,52 @@ impl Node for Execute {
                         ("once", "Once with all items"),
                         ("perItem", "Once per item"),
                         (subflow::BATCH_MODE, "Serial batches"),
+                        (
+                            subflow::DYNAMIC_MODE,
+                            "Select a published sub-flow by alias",
+                        ),
                     ],
                     "once",
+                ),
+                schema::show_if(
+                    schema::field("flowId", "Sub-flow", "subflow"),
+                    "mode",
+                    &["once", "perItem", subflow::BATCH_MODE],
+                ),
+                schema::show_if(
+                    schema::with(
+                        schema::field("selector", "Target alias", "string"),
+                        "expression",
+                        json!(true),
+                    ),
+                    "mode",
+                    &[subflow::DYNAMIC_MODE],
+                ),
+                schema::show_if(
+                    schema::with(
+                        schema::field(
+                            "targets",
+                            "Allowed targets (alias → published flow ID)",
+                            "keyValue",
+                        ),
+                        "runtimeExpression",
+                        json!(false),
+                    ),
+                    "mode",
+                    &[subflow::DYNAMIC_MODE],
+                ),
+                schema::show_if(
+                    schema::with(
+                        schema::field(
+                            "mapping",
+                            "Input mapping (field → value or expression)",
+                            "keyValue",
+                        ),
+                        "expression",
+                        json!(true),
+                    ),
+                    "mode",
+                    &[subflow::DYNAMIC_MODE],
                 ),
                 schema::show_if(
                     schema::with(
@@ -95,7 +146,7 @@ impl Node for Execute {
                         json!(true),
                     ),
                     "mode",
-                    &["once", "perItem"],
+                    &["once", "perItem", subflow::DYNAMIC_MODE],
                 ),
                 schema::show_if(
                     schema::with(
@@ -124,11 +175,6 @@ impl Node for Execute {
                     "mode",
                     &[subflow::BATCH_MODE],
                 ),
-                schema::with(
-                    schema::field("mapping", "Input mapping", "subflowMapping"),
-                    "expression",
-                    json!(true),
-                ),
             ]),
         )
     }
@@ -137,15 +183,59 @@ impl Node for Execute {
         if value["mode"] == subflow::BATCH_MODE {
             subflow::BatchConfig::parse(value).map_err(|error| error.to_string())?;
         }
+        if value["mode"] == subflow::DYNAMIC_MODE {
+            subflow::dynamic_targets(value).map_err(|error| error.to_string())?;
+            let mut syntax = Ok(());
+            wormation_expr::map_templates(dynamic_selector(&value["selector"])?, |body| {
+                if syntax.is_ok() {
+                    syntax = wormation_expr::check_syntax(body);
+                }
+                String::new()
+            })
+            .map_err(|error| error.to_string())?;
+            syntax.map_err(|error| error.to_string())?;
+        }
         Ok(())
+    }
+
+    fn check_config_with_bindings(
+        &self,
+        value: &Value,
+        _: &Map<String, Value>,
+    ) -> Result<(), String> {
+        self.check_config(value)
     }
 
     async fn execute(&self, ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         let cfg: Config = config(ctx.config)?;
-        let flow = cfg
-            .flow_id
-            .parse()
-            .map_err(|_| NodeError::Config("select a saved sub-flow".into()))?;
+        let target = if matches!(cfg.mode, Mode::Dynamic) {
+            let targets = subflow::dynamic_targets(ctx.config)
+                .map_err(|error| NodeError::Config(error.to_string()))?;
+            let mut scope = ctx.scope();
+            scope.input = ctx
+                .inputs
+                .get(crate::MAIN)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            scope.json = scope.input.first().unwrap_or(&Value::Null);
+            let selector = dynamic_selector(&ctx.config["selector"]).map_err(NodeError::Config)?;
+            let alias = wormation_expr::render(selector, &scope)?;
+            let flow = alias
+                .as_str()
+                .and_then(|alias| targets.get(alias))
+                .ok_or_else(|| {
+                    NodeError::Execution(
+                        "target selector did not match an allowed sub-flow alias".into(),
+                    )
+                })?;
+            Target::PublishedFlow(*flow)
+        } else {
+            Target::Flow(
+                cfg.flow_id
+                    .parse()
+                    .map_err(|_| NodeError::Config("select a saved sub-flow".into()))?,
+            )
+        };
         if matches!(cfg.mode, Mode::PerItem)
             && ctx
                 .inputs
@@ -158,12 +248,12 @@ impl Node for Execute {
         }
         let items = map_items(ctx, &cfg.mapping)?;
         let inputs = match cfg.mode {
-            Mode::Once => vec![Value::Array(items)],
+            Mode::Once | Mode::Dynamic => vec![Value::Array(items)],
             Mode::PerItem => items,
             Mode::Batches => return Err(NodeError::Config("batch calls require a worker".into())),
         };
         Ok(NodeResult::CallFlow {
-            target: Target::Flow(flow),
+            target,
             wait: cfg.wait.unwrap_or(true),
             inputs,
         })

@@ -117,6 +117,15 @@ export default {
       ],
     },
     {
+      title: 'Choose a sub-flow from the incoming data',
+      id: 'dynamic-execute-flow',
+      steps: [
+        'In Execute Flow, set Calls to Select a published sub-flow by alias. Add allowed targets with an alias such as billing and the ID of a published sub-flow in this tenant.',
+        'Set Target alias to a name from the list, or switch to Expression and enter "{{ $json.route }}" to use the first incoming item. The node sends all items to the one selected sub-flow.',
+        'Test the flow and check Child runs for the selected sub-flow. Include every allowed target when exporting the caller in a workflow bundle.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

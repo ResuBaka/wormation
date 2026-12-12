@@ -95,6 +95,26 @@ pub struct BatchProgress {
     pub last_error: Option<String>,
 }
 
+pub async fn scheduled_dynamic_call(
+    pool: &PgPool,
+    tenant: Uuid,
+    run: Uuid,
+    node: &str,
+    attempt: i32,
+) -> Result<Option<(Uuid, bool)>> {
+    Ok(sqlx::query_as(
+        "SELECT target_flow_id, wait FROM subflow_calls
+         WHERE tenant_id = $1 AND parent_run_id = $2 AND node_id = $3
+           AND attempt = $4 AND ordinal = 1 AND target_flow_id IS NOT NULL",
+    )
+    .bind(tenant)
+    .bind(run)
+    .bind(node)
+    .bind(attempt)
+    .fetch_optional(pool)
+    .await?)
+}
+
 /// Terminal child records are the checkpoint, including when a child run is pruned.
 pub async fn batch_progress(
     pool: &PgPool,
@@ -200,8 +220,9 @@ async fn dispatch_at(
     .bind(call.claim.attempt)
     .fetch_one(&mut *tx)
     .await?;
+    let published = matches!(call.target, Target::PublishedFlow(_));
     let (flow, entry) = match call.target {
-        Target::Flow(flow) => (*flow, None),
+        Target::Flow(flow) | Target::PublishedFlow(flow) => (*flow, None),
         Target::Package(reference) => {
             let entry = packages::resolve(&mut *tx, call.tenant, reference)
                 .await?
@@ -241,13 +262,14 @@ async fn dispatch_at(
          FROM runs parent JOIN flows f ON f.tenant_id = parent.tenant_id AND f.id = $2
          LEFT JOIN flow_versions v ON v.tenant_id = f.tenant_id AND v.flow_id = f.id
              AND v.version = coalesce($4, CASE WHEN f.package_release_id IS NOT NULL THEN f.draft_version
-                                              WHEN parent.mode <> 'manual' THEN f.published_version END)
+                                               WHEN $7 OR parent.mode <> 'manual' THEN f.published_version END)
          WHERE parent.tenant_id = $1 AND parent.id = $3
            AND f.archive_id IS NULL
+           AND (NOT $7 OR f.package_release_id IS NULL)
            AND (($5::uuid IS NOT NULL AND f.package_release_id = $5)
                 OR ($5::uuid IS NULL AND (f.package_name IS NULL AND $6::uuid IS NULL
                                          OR f.package_release_id = $6)))
-           AND (v.version IS NOT NULL OR (parent.mode = 'manual' AND $4::bigint IS NULL))
+            AND (v.version IS NOT NULL OR (NOT $7 AND parent.mode = 'manual' AND $4::bigint IS NULL))
          FOR SHARE OF f",
     )
     .bind(call.tenant)
@@ -256,6 +278,7 @@ async fn dispatch_at(
     .bind(pinned_version)
     .bind(entry.as_ref().map(|entry| entry.release_id))
     .bind(caller_release)
+    .bind(published)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::Target)?;
@@ -280,7 +303,7 @@ async fn dispatch_at(
         .iter()
         .find(|node| {
             node.kind == subflow::KIND
-                && (target_release.is_none() || !node.disabled)
+                && ((target_release.is_none() && !published) || !node.disabled)
                 && entry
                     .as_ref()
                     .is_none_or(|entry| entry.trigger_node == node.id)
@@ -327,9 +350,10 @@ async fn dispatch_at(
               RETURNING id, parent_ordinal, flow_version
           ), calls AS (
                INSERT INTO subflow_calls (tenant_id, parent_run_id, node_id, attempt, ordinal, child_run_id, wait,
-                                          flow_version, result_node, result_port, package_release_id)
-               SELECT $1, $2, $10, $9, parent_ordinal, id, $13,
-                      CASE WHEN $11 > 0 OR $16::uuid IS NOT NULL THEN flow_version END, $14, $15, $16 FROM children
+                                           flow_version, result_node, result_port, package_release_id, target_flow_id)
+                SELECT $1, $2, $10, $9, parent_ordinal, id, $13,
+                       CASE WHEN $11 > 0 OR $16::uuid IS NOT NULL OR $17::uuid IS NOT NULL
+                            THEN flow_version END, $14, $15, $16, $17 FROM children
          )
          SELECT id FROM children ORDER BY parent_ordinal",
     )
@@ -339,6 +363,7 @@ async fn dispatch_at(
     .bind(entry.as_ref().map(|entry| &entry.result_node))
     .bind(entry.as_ref().map(|entry| &entry.result_port))
     .bind(entry.as_ref().map(|entry| entry.release_id))
+    .bind(published.then_some(flow))
     .fetch_all(&mut *tx).await?;
     sqlx::query(
         "UPDATE runs SET has_subflows = true WHERE tenant_id = $1 AND id = $2 AND NOT has_subflows",

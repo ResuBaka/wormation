@@ -612,9 +612,7 @@ async fn seal(
             .iter()
             .filter(|node| node.kind == subflow::EXECUTE_KIND)
         {
-            let target = node.config["flowId"]
-                .as_str()
-                .and_then(|id| id.parse::<Uuid>().ok());
+            let target = format::helper_target(node);
             if target.is_none_or(|target| !local.contains(&target)) {
                 return Err(Error::Invalid(format!(
                     "member {}, node {}: select a fixed Execute Flow target inside this package",

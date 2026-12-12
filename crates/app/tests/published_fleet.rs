@@ -147,10 +147,11 @@ async fn workflow_archive_preserves_history_and_rechecks_purge_candidates(pool: 
 
     let caller = save(&pool, "New published caller", &graph(json!([
         {"id":"start","type":"trigger.start"},
-        {"id":"literal","type":"core.executeFlow","config":{"flowId":target.id}},
+        {"id":"allowed","type":"core.executeFlow","config":{"mode":"dynamic","selector":"retiring",
+            "targets":[{"name":"retiring","value":target.id}]}},
         {"id":"dynamic","type":"core.executeFlow","config":{"flowId":"{{ $vars.FLOW_ID }}"}},
     ]), json!([
-        {"from":"start","to":"literal"},{"from":"start","to":"dynamic"},
+        {"from":"start","to":"allowed"},{"from":"start","to":"dynamic"},
     ])), true).await;
     let after = preview(&pool, TENANT, None, None).await.unwrap();
     assert_eq!(after.dynamic_references, 1);
@@ -442,25 +443,30 @@ async fn fleet_bundle_restores_133_graphs_with_cross_batch_links_and_credential_
     let (target_credential, _) = provision_credential(&pool, target_tenant, owner).await;
     let mut tx = pool.begin().await.unwrap();
     let final_id = Uuid::new_v4();
+    let penultimate_id = Uuid::new_v4();
+    let caller_id = Uuid::new_v4();
     for ordinal in 1..=133 {
         let definition = match ordinal {
             1 => graph(
                 json!([
                     {"id":"start","type":"trigger.start"},
-                    {"id":"call","type":"core.executeFlow","config":{"flowId":final_id}},
+                    {"id":"call","type":"core.executeFlow","config":{"mode":"dynamic","selector":"{{ $json.route }}",
+                        "targets":[{"name":"first","value":penultimate_id},{"name":"second","value":final_id}]
+                    }},
                     {"id":"api","type":"core.http","config":{
                         "url":"https://api.example.test","authMode":"credential","credential":source_credential,
                     }},
                 ]),
                 json!([{"from":"start","to":"call"},{"from":"call","to":"api"}]),
             ),
-            133 => graph(json!([{"id":"start","type":"trigger.subflow"}]), json!([])),
+            132 | 133 => graph(json!([{"id":"start","type":"trigger.subflow"}]), json!([])),
             _ => graph(json!([{"id":"start","type":"trigger.start"}]), json!([])),
         };
-        let id = if ordinal == 133 {
-            final_id
-        } else {
-            Uuid::new_v4()
+        let id = match ordinal {
+            1 => caller_id,
+            132 => penultimate_id,
+            133 => final_id,
+            _ => Uuid::new_v4(),
         };
         flows::save_in(
             &mut tx,
@@ -482,6 +488,36 @@ async fn fleet_bundle_restores_133_graphs_with_cross_batch_links_and_credential_
         .unwrap();
     }
     tx.commit().await.unwrap();
+
+    let inventory = fleet::list(
+        &pool,
+        TENANT,
+        fleet::Query {
+            flow: Some(caller_id),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let targets: BTreeSet<_> = inventory.flows[0]
+        .facts
+        .iter()
+        .filter_map(|fact| match fact {
+            fleet::Fact::Dependency(link) => link.target_id,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(targets, BTreeSet::from([penultimate_id, final_id]));
+    let calls = wormation_db::flow_directory::subflows(&pool, TENANT, caller_id, true, 0, 10)
+        .await
+        .unwrap();
+    assert_eq!(
+        calls
+            .iter()
+            .filter_map(|call| call.id)
+            .collect::<BTreeSet<_>>(),
+        targets
+    );
 
     let registry = Registry::with_builtins(&BuiltinOptions::default());
     let metadata = credentials::list(&pool, TENANT).await.unwrap();
@@ -539,8 +575,8 @@ async fn fleet_bundle_restores_133_graphs_with_cross_batch_links_and_credential_
         .unwrap();
     assert!(!target.enabled && target.published_version.is_none());
     assert_eq!(
-        target.definition.nodes[1].config["flowId"],
-        saved[132].1.to_string()
+        target.definition.nodes[1].config["targets"],
+        json!([{"name":"first","value":saved[131].1}, {"name":"second","value":saved[132].1}])
     );
     assert_eq!(
         target.definition.nodes[2].config["credential"],
@@ -554,6 +590,6 @@ async fn fleet_bundle_restores_133_graphs_with_cross_batch_links_and_credential_
             == 133
     );
     println!(
-        "Restored 133 inactive draft graphs in batches of 50, 50 and 33; remapped the first graph to the last and substituted the destination credential."
+        "Restored 133 inactive draft graphs in batches of 50, 50 and 33; remapped both alias targets and substituted the destination credential."
     );
 }

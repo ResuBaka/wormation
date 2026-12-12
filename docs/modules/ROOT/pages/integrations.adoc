@@ -55,6 +55,7 @@ their owners and are used only to show which service a node connects to.
 |GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests. Forgejo also reads repository details, pull request details, and individual files.
 |Postiz |Schedule one text post on a connected account, optionally after an Approval.
 |Home Assistant |Read an entity's state, attributes, and timestamps.
+|Capacities |Append to a daily note, create an object from Markdown, or save a web link.
 |GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
 |===
 
@@ -215,6 +216,26 @@ is missing or inaccessible, check the parent ID, the OAuth grant, and folder
 permissions. Wormation does not retry or replay an interrupted upload:
 check Drive for the file before manually running it again because Drive may
 have created the file before the connection failed.
+
+=== Write to a Capacities space
+
+In *Settings → Capacities API*, create a token for the desired space with
+`api:read` and `api:write`. Save it in an *HTTP Bearer* credential for
+`https://api.capacities.io`, then select it in the node and enter the fixed
+*Space ID*. The token's space is checked before any write.
+
+* *Append to Daily Note* accepts Markdown and an optional `YYYY-MM-DD` date.
+  Leave it empty to use Capacities' current day. Output `status: accepted`
+  means Capacities accepted the asynchronous append.
+* *Create Object from Markdown* accepts Markdown and a fixed structure ID.
+  Use `RootPage` for a page or the UUID of a custom type that supports Markdown.
+* *Save Web Link* takes an HTTP(S) URL and optional Markdown notes.
+
+Object and link writes return `spaceId` and `id`. With any operation, an
+optional *Idempotency key* identifies one logical write. Give different items
+distinct keys and reuse the same key with the same input within 24 hours to
+recover a duplicate request through Capacities. Automatic node retries are
+disabled. Without a key, check the space before repeating an ambiguous write.
 
 === Read Home Assistant entity state
 

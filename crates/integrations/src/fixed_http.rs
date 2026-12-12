@@ -42,9 +42,26 @@ impl Client {
 
     pub(super) async fn send_json(
         &self,
-        mut request: Request,
+        request: Request,
         credential: Option<&Resolved>,
         max_bytes: usize,
+    ) -> Result<Reply, String> {
+        self.send(request, credential, Some(max_bytes)).await
+    }
+
+    pub(super) async fn send_acknowledgement(
+        &self,
+        request: Request,
+        credential: &Resolved,
+    ) -> Result<StatusCode, String> {
+        Ok(self.send(request, Some(credential), None).await?.status)
+    }
+
+    async fn send(
+        &self,
+        mut request: Request,
+        credential: Option<&Resolved>,
+        max_bytes: Option<usize>,
     ) -> Result<Reply, String> {
         if !self.policy.allows(request.url()) {
             return Err("destination is blocked by the HTTP network policy".into());
@@ -58,13 +75,13 @@ impl Client {
         let mut response = self.http.execute(request).await.map_err(transport_error)?;
         let status = response.status();
         let headers = response.headers().clone();
-        if !status.is_success() {
+        let Some(max_bytes) = max_bytes.filter(|_| status.is_success()) else {
             return Ok(Reply {
                 status,
                 headers,
                 body: Value::Null,
             });
-        }
+        };
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
             if chunk.len() > max_bytes - bytes.len() {

@@ -266,6 +266,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "notebook-pen",
+    "kind": "integration.capacities"
+  },
+  {
+    "category": "Integrations",
     "icon": "brand:discord",
     "kind": "integration.discord"
   },

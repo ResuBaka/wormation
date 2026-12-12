@@ -119,6 +119,15 @@ export default {
       ],
     },
     {
+      title: 'Write to a Capacities space',
+      id: 'capacities-writes',
+      steps: [
+        'Create an HTTP Bearer credential for https://api.capacities.io using a Capacities token with read and write scopes. Select it and enter the matching Space ID.',
+        'Choose Append to Daily Note, Create Object from Markdown, or Save Web Link. Enter the content, and supply the date, structure ID, or URL as needed.',
+        'Check Output for the acknowledgement or object ID. If you supply an idempotency key, use a unique key per logical write and reuse it for the same input within 24 hours.',
+      ],
+    },
+    {
       title: 'Read an entity from Home Assistant',
       id: 'home-assistant-state',
       steps: [

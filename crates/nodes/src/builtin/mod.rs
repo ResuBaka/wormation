@@ -47,6 +47,7 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(workflow_git::WorkflowGit));
     registry.register(Arc::new(triggers::Webhook));
     registry.register(Arc::new(triggers::GitHubIssues));
+    registry.register(Arc::new(triggers::StravaActivity));
     registry.register(Arc::new(triggers::Cron));
     registry.register(Arc::new(triggers::ErrorTrigger));
     registry.register(Arc::new(triggers::Respond));

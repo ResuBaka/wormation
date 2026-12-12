@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Add **Strava Activity Trigger** to start flows from activity notifications for linked athletes using one callback per application.
 - Add **Capacities** to append Markdown to daily notes, create objects from Markdown, and save web links.
 - Add a read-only **Home Assistant** node for entity state, attributes, and timestamps.
 - Add **Discord Approval Request** to send **Approve** and **Reject** buttons for a durable Approval. Only the linked Discord account of the assigned tenant approver can decide.

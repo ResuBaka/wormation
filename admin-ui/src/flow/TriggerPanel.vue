@@ -11,7 +11,7 @@ import { EventPollOutcome, type Flow, type GetFlowTriggersResponse } from '@/gen
 const props = defineProps<{
   flowId: string
   nodeId: string
-  kind: 'trigger.webhook' | 'trigger.cron' | 'trigger.githubIssues' | 'poll'
+  kind: 'trigger.webhook' | 'trigger.cron' | 'trigger.githubIssues' | 'trigger.stravaActivity' | 'poll'
   nodeType: string
   savedSnapshot: string
   active: boolean
@@ -55,7 +55,7 @@ const deliveryOutcome = computed(() => {
     case 'enqueued': return 'Run enqueued'
     case 'duplicate': return 'Duplicate delivery'
     case 'ignored': return 'Ignored delivery'
-    default: return 'No verified delivery yet'
+    default: return props.kind === 'trigger.stravaActivity' ? 'No matching delivery yet' : 'No verified delivery yet'
   }
 })
 
@@ -236,6 +236,31 @@ const presets = [
       >
         Listen for test event
       </Button>
+    </template>
+    <template v-else-if="kind === 'trigger.stravaActivity'">
+      <p class="text-muted-foreground">
+        Strava uses one administrator-managed callback per application. Notifications provide unverified event hints.
+      </p>
+      <div v-if="registration?.kind === 'strava_activity'">
+        <p class="font-medium">
+          Published trigger health
+        </p>
+        <p class="text-muted-foreground">
+          {{ deliveryOutcome }}
+        </p>
+        <p
+          v-if="deliveryHealth?.lastReceivedAt"
+          class="text-muted-foreground"
+        >
+          Last delivery: {{ displayTime(deliveryHealth.lastReceivedAt) }}
+        </p>
+      </div>
+      <p
+        v-else
+        class="text-muted-foreground"
+      >
+        Publish and activate this trigger to receive notifications.
+      </p>
     </template>
     <template v-else-if="kind === 'trigger.cron'">
       <p class="text-muted-foreground">

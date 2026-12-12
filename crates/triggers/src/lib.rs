@@ -11,6 +11,7 @@ pub mod discord_approval;
 pub mod event;
 pub mod github;
 pub mod package;
+pub mod strava;
 pub mod subflow;
 
 pub const MANUAL: &str = "trigger.start";
@@ -47,6 +48,8 @@ pub enum Error {
     Event(&'static str),
     #[error("GitHub Issues trigger: {0}")]
     GitHub(&'static str),
+    #[error("Strava Activity trigger: {0}")]
+    Strava(&'static str),
     #[error("trigger `{node}`: {error}")]
     Node { node: String, error: Box<Error> },
 }
@@ -255,6 +258,7 @@ pub enum Kind {
     Webhook(Webhook),
     #[serde(rename = "github_issues")]
     GitHubIssues(github::Issues),
+    StravaActivity(strava::Activity),
     Cron(Cron),
     Poll(event::Poll),
 }
@@ -282,6 +286,12 @@ pub fn registrations(definition: &FlowDefinition) -> Result<Vec<Registration>, E
                     continue;
                 }
                 github::Issues::parse(&node.config).map(Kind::GitHubIssues)
+            }
+            strava::KIND => {
+                if node.disabled {
+                    continue;
+                }
+                strava::Activity::parse(&node.config).map(Kind::StravaActivity)
             }
             CRON => Cron::parse(&node.config).map(Kind::Cron),
             event::RSS | event::FILE | event::IMAP | event::KAFKA | event::MQTT => {

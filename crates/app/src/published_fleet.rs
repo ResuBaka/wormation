@@ -401,6 +401,7 @@ fn entry(
                 | event::KAFKA
                 | event::MQTT
                 | wormation_triggers::github::KIND
+                | wormation_triggers::strava::KIND
         );
         if scheduled || matches!(kind, MANUAL | ERROR | subflow::KIND) {
             let registration = registrations.get(&node.id);

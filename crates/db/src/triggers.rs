@@ -4,12 +4,14 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgExecutor, Postgres, Transaction, types::Json};
 use wormation_engine::FlowDefinition;
-use wormation_triggers::{Kind, Missed, Registration, ResponseMode, Webhook, github};
+use wormation_triggers::{Kind, Missed, Registration, ResponseMode, Webhook, github, strava};
 
 use crate::{
     DbError, PgPool, Result, Uuid, event_triggers::Outcome, maintenance, queue,
     retention::FlowSettings,
 };
+
+pub mod strava_ingress;
 
 pub async fn replace(
     tx: &mut Transaction<'_, Postgres>,
@@ -55,9 +57,14 @@ pub async fn replace(
         if unchanged.contains(&registration.node_id.as_str()) {
             continue;
         }
+        let strava_key;
         let (kind, key, next) = match &registration.kind {
             Kind::Webhook(webhook) => ("webhook", webhook.path.as_str(), None),
             Kind::GitHubIssues(issues) => (github::REGISTRATION, issues.path.as_str(), None),
+            Kind::StravaActivity(activity) => {
+                strava_key = activity.route_key();
+                (strava::REGISTRATION, strava_key.as_str(), None)
+            }
             Kind::Cron(cron) => (
                 "cron",
                 registration.node_id.as_str(),
@@ -461,7 +468,7 @@ pub async fn lookup_ingress(
                 generation,
                 config,
             })),
-            Kind::Cron(_) | Kind::Poll(_) => None,
+            Kind::Cron(_) | Kind::Poll(_) | Kind::StravaActivity(_) => None,
         },
     ))
 }
@@ -505,20 +512,16 @@ pub async fn deliver_github_issues(
         return Ok(None);
     }
     let (result, outcome) = if let Some((key, input)) = delivery {
-        let recorded = sqlx::query(
-            "INSERT INTO trigger_deliveries AS d (tenant_id, flow_id, generation, event_key, expires_at)
-             VALUES ($1, $2, $3, $4, statement_timestamp() + interval '7 days')
-             ON CONFLICT (tenant_id, flow_id, generation, event_key) DO UPDATE
-                 SET expires_at = EXCLUDED.expires_at
-             WHERE d.expires_at <= statement_timestamp()",
+        if !claim_delivery(
+            &mut tx,
+            route.tenant_id,
+            route.flow_id,
+            route.generation,
+            key,
+            604_800,
         )
-        .bind(route.tenant_id)
-        .bind(route.flow_id)
-        .bind(route.generation)
-        .bind(key.as_slice())
-        .execute(&mut *tx)
-        .await?;
-        if recorded.rows_affected() == 0 {
+        .await?
+        {
             (GitHubDelivery::Duplicate, "duplicate")
         } else {
             let start = queue::Start {
@@ -550,7 +553,32 @@ pub async fn deliver_github_issues(
     Ok(Some(result))
 }
 
-pub async fn prune_github_deliveries(pool: &PgPool) -> Result<()> {
+async fn claim_delivery(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    flow: Uuid,
+    generation: Uuid,
+    key: &[u8; 32],
+    window_seconds: i32,
+) -> Result<bool> {
+    let result = sqlx::query(
+        "INSERT INTO trigger_deliveries AS d (tenant_id, flow_id, generation, event_key, expires_at)
+         VALUES ($1, $2, $3, $4, statement_timestamp() + $5::integer * interval '1 second')
+         ON CONFLICT (tenant_id, flow_id, generation, event_key) DO UPDATE
+             SET expires_at = EXCLUDED.expires_at
+         WHERE d.expires_at <= statement_timestamp()",
+    )
+    .bind(tenant)
+    .bind(flow)
+    .bind(generation)
+    .bind(key.as_slice())
+    .bind(window_seconds)
+    .execute(&mut **tx)
+    .await?;
+    Ok(result.rows_affected() != 0)
+}
+
+pub async fn prune_ingress_deliveries(pool: &PgPool) -> Result<()> {
     sqlx::query(
         "WITH expired AS (
              SELECT tenant_id, flow_id, generation, event_key FROM trigger_deliveries

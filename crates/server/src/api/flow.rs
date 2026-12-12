@@ -780,11 +780,14 @@ impl FlowService for FlowApi {
                 } else {
                     String::new()
                 },
-                delivery_health: (r.kind == wormation_triggers::github::REGISTRATION).then(|| {
-                    pb::WebhookDeliveryHealth {
-                        last_received_at: super::convert::time(r.delivery.delivery_received_at),
-                        outcome: r.delivery.delivery_outcome.unwrap_or_default(),
-                    }
+                delivery_health: matches!(
+                    r.kind.as_str(),
+                    wormation_triggers::github::REGISTRATION
+                        | wormation_triggers::strava::REGISTRATION
+                )
+                .then(|| pb::WebhookDeliveryHealth {
+                    last_received_at: super::convert::time(r.delivery.delivery_received_at),
+                    outcome: r.delivery.delivery_outcome.unwrap_or_default(),
                 }),
                 kind: r.kind,
                 next_fire_at: super::convert::time(r.next_fire_at),

@@ -5,6 +5,7 @@ mod github_webhooks;
 mod mcp_oauth;
 mod oauth_callback;
 mod oidc_login;
+mod strava_webhooks;
 mod webhooks;
 
 use std::net::SocketAddr;
@@ -64,6 +65,15 @@ enum Command {
         tenant: String,
         #[command(subcommand)]
         action: discord_approvals::AccountCommand,
+    },
+    /// Manage athletes authorized to route activity notifications.
+    StravaAthlete {
+        #[arg(long)]
+        application_id: i64,
+        #[arg(long)]
+        athlete_id: i64,
+        #[command(subcommand)]
+        action: strava_webhooks::AthleteCommand,
     },
     /// Show or change a tenant's execution data defaults.
     ExecutionData {
@@ -154,6 +164,9 @@ struct ServeArgs {
     discord_application_id: Option<String>,
     #[arg(long, env = "WORMATION_DISCORD_INTERACTION_PUBLIC_KEY")]
     discord_interaction_public_key: Option<String>,
+    /// Local JSON file describing shared Strava callbacks.
+    #[arg(long, env = "WORMATION_STRAVA_APPS_FILE")]
+    strava_apps_file: Option<PathBuf>,
     /// Record detailed timing for draft and one-use webhook test runs.
     #[arg(long, env = "WORMATION_EDITOR_TRACE_DETAIL", default_value_t = false)]
     editor_trace_detail: bool,
@@ -249,6 +262,14 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 action,
             )
             .await
+        }
+        Some(Command::StravaAthlete {
+            application_id,
+            athlete_id,
+            action,
+        }) => {
+            let apps = strava_webhooks::Apps::load(cli.serve.strava_apps_file.as_deref())?;
+            strava_webhooks::athlete_command(&pool, &apps, application_id, athlete_id, action).await
         }
         Some(Command::Concurrency {
             tenant,
@@ -381,6 +402,10 @@ async fn serve(
         non_empty(&config.discord_application_id),
         non_empty(&config.discord_interaction_public_key),
     )?;
+    let strava = strava_webhooks::router(
+        pool.clone(),
+        strava_webhooks::Apps::load(config.strava_apps_file.as_deref())?,
+    );
     let state = AppState {
         registry,
         plugins: wormation_plugin_host::tenant::Catalog::default(),
@@ -431,8 +456,8 @@ async fn serve(
                 if let Err(err) = wormation_db::workers::prune(&pool).await {
                     tracing::warn!(%err, "pruning worker registrations failed");
                 }
-                if let Err(err) = wormation_db::triggers::prune_github_deliveries(&pool).await {
-                    tracing::warn!(%err, "pruning expired GitHub deliveries failed");
+                if let Err(err) = wormation_db::triggers::prune_ingress_deliveries(&pool).await {
+                    tracing::warn!(%err, "pruning expired ingress deliveries failed");
                 }
             }
         });
@@ -523,6 +548,7 @@ async fn serve(
         .merge(grpc)
         .merge(mcp)
         .merge(discord)
+        .merge(strava)
         .layer(middleware::from_fn(observability::trace_request));
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;

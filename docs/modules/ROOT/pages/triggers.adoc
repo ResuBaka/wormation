@@ -52,6 +52,56 @@ Each schedule fires once across server replicas. After an interruption, *Catch u
 
 The trigger outputs `scheduledAt`, `triggeredAt`, and `timezone`.
 
+== Strava Activity Trigger
+
+Strava allows a single subscription per API application. An instance administrator
+creates that subscription, then any number of published flows in the configured
+tenant can use it. Deactivating one flow does not change the Strava subscription
+or other flows.
+
+. Configure the API server with a private JSON file at
+  `WORMATION_STRAVA_APPS_FILE`. The file contains an array of app entries:
++
+[source,json]
+----
+[
+  {
+    "applicationId": 12345,
+    "tenantId": "00000000-0000-0000-0000-000000000001",
+    "callbackToken": "<random URL-safe token of 32–128 characters>",
+    "verifyToken": "<different random token of 16–128 bytes>",
+    "subscriptionId": null
+  }
+]
+----
+. Register `https://your-wormation-host/strava/push/12345/<callbackToken>`
+  with the https://developers.strava.com/docs/webhooks/[Strava subscriptions API].
+  Supply the same `verifyToken` when registering. Wormation verifies the GET
+  challenge and echoes `hub.challenge`. Set the returned `subscriptionId` in
+  the file and reload all server replicas to start accepting events. If using a
+  reverse proxy, forward this path to the API server and keep the path and query
+  out of access logs. For containers, mount the JSON file into the API server
+  and set the environment variable to its container path.
+. Once the athlete has authorized the application, allow their ID with
+  `wormation-server strava-athlete --application-id 12345 --athlete-id 222 link`.
+  Use the same command with `unlink` to stop accepting new events.
+. Add *Strava Activity Trigger*, enter the app and athlete IDs, and select
+  aspects using a comma-separated list of `create`, `update`, and `delete`.
+  Publish and activate the flow. Its Parameters panel shows delivery health.
+
+The trigger emits `{verified: false, applicationId, event}`. Wormation checks
+the callback token, configured subscription ID, and athlete allowlist, and
+deduplicates equivalent notifications for 24 hours. Strava does not sign the
+POST body: the claimed athlete ID, activity ID, event time, aspect, and updates
+are hints. For current activity data, use an *HTTP Request* node with an
+origin-bound OAuth 2 Authorization Code credential from the same authorized
+athlete and read `GET https://www.strava.com/api/v3/activities/{id}`. Use
+`activity:read` (or `activity:read_all` if the workflow needs private activities)
+and verify the returned athlete and activity IDs before acting on the data.
+Handle a missing activity or revoked grant without assuming that a deletion
+hint can still be fetched. Athlete deauthorization hints remove the link and
+do not start an activity run.
+
 == Event-trigger health
 
 Select an RSS, file, IMAP, Kafka, or MQTT trigger and open its *Parameters*.

@@ -4,6 +4,13 @@ export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
     {
+      title: 'Run an editor action from the keyboard',
+      paragraphs: [
+        'Press Ctrl+K (⌘+K on macOS) to open the Quick menu. Flow editor actions can open the node picker, tidy the layout, save the current draft, or execute or test it when the equivalent editor control is available.',
+        'Choose Search canvas in the Quick menu or press Ctrl+Shift+F (⌘+Shift+F on macOS) from the canvas. Search canvas finds nodes and commands in the open flow. Typing in the Quick menu searches resources in the active tenant.',
+      ],
+    },
+    {
       title: 'Configure a node',
       id: 'configure',
       steps: [

@@ -24,7 +24,10 @@ async function accept() {
   try {
     if (auth.loggedIn) {
       const { tenantId } = await teamClient.acceptInvitation({ token: token.value })
-      await teamClient.switchTenant({ tenantId })
+      if (tenantId !== auth.user?.tenantId) {
+        await auth.switchTenant(tenantId, '/flows')
+        return
+      }
     } else {
       await teamClient.redeemInvitation({ token: token.value, displayName: name.value, password: password.value })
     }

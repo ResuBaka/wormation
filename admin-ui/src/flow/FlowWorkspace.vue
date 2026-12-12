@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useConfirm } from '@/composables/useConfirm'
+import { registerQuickActions } from '@/composables/useQuickActions'
 import { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
 import { type Flow, type FlowFolder, FlowSchema, FlowSettingsSchema, type NodeSettings } from '@/gen/wormation/v1/flow_pb'
 import { HistoricalRunMode } from '@/gen/wormation/v1/run_pb'
@@ -395,14 +396,16 @@ function confirmLeave() {
 
 onBeforeRouteLeave(confirmLeave)
 onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmLeave())
+auth.registerTenantLeave(() => unsaved.value, confirmLeave)
 
 function onUnload(e: BeforeUnloadEvent) {
-  if (unsaved.value) e.preventDefault()
+  if (unsaved.value && !auth.tenantNavigationApproved) e.preventDefault()
 }
 
 function onKey(e: KeyboardEvent) {
-  if (nodeMenu.value || canvasMenuPoint.value || quickAdd.value) return
+  if (e.defaultPrevented || auth.tenantContextStale || nodeMenu.value || canvasMenuPoint.value || quickAdd.value) return
   const inField = e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]')
+  if (e.target instanceof Element && e.target.closest('[data-quick-menu]')) return
   if (!(e.metaKey || e.ctrlKey)) {
     if (inField || readonly.value || e.altKey) return
     if (e.key === '/') {
@@ -423,7 +426,7 @@ function onKey(e: KeyboardEvent) {
   } else if (e.key === 'Enter') {
     e.preventDefault()
     void executeFlow()
-  } else if (e.key.toLowerCase() === 'k') {
+  } else if (e.shiftKey && e.key.toLowerCase() === 'f' && !inField && loaded.value) {
     e.preventDefault()
     openCanvasSearch()
   } else if (!readonly.value && !(e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]'))) {
@@ -1677,6 +1680,25 @@ async function openExecutionFromRoute() {
   else executionRequest?.abort()
 }
 watch([() => route.query.run, () => route.query.debugExecution], openExecutionFromRoute)
+
+registerQuickActions('Flow editor actions', [
+  { id: 'canvas-search', label: 'Search canvas', available: () => loaded.value, run: openCanvasSearch },
+  { id: 'save-draft', label: 'Save draft', available: () => loaded.value && !readonly.value && !saving.value && !archivingFlow.value, run: save },
+  { id: 'add-node', label: 'Add node', available: () => loaded.value && !readonly.value, run: async () => { await palette.value?.focusSearch() } },
+  { id: 'tidy', label: 'Tidy up', available: () => loaded.value && !readonly.value, run: tidy },
+  {
+    id: 'execute', label: 'Execute',
+    available: () => loaded.value && !readonly.value && !packageName.value && auth.operator && !stash.value
+      && !runBusy.value && (!usingExecution.value || canReplayRecorded.value),
+    run: executeFlow,
+  },
+  {
+    id: 'execute-saved', label: 'Execute saved flow',
+    available: () => loaded.value && auth.operator && !auth.editor && !stash.value && !packageName.value && !archivedAt.value && !runBusy.value,
+    run: () => execute(),
+  },
+  { id: 'test-flow', label: 'Test flow', available: () => !readonly.value && !!packageName.value && canTestMember.value, run: () => openMemberTest() },
+])
 </script>
 
 <template>
@@ -1798,7 +1820,7 @@ watch([() => route.query.run, () => route.query.debugExecution], openExecutionFr
           <Sparkles />
         </Button>
         <Button
-          title="Search canvas (Ctrl/⌘+K)"
+          title="Search canvas (Ctrl/⌘+Shift+F)"
           aria-label="Search canvas"
           size="icon-sm"
           variant="ghost"

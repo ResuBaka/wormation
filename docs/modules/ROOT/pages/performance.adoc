@@ -7,6 +7,7 @@ Run it on the same host and Docker configuration before and after a performance 
 ----
 just bench latency-small
 just bench throughput --clients 100 --seconds 60
+just bench tenant-search --require-success
 just bench all --require-success --output-dir target/bench-results
 just bench-compare bench/results/wormation-throughput-100.json target/bench-results/wormation-throughput-100.json
 ----
@@ -39,6 +40,7 @@ Runs persist their execution data by default. The tests reuse clients and warm u
 |`big-data` |Three runs through ten item-producing nodes, each passing 100,000 items. The sampler attributes worker RSS to the node recorded as running; brief nodes can fall between samples.
 |`wait-heavy` |Burst of 1,000 accepted runs with a 10-second Wait. Samples peak parked runs and worker slots during the burst and for 15 seconds after acceptance. Reports any backlog at the end of that interval.
 |`editor-page` |100 requests for the first 50 items of a 100,000-item output.
+|`tenant-search` |128 requests for each of four query types at eight concurrent clients: common prefix, broad substring, no match, and exact run ID. Seeds 12,000 named resources and one million retained runs in the search tenant, plus two populated neighboring tenants. Measures the complete RPC without the Admin UI debounce.
 |===
 
 `worker_rss_peak_bytes` is the maximum sampled Linux process RSS of an individual worker; `workers_combined_rss_peak_bytes` adds the workers at each sample.

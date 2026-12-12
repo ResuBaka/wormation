@@ -33,20 +33,7 @@ pub struct Wormation {
 
 impl Wormation {
     pub async fn setup(args: &crate::Run, db: PgPool) -> Result<Self> {
-        let channel = Endpoint::from_shared(args.url.clone())?
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(60))
-            .connect()
-            .await?;
-        let login = AuthServiceClient::new(channel.clone())
-            .login(LoginRequest {
-                email: args.email.clone(),
-                password: args.password.clone(),
-                browser_session: false,
-            })
-            .await?
-            .into_inner();
-        let auth: AsciiMetadataValue = format!("Bearer {}", login.token).parse()?;
+        let (channel, auth, login_tenant) = login(args).await?;
         let tenant = if let Some(tenant) = args.tenant {
             TeamServiceClient::new(channel.clone())
                 .switch_tenant(with_auth(
@@ -58,11 +45,7 @@ impl Wormation {
                 .await?;
             tenant
         } else {
-            login
-                .user
-                .context("missing user in Login response")?
-                .tenant_id
-                .parse()?
+            login_tenant
         };
         let mock_url = if args.scenario.fork() || args.scenario == Scenario::WideFork {
             &args.delayed_mock_url
@@ -213,7 +196,30 @@ impl Wormation {
     }
 }
 
-fn with_auth<T>(auth: &AsciiMetadataValue, message: T) -> Request<T> {
+pub async fn login(args: &crate::Run) -> Result<(Channel, AsciiMetadataValue, Uuid)> {
+    let channel = Endpoint::from_shared(args.url.clone())?
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(60))
+        .connect()
+        .await?;
+    let session = AuthServiceClient::new(channel.clone())
+        .login(LoginRequest {
+            email: args.email.clone(),
+            password: args.password.clone(),
+            browser_session: false,
+        })
+        .await?
+        .into_inner();
+    let auth = format!("Bearer {}", session.token).parse()?;
+    let tenant = session
+        .user
+        .context("missing user in Login response")?
+        .tenant_id
+        .parse()?;
+    Ok((channel, auth, tenant))
+}
+
+pub fn with_auth<T>(auth: &AsciiMetadataValue, message: T) -> Request<T> {
     let mut request = Request::new(message);
     request.metadata_mut().insert("authorization", auth.clone());
     request

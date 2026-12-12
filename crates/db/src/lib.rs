@@ -29,6 +29,7 @@ pub mod published_fleet;
 pub mod queue;
 pub mod retention;
 pub mod runs;
+pub mod search;
 pub mod sessions;
 pub mod subflows;
 pub mod team;

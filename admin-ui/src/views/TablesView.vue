@@ -7,6 +7,7 @@ import { errorMessage, tableClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { registerQuickActions } from '@/composables/useQuickActions'
 import type { InternalTable } from '@/gen/wormation/v1/table_pb'
 import { useAuthStore } from '@/stores/auth'
 
@@ -20,6 +21,16 @@ const creating = ref(false)
 const saving = ref(false)
 const name = ref('')
 const createError = ref('')
+
+function openCreate() {
+  name.value = ''
+  createError.value = ''
+  creating.value = true
+}
+
+registerQuickActions('Table list actions', [
+  { id: 'new-table', label: 'New table', available: () => auth.administrator, run: openCreate },
+])
 
 watch([search, () => auth.user?.tenantId], async (_, __, onCleanup) => {
   const abort = new AbortController()
@@ -66,7 +77,7 @@ async function createTable() {
       </div>
       <Button
         v-if="auth.administrator"
-        @click="name = ''; createError = ''; creating = true"
+        @click="openCreate"
       >
         <Plus /> New table
       </Button>

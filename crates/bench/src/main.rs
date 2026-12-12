@@ -1,6 +1,7 @@
 mod dataset_comparison;
 mod observe;
 mod scenarios;
+mod tenant_search;
 mod wormation;
 
 use std::{
@@ -170,6 +171,9 @@ fn read_result(path: PathBuf) -> Result<ResultFile> {
 
 async fn run(args: Run) -> Result<()> {
     let scenario = args.scenario;
+    if scenario == Scenario::TenantSearch {
+        return tenant_search::run(&args).await;
+    }
     ensure!(
         scenario.compares_datasets() || args.rows_per_bucket.is_none(),
         "--rows-per-bucket requires compare-datasets or compare-code"

@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Invoke a fixed agent endpoint with typed arguments and validated results using **Call External Agent**.
 - Find and read posts as plain text with the read-only **WordPress** node.
 - List object metadata and grouped prefixes in **S3 Storage** with bounded pagination, and create zero-byte folder markers.
+- Press **Ctrl+K** (**⌘+K** on macOS) to open the Admin UI Quick menu. Run actions for the current page, jump to another page, switch tenants, or search resources in the active tenant. The same permission-aware resource search is available through MCP.
+
+### Changed
+
+- In the flow editor, **Ctrl/⌘+Shift+F** opens Search canvas directly. You can also open it from the Quick menu.
 
 ## [0.8.0] - 2026-12-12
 

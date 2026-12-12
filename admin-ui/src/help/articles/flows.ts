@@ -13,6 +13,7 @@ export default {
     {
       title: 'Find and organize flows',
       paragraphs: [
+        'Use Quick menu in the header or press Ctrl+K (⌘+K on macOS) to see Flow list actions. New flow and New folder use the current folder. Select several flows to make Move selected flows available, or choose Clear filters to reset the list.',
         'Search by name, browse folders, or use the available filters. Use Save view to return to a particular set of filters.',
         'In both Folders and Flat list, the workflow icon marks a flow. Expand its sub-flow links to see the other flows it calls.',
         'Select a tag in the Tags column to filter the list. When a flow has more tags than shown, open its + count to see and select the rest.',

@@ -91,6 +91,23 @@ the client. OAuth access tokens expire after one hour and can be revoked in
 *API tokens* in the account menu. Clients can reauthorize when the token expires.
 Manually issued API tokens remain available.
 
+== Search resources in the active tenant
+
+Use the read-only `search_tenant` tool on the administration `/mcp` endpoint,
+or call `wormation.v1.SearchService/SearchTenant` over gRPC. For MCP, pass
+`query` and optionally `kind`: `flow`, `folder`, `package`, `package_draft`,
+`table`, `credential`, or `execution`. Search uses the tenant of the session or
+token and returns only results permitted by its existing scopes. Session-based
+gRPC clients supply `expected_tenant_id` so a stale tab cannot accidentally
+search after a tenant switch. That field cannot select a different tenant.
+
+Search matches literal names without regard to case. Two characters can match
+a name or prefix; three or more can also match a substring. A full UUID can
+find a resource by ID. Executions require a full run ID and both `flows:read`
+and `runs:read`; package member executions also require `flows:write`.
+Search returns up to five results per kind, or up to twenty when filtering by
+one kind. Look for `has_more` to know when to refine the query.
+
 == Publish workflows as MCP tools
 
 Open *Admin settings* → *MCP workflow endpoints* and create an endpoint. For

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use wormation_app::{
     credential_inventory, database_catalog, environments, flow_directory, flows, mcp_workflows,
-    packages, run_trace, runs,
+    packages, run_trace, runs, search,
 };
 use wormation_auth::Scope;
 use wormation_db::{
@@ -21,6 +21,14 @@ use crate::{Mcp, app_error, tenant};
 
 pub(crate) const RESPONSE_LIMIT: usize = 64 * 1024;
 type Tool = Result<CallToolResult, ErrorData>;
+
+#[derive(Deserialize, JsonSchema)]
+struct TenantSearch {
+    /// Literal name or full resource UUID.
+    query: String,
+    /// Omit to search all resource kinds that the token can read.
+    kind: Option<search::Kind>,
+}
 
 fn table_error(error: table_store::Error) -> ErrorData {
     match error {
@@ -653,6 +661,37 @@ struct NodeData {
 
 #[tool_router]
 impl Mcp {
+    #[tool(
+        description = "Find resources in the token's tenant by name or full UUID. Results contain only authorized resource summaries; executions match only by full run ID.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn search_tenant(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TenantSearch>,
+    ) -> Tool {
+        let principal = parts
+            .extensions
+            .get::<wormation_auth::Principal>()
+            .ok_or_else(|| ErrorData::invalid_request("authentication required", None))?;
+        let allowed: Vec<_> = principal.search_kinds().collect();
+        let groups = search::find(
+            &self.pool,
+            principal.tenant_id,
+            &allowed,
+            principal.allows(Scope::FlowsWrite),
+            &input.query,
+            input.kind,
+        )
+        .await
+        .map_err(|error| match error {
+            search::Error::InvalidQuery => ErrorData::invalid_params(error.to_string(), None),
+            search::Error::Forbidden => ErrorData::invalid_request(error.to_string(), None),
+            _ => ErrorData::internal_error(error.to_string(), None),
+        })?;
+        output(json!({ "groups": groups }))
+    }
+
     #[tool(
         description = "List installed packages, one row per package. Search by namespace/name or any installed release title.",
         annotations(read_only_hint = true, open_world_hint = false)

@@ -29,6 +29,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
     let scoped = |scope| principal.allows(scope);
     match path {
         "/wormation.v1.AuthService/GetCurrentUser" => true,
+        "/wormation.v1.SearchService/SearchTenant" => principal.search_kinds().next().is_some(),
         "/wormation.v1.AuthService/Logout"
         | "/wormation.v1.AuthService/ListApiTokens"
         | "/wormation.v1.AuthService/IssueApiToken"

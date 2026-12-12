@@ -435,6 +435,7 @@ async fn serve(
             state.clone(),
         )))
         .add_service(api::RunServiceServer::new(api::RunApi::new(state.clone())))
+        .add_service(api::SearchServiceServer::new(api::SearchApi(state.clone())))
         .add_service(api::WorkflowEndpointServiceServer::new(
             api::WorkflowEndpointApi(state.clone()),
         ))

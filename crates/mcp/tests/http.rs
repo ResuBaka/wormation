@@ -13,6 +13,7 @@ use wormation_nodes::{BuiltinOptions, Registry};
 
 mod internal_tables;
 mod published_fleet;
+mod tenant_search;
 mod workflow_endpoints;
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]

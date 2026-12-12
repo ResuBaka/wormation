@@ -37,6 +37,7 @@ import {
   type ReviewPackageResponse,
 } from '@/gen/wormation/v1/flow_package_pb'
 import { formatPackageVersion } from '@/lib/packageVersion'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ name: string }>()
 const route = useRoute()
@@ -188,7 +189,11 @@ watch([() => route.query.test, pending], async ([member, loading]) => {
   await nextTick()
   showReleaseOptions()
 })
-onBeforeRouteLeave(() => !dirty.value || window.confirm('Discard unsaved package changes?'))
+function confirmLeave() {
+  return !dirty.value || window.confirm('Discard unsaved package changes?')
+}
+onBeforeRouteLeave(confirmLeave)
+useAuthStore().registerTenantLeave(() => dirty.value, confirmLeave)
 
 function save() {
   if (!manifest.value) return

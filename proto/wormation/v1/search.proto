@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package wormation.v1;
+
+service SearchService {
+  rpc SearchTenant(SearchTenantRequest) returns (SearchTenantResponse);
+}
+
+enum SearchKind {
+  SEARCH_KIND_UNSPECIFIED = 0;
+  SEARCH_KIND_FLOW = 1;
+  SEARCH_KIND_FOLDER = 2;
+  SEARCH_KIND_PACKAGE = 3;
+  SEARCH_KIND_PACKAGE_DRAFT = 4;
+  SEARCH_KIND_TABLE = 5;
+  SEARCH_KIND_CREDENTIAL = 6;
+  SEARCH_KIND_EXECUTION = 7;
+}
+
+message SearchTenantRequest {
+  string query = 1;
+  SearchKind kind = 2;
+  // Required for sessions; asserts the client context without selecting a tenant.
+  string expected_tenant_id = 3;
+}
+
+message SearchTenantResponse {
+  repeated SearchResultGroup groups = 1;
+}
+
+message SearchResultGroup {
+  SearchKind kind = 1;
+  repeated SearchResult results = 2;
+  bool has_more = 3;
+}
+
+message SearchResult {
+  // UUID or, for packages and drafts, the package name.
+  string id = 1;
+  string name = 2;
+  repeated string folder_path = 3;
+  string credential_type = 4;
+  string flow_id = 5;
+  string execution_status = 6;
+  string execution_created_at = 7;
+}

@@ -16,6 +16,7 @@ import { useRouter } from 'vue-router'
 import { teamClient } from '@/api/client'
 import AppearanceDialog from '@/components/AppearanceDialog.vue'
 import AppLogo from '@/components/AppLogo.vue'
+import QuickMenu from '@/components/QuickMenu.vue'
 import TenantMenuItems from '@/components/TenantMenuItems.vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -163,6 +164,7 @@ async function logout() {
       ref="accountControls"
       class="ml-auto flex shrink-0 items-center gap-1"
     >
+      <QuickMenu />
       <GuideLink />
       <DropdownMenuRoot v-if="wide && auth.tenants.length > 1">
         <DropdownMenuTrigger as-child>

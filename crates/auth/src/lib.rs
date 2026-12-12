@@ -69,6 +69,17 @@ impl Principal {
                 .is_none_or(|token| token.scopes.contains(&scope))
     }
 
+    pub fn search_kinds(&self) -> impl Iterator<Item = wormation_db::search::Kind> + '_ {
+        use wormation_db::search::Kind;
+        Kind::ALL.into_iter().filter(|kind| match kind {
+            Kind::Flow | Kind::Folder | Kind::Package => self.allows(Scope::FlowsRead),
+            Kind::PackageDraft => self.allows(Scope::FlowsWrite),
+            Kind::Table => self.allows(Scope::TablesRead),
+            Kind::Credential => self.allows(Scope::CredentialsRead),
+            Kind::Execution => self.allows(Scope::RunsRead) && self.allows(Scope::FlowsRead),
+        })
+    }
+
     pub fn session_user(&self) -> Option<Uuid> {
         self.user_id.filter(|_| self.api_token.is_none())
     }

@@ -93,7 +93,7 @@ function queryText(key: string) {
 }
 
 function setQuery(changes: LocationQueryRaw, replace = false) {
-  const query = { ...route.query, ...changes }
+  const query = { ...route.query, credential: undefined, ...changes }
   return replace ? router.replace({ query }) : router.push({ query })
 }
 
@@ -122,8 +122,9 @@ const selectedType = computed(() => queryText('type'))
 const keyStatus = computed(() => keyOptions.slice(1).find(({ value }) => value === queryText('key'))?.value)
 const usage = computed(() => usageOptions.slice(1).find(({ value }) => value === queryText('usage'))?.value)
 const storage = computed(() => storageSources.find(({ value }) => value === queryText('storage')))
-const hasFilters = computed(() => Boolean(query.value || selectedType.value || keyStatus.value || usage.value || storage.value))
-const grouped = computed(() => view.value === 'folders')
+const focusedCredential = computed(() => queryText('credential'))
+const hasFilters = computed(() => Boolean(query.value || selectedType.value || keyStatus.value || usage.value || storage.value || focusedCredential.value))
+const grouped = computed(() => view.value === 'folders' && !focusedCredential.value)
 const columnCount = computed(() => auth.administrator ? 5 : 4)
 
 watch([query, selectedType, keyStatus, usage, storage], () => collapsedWhileFiltering.clear())
@@ -142,6 +143,7 @@ const availableTypes = computed(() => {
 const typeOptions = computed(() => [{ value: 'all', label: 'All types' }, ...availableTypes.value])
 
 const matchingItems = computed(() => items.value.filter((item) => {
+  if (focusedCredential.value) return item.id === focusedCredential.value
   if (selectedType.value && item.type !== selectedType.value) return false
   if (keyStatus.value && item.encryptionKeyMismatch !== (keyStatus.value === 'mismatch')) return false
   if (storage.value && item.secretStorage !== storage.value.source) return false
@@ -150,6 +152,10 @@ const matchingItems = computed(() => items.value.filter((item) => {
     || item.name.toLocaleLowerCase().includes(query.value)
     || typeLabel(item.type).toLocaleLowerCase().includes(query.value)
 }))
+
+watch([focusedCredential, loading], ([id, busy]) => {
+  if (id && !busy) document.getElementById(`credential-${id}`)?.focus()
+}, { flush: 'post' })
 
 const groups = computed(() => {
   if (!grouped.value) return [{ key: undefined, label: '', credentials: matchingItems.value }]
@@ -188,7 +194,7 @@ watch(visibleIds, (ids) => {
 
 function clearFilters() {
   search.value = ''
-  void setQuery({ q: undefined, type: undefined, key: undefined, usage: undefined, storage: undefined })
+  void setQuery({ q: undefined, type: undefined, key: undefined, usage: undefined, storage: undefined, credential: undefined })
 }
 
 function closeUsage(id: string) {
@@ -580,6 +586,8 @@ function rowActions(item: Credential): RowAction[] {
               :key="item.id"
             >
               <TableRow
+                :id="`credential-${item.id}`"
+                :tabindex="focusedCredential === item.id ? -1 : undefined"
                 class="grid grid-cols-[minmax(0,1fr)_auto] items-start sm:table-row"
                 :style="{ '--credential-indent': directoryIndent(grouped ? 1 : 0) }"
               >
@@ -709,7 +717,7 @@ function rowActions(item: Credential): RowAction[] {
       </template>
       <TableBody v-if="!loading && !loadError && !matchingItems.length">
         <TableEmpty :colspan="columnCount">
-          {{ items.length ? 'No credentials match your filters.' : 'No credentials yet.' }}
+          {{ focusedCredential ? 'This credential is no longer available.' : items.length ? 'No credentials match your filters.' : 'No credentials yet.' }}
           <template v-if="!items.length && auth.administrator">
             Add one to use it in a flow.
           </template>

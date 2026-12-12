@@ -16,6 +16,7 @@ pub enum Scenario {
     BigDataShort,
     WaitHeavy,
     EditorPage,
+    TenantSearch,
     NativeSet,
     WasmCode,
     CompareDatasets,
@@ -36,6 +37,7 @@ impl Scenario {
             Self::BigDataShort => "big-data-short",
             Self::WaitHeavy => "wait-heavy",
             Self::EditorPage => "editor-page",
+            Self::TenantSearch => "tenant-search",
             Self::NativeSet => "native-set",
             Self::WasmCode => "wasm-code",
             Self::CompareDatasets => "compare-datasets",
@@ -52,6 +54,7 @@ impl Scenario {
             Self::WideFork => 20,
             Self::WideJoin | Self::BigData | Self::BigDataShort => 3,
             Self::EditorPage => 100,
+            Self::TenantSearch => 128,
             Self::NativeSet | Self::WasmCode => 200,
             Self::CompareDatasets | Self::CompareCode => 24,
         }
@@ -223,7 +226,7 @@ impl Scenario {
                 ));
                 flow.edges.push(edge("start", "main", "wait", "main"));
             }
-            Self::EditorPage => {}
+            Self::EditorPage | Self::TenantSearch => {}
             Self::NativeSet | Self::WasmCode => {
                 let transform = if self == Self::NativeSet {
                     node("transform", "core.set", assignment())

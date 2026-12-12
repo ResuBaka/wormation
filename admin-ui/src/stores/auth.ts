@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 
 import { authClient, teamClient } from '@/api/client'
 import { clearSession, csrfToken } from '@/api/session'
@@ -10,12 +10,47 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<User>()
   const tenants = ref<TenantMembership[]>([])
   const switchingTenant = ref<string>()
+  const tenantContextStale = ref(false)
+  const tenantNavigationApproved = ref(false)
+  const edits = new Set<{ dirty: () => boolean; confirmLeave: () => boolean }>()
+  const changes = typeof window.BroadcastChannel === 'function' ? new BroadcastChannel('wormation-tenant') : undefined
   const activeTenant = computed(() => tenants.value.find(({ id }) => id === user.value?.tenantId))
   const loggedIn = computed(() => !!user.value)
   const installationAdmin = computed(() => user.value?.superAdmin === true)
   const administrator = computed(() => user.value?.role === 'admin' || user.value?.role === 'owner')
   const editor = computed(() => administrator.value || user.value?.role === 'editor')
   const operator = computed(() => editor.value || user.value?.role === 'operator')
+
+  if (changes) {
+    changes.onmessage = (event: MessageEvent<unknown>) => {
+      const notice = event.data
+      if (!user.value || typeof notice !== 'object' || notice === null
+        || !('userId' in notice) || notice.userId !== user.value.id
+        || !('tenantId' in notice) || typeof notice.tenantId !== 'string') return
+      tenantContextStale.value = notice.tenantId !== user.value.tenantId
+    }
+    onScopeDispose(() => changes.close())
+  }
+
+  function registerTenantLeave(dirty: () => boolean, confirmLeave: () => boolean) {
+    const guard = { dirty, confirmLeave }
+    edits.add(guard)
+    onScopeDispose(() => { edits.delete(guard) })
+  }
+
+  function hasTenantEdits() {
+    return [...edits].some(({ dirty }) => dirty())
+  }
+
+  function confirmTenantLeave() {
+    return [...edits].every(({ confirmLeave }) => confirmLeave())
+  }
+
+  function reloadTenant() {
+    if (!confirmTenantLeave()) return
+    tenantNavigationApproved.value = true
+    window.location.replace('/flows')
+  }
 
   async function login(email: string, password: string) {
     clearSession()
@@ -42,11 +77,15 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function switchTenant(tenantId: string, destination?: string) {
-    if (tenantId === user.value?.tenantId || switchingTenant.value) return
+    const actor = user.value
+    if (!actor || tenantId === actor.tenantId || switchingTenant.value || tenantContextStale.value) return
+    if (!confirmTenantLeave()) return
     switchingTenant.value = tenantId
     try {
       await teamClient.switchTenant({ tenantId })
+      changes?.postMessage({ userId: actor.id, tenantId })
       // Reload the app so every store starts with the new tenant's context.
+      tenantNavigationApproved.value = true
       if (destination) window.location.replace(destination)
       else window.location.reload()
     } catch (error) {
@@ -60,10 +99,13 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = undefined
     tenants.value = []
     switchingTenant.value = undefined
+    tenantContextStale.value = false
+    tenantNavigationApproved.value = false
   }
 
   return {
     user, tenants, activeTenant, loggedIn, installationAdmin, administrator, editor, operator,
     switchingTenant, switchTenant, login, restore, logout, clear,
+    tenantContextStale, tenantNavigationApproved, registerTenantLeave, hasTenantEdits, reloadTenant,
   }
 })

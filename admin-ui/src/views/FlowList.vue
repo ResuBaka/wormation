@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
+import { registerQuickActions } from '@/composables/useQuickActions'
 import FlowDirectoryFolderRow from '@/flow/FlowDirectoryFolderRow.vue'
 import FlowDragHandle from '@/flow/FlowDragHandle.vue'
 import FlowFolderDialog from '@/flow/FlowFolderDialog.vue'
@@ -734,6 +735,12 @@ function flowActions(flow: Flow): RowAction[] {
     { label: 'Archive flow', icon: Archive, run: () => archive(flow) },
   ]
 }
+registerQuickActions('Flow list actions', [
+  { id: 'new-flow', label: 'New flow', available: () => auth.editor && !creating.value, run: () => createFlow() },
+  { id: 'new-folder', label: 'New folder', available: () => auth.editor, run: () => openDialog({ kind: 'folder' }, folderId.value) },
+  { id: 'move-flows', label: 'Move selected flows', available: () => auth.editor && selectedIds.size > 0 && !selectionLocked.value, run: openBulkMove },
+  { id: 'clear-filters', label: 'Clear filters', available: () => filtering.value, run: clearFilters },
+])
 </script>
 
 <template>

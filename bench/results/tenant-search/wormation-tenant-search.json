@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "engine": "wormation",
+  "engine_version": "0.8.0",
+  "scenario": "tenant-search",
+  "git_sha": "4512c3123948748e05e9d541669fe75ca1c69354",
+  "git_dirty": true,
+  "machine": "Darwin Apple M4 Pro; OrbStack; aarch64; 14 CPUs; 16818343936 bytes RAM",
+  "recorded_at": "2026-12-12T14:52:55.973821+00:00",
+  "topology": "1 server replicas (2 CPUs each; driver uses replica 1); 2 workers (2 CPUs, 4 run slots and 1 extra node slots each); Postgres 18 (2 CPUs); mock servers (1 CPU each); Postgres max_connections=100",
+  "data_policy": "full",
+  "parallel_nodes": false,
+  "clients": 8,
+  "load_seconds": null,
+  "attempted": 512,
+  "errors": [],
+  "measurements": {
+    "named_resources": 12000.0,
+    "no_match_p50_ms": 27.212792,
+    "no_match_p95_ms": 91.82412500000001,
+    "no_match_p99_ms": 94.95883300000001,
+    "prefix_p50_ms": 91.35866700000001,
+    "prefix_p95_ms": 101.656125,
+    "prefix_p99_ms": 105.258584,
+    "retained_runs": 1000000.0,
+    "run_id_p50_ms": 55.562,
+    "run_id_p95_ms": 92.215083,
+    "run_id_p99_ms": 128.294084,
+    "substring_p50_ms": 92.846541,
+    "substring_p95_ms": 102.470291,
+    "substring_p99_ms": 104.38445899999999
+  }
+}

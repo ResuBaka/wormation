@@ -9,8 +9,13 @@ use tokio::{
     process::Command,
     time::timeout,
 };
+use wormation_credentials::Resolved;
 use wormation_db::Uuid;
+use wormation_engine::workflow_git as contract;
 use zeroize::Zeroizing;
+
+mod worktree;
+pub use worktree::{IndexEntry, TreeEntry};
 
 const DIRECTORY: &str = "rustmation/flows";
 
@@ -24,6 +29,7 @@ pub struct Repository {
     url: String,
     branch: String,
     auth: Zeroizing<String>,
+    bounded: bool,
 }
 
 fn object_id(value: &str) -> bool {
@@ -31,55 +37,50 @@ fn object_id(value: &str) -> bool {
 }
 
 pub fn repository(value: &str) -> Result<reqwest::Url> {
-    let url = reqwest::Url::parse(value)
-        .map_err(|_| Error::Invalid("provide a Git repository HTTPS URL".into()))?;
-    if url.scheme() != "https"
-        || url.host().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || url.path() == "/"
-        || value.len() > 2048
-    {
-        return Err(Error::Invalid(
-            "provide an HTTPS repository URL without credentials, query or fragment".into(),
-        ));
-    }
-    Ok(url)
+    contract::repository(value).map_err(|error| Error::Invalid(error.into()))
 }
 
 pub fn validate_branch(branch: &str) -> Result<()> {
-    if branch.len() > 128
-        || branch.is_empty()
-        || branch.starts_with('-')
-        || branch.contains("..")
-        || !branch
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte))
-        || branch.split('/').any(|part| {
-            part.is_empty()
-                || part.starts_with('.')
-                || part.ends_with('.')
-                || part.ends_with(".lock")
-        })
-    {
-        return Err(Error::Invalid(
-            "provide a valid Git branch name, such as main".into(),
-        ));
-    }
-    Ok(())
+    contract::validate_branch(branch).map_err(|error| Error::Invalid(error.into()))
 }
 
 impl Repository {
-    pub async fn open(
+    pub async fn open(url: &str, branch: &str, credential: &Resolved) -> anyhow::Result<Self> {
+        Self::connect(url, branch, credential, false).await
+    }
+
+    pub async fn open_workspace(
+        target: &contract::Target,
+        credential: &Resolved,
+    ) -> anyhow::Result<Self> {
+        Self::connect(&target.repository, &target.branch, credential, true).await
+    }
+
+    async fn connect(
         url: &str,
         branch: &str,
-        username: &str,
-        token: &str,
+        credential: &Resolved,
+        bounded: bool,
     ) -> anyhow::Result<Self> {
         let url = repository(url)?;
         validate_branch(branch)?;
+        let origin = credential
+            .public
+            .get("origin")
+            .and_then(|value| reqwest::Url::parse(value).ok());
+        ensure!(
+            credential.kind == "httpBasic"
+                && origin.is_some_and(|origin| origin.origin() == url.origin()),
+            "Git credential must match the repository origin"
+        );
+        let username = credential
+            .public
+            .get("username")
+            .context("Git username is missing")?;
+        let token = credential
+            .secrets
+            .get("password")
+            .context("Git token is missing")?;
         ensure!(
             !username.contains(':') && !token.is_empty(),
             "invalid Git username or token"
@@ -91,6 +92,7 @@ impl Repository {
             url: url.into(),
             branch: format!("refs/heads/{branch}"),
             auth: Zeroizing::new(format!("Authorization: Basic {}", encoded.as_str())),
+            bounded,
         };
         repo.git(&["init", "--quiet", "--bare", "--template="], &[], 1024)
             .await?;
@@ -103,7 +105,24 @@ impl Repository {
         input: &[u8],
         max_bytes: usize,
     ) -> anyhow::Result<(i32, Vec<u8>)> {
-        let mut command = Command::new("git");
+        let mut command = if self.bounded {
+            let mut command = Command::new("/bin/sh");
+            // The script is fixed; every Git argument stays a separate argv entry.
+            command.args([
+                "-c",
+                "ulimit -f 131072 || exit 1; exec git \"$@\"",
+                "wormation-git",
+            ]);
+            command.args([
+                "-c",
+                "fetch.unpackLimit=1",
+                "-c",
+                "push.recurseSubmodules=no",
+            ]);
+            command
+        } else {
+            Command::new("git")
+        };
         command
             .env_clear()
             .current_dir(self.dir.path())
@@ -190,6 +209,10 @@ impl Repository {
     }
 
     pub async fn fetch(&self) -> anyhow::Result<Option<String>> {
+        self.fetch_depth(1).await
+    }
+
+    async fn fetch_depth(&self, depth: u8) -> anyhow::Result<Option<String>> {
         let (status, _) = self
             .command(
                 &[
@@ -212,7 +235,7 @@ impl Repository {
             &[
                 "fetch",
                 "--quiet",
-                "--depth=1",
+                &format!("--depth={depth}"),
                 "--no-tags",
                 "--no-recurse-submodules",
                 "--no-auto-maintenance",

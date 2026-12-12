@@ -20,6 +20,7 @@ mod internal_tables;
 mod screen_text;
 mod serial_batches;
 mod ssh_command;
+mod workflow_git;
 mod workflow_state;
 mod workspace;
 

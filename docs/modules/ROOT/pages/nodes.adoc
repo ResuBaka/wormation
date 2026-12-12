@@ -126,6 +126,10 @@ Disabled by default, see xref:security.adoc[].
 |`main` → `main`
 |Write, find, or read files by relative path in the current run. See <<workspace-files>>.
 
+|Workflow Git (`core.workflowGit`)
+|`main` → `main`
+|Clone, pull, commit, and push a Git branch through the run workspace. See <<workflow-git>>.
+
 |Read CSV, Write CSV
 |`main` → `main`
 |Turn CSV into items or export items as a CSV binary object. See <<csv-nodes>>.
@@ -482,6 +486,30 @@ Paths are relative and slash-separated; absolute paths, `..`, and links are
 unsupported. The workspace holds at most 256 files, 8 MiB per file, and 64 MiB
 total. Execution data cleanup removes the workspace. A retry in a new run
 must start from the beginning to recreate its files.
+
+[[workflow-git]]
+== Workflow Git
+
+Configure the same HTTPS *Repository URL*, *Branch*, and *HTTP Basic credential*
+on every Workflow Git node in the run. The credential origin must match the
+repository and the token goes in the credential password. Workers need Git; for
+an internal CA, set `WORMATION_GIT_CA_FILE` to a trusted CA file.
+
+. Use *Clone* with one input item and an empty workspace. The node checks out
+  the branch's regular files. An empty branch starts with an empty workspace.
+. Use *Pull* before changing files to pick up verifiable fast-forward updates.
+  Pull requires a clean workspace and checks ancestry up to 32 generations deep.
+. Add or replace files with <<workspace-files,Workspace Files>>. Use *Commit*
+  with one input item to stage the current files and the configured commit message.
+. Use *Push* with one input item to publish the staged snapshot. Files changed
+  after Commit are not part of that snapshot. If the branch advanced, start a
+  fresh run from the new branch before staging changes again.
+
+The node returns `status`, `revision`, and `fileCount`. Push can return
+`alreadyPublished` if a worker resumes after the remote accepted the staged
+commit. Workspace Files limits also apply to checkouts. Git uses a bounded,
+temporary bare repository; it does not follow redirects, run hooks, or check out
+symbolic links or submodules.
 
 [[parse-icalendar]]
 == Parse iCalendar

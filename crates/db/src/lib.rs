@@ -40,6 +40,7 @@ pub mod versions;
 pub mod workers;
 pub mod workflow_archive;
 pub mod workflow_chat;
+pub mod workflow_git;
 pub mod workflow_state;
 pub mod workspace;
 

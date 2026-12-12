@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod internal_table;
 mod node_settings;
+pub mod workflow_git;
 pub mod workspace;
 pub use node_settings::{Backoff, ERROR_PORT, MAX_NODE_TIMEOUT_MS, NodeSettings, OnError, Retry};
 

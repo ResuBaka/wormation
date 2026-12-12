@@ -241,6 +241,11 @@
   },
   {
     "category": "Data",
+    "icon": "git-branch",
+    "kind": "core.workflowGit"
+  },
+  {
+    "category": "Data",
     "icon": "folder-open",
     "kind": "core.workspaceFiles"
   },

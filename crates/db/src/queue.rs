@@ -479,7 +479,8 @@ pub async fn retry_authorized(
     }
     if resume
         && sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM workspace_files WHERE tenant_id = $1 AND run_id = $2)",
+            "SELECT EXISTS (SELECT 1 FROM workspace_files WHERE tenant_id = $1 AND run_id = $2)
+                 OR EXISTS (SELECT 1 FROM workflow_git_checkouts WHERE tenant_id = $1 AND run_id = $2)",
         )
         .bind(tenant)
         .bind(original)

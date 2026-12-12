@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "4d193d3b-8ead-4691-a1b1-de04b7a57f1d",
+    "name": "38 · Workflow Git — publish a generated file",
+    "credentials": [{"type":"httpBasic","name":"Node Smoke Tests · Workflow Git fixture"}],
+    "settings": {"tags": ["node-smoke-test"]},
+    "definition": {
+      "edges": [
+        {"from":"start","to":"clone"}, {"from":"clone","to":"pull"},
+        {"from":"pull","to":"file"}, {"from":"file","to":"write"},
+        {"from":"write","to":"commit"}, {"from":"commit","to":"push"}
+      ],
+      "nodes": [
+        {"id":"guide","type":"core.note","name":"Fixture setup","position":{"x":0,"y":-260},
+          "config":{"text":"Create an HTTP Basic credential named Node Smoke Tests · Workflow Git fixture for an isolated test repository. Set Repository URL and Branch on all four Git nodes before running. The Push output should report pushed and the branch should contain docs/generated.txt."}},
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"clone","type":"core.workflowGit","position":{"x":240,"y":0},
+          "config":{"operation":"clone","repositoryUrl":"https://git.example.test/team/workflow-fixture.git","branch":"main","credential":"rustmation:credential:0"}},
+        {"id":"pull","type":"core.workflowGit","position":{"x":480,"y":0},
+          "config":{"operation":"pull","repositoryUrl":"https://git.example.test/team/workflow-fixture.git","branch":"main","credential":"rustmation:credential:0"}},
+        {"id":"file","type":"core.textFile","position":{"x":720,"y":0},
+          "config":{"operation":"write","text":"Generated through Workflow Git."}},
+        {"id":"write","type":"core.workspaceFiles","position":{"x":960,"y":0},
+          "config":{"operation":"write","path":"docs/generated.txt"}},
+        {"id":"commit","type":"core.workflowGit","position":{"x":1200,"y":0},
+          "config":{"operation":"commit","repositoryUrl":"https://git.example.test/team/workflow-fixture.git","branch":"main","credential":"rustmation:credential:0","message":"Publish generated file"}},
+        {"id":"push","type":"core.workflowGit","position":{"x":1440,"y":0},
+          "config":{"operation":"push","repositoryUrl":"https://git.example.test/team/workflow-fixture.git","branch":"main","credential":"rustmation:credential:0"}}
+      ]
+    }
+  }]
+}

@@ -129,6 +129,16 @@ export default {
       paragraphs: ['Files belong to the current run and remain available if it resumes on another worker. A retry from the start creates a new workspace.'],
     },
     {
+      title: 'Publish workflow files to Git',
+      id: 'workflow-git',
+      steps: [
+        'Use Workflow Git with Clone in an empty workspace. Set Repository URL, Branch, and an HTTP Basic credential for the repository origin. Use the same values on the other Workflow Git nodes.',
+        'Use Pull before changing the checkout if the branch may have new revisions. Use Workspace Files to write your generated content into the checkout.',
+        'Use Commit to stage the current files, then Push to publish them. Workflow Git takes one input item per operation; use Limit before it if your previous step produces several.',
+      ],
+      paragraphs: ['If the branch has advanced, rerun from Clone to start with the latest files. If Git already accepted the staged commit before the worker resumed, Push reports alreadyPublished.'],
+    },
+    {
       title: 'Read calendar events from an .ics file',
       id: 'parse-icalendar',
       steps: [

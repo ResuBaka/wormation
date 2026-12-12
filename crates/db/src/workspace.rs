@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
 use wormation_engine::workspace::{
-    Action, MAX_FILE_BYTES, MAX_FILES, MAX_WORKSPACE_BYTES, WriteFile,
+    Action, MAX_FILE_BYTES, MAX_FILES, MAX_WORKSPACE_BYTES, Path, WriteFile,
 };
 
 use crate::{Uuid, queue::Claim};
@@ -172,6 +172,29 @@ pub fn check_manifest(manifest: &BTreeMap<&str, i64>) -> Result<(), Error> {
         ));
     }
     Ok(())
+}
+
+/// Replace the workspace inside the caller's fenced run transaction.
+pub async fn replace(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    run: Uuid,
+    files: &[File],
+) -> Result<(), Error> {
+    let mut manifest = BTreeMap::new();
+    for file in files {
+        Path::parse(&file.path).map_err(Error::Invalid)?;
+        if manifest.insert(file.path.as_str(), file.size).is_some() {
+            return Err(Error::Invalid("workspace contains duplicate paths"));
+        }
+    }
+    check_manifest(&manifest)?;
+    sqlx::query("DELETE FROM workspace_files WHERE tenant_id = $1 AND run_id = $2")
+        .bind(tenant)
+        .bind(run)
+        .execute(&mut **tx)
+        .await?;
+    upsert(tx, tenant, run, files).await
 }
 
 async fn upsert(

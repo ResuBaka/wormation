@@ -11,5 +11,6 @@ regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+url.workspace = true
 uuid.workspace = true
 schemars = { workspace = true, features = ["uuid1"] }

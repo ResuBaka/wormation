@@ -98,12 +98,20 @@ pub async fn size_in_run(pool: &PgPool, tenant: Uuid, run: Uuid, id: Uuid) -> Re
 }
 
 pub fn chunks(pool: &PgPool, tenant: Uuid, object: Uuid) -> BoxStream<'_, Result<Bytes>> {
+    chunks_in(pool, tenant, object)
+}
+
+pub fn chunks_in<'e>(
+    db: impl sqlx::PgExecutor<'e> + 'e,
+    tenant: Uuid,
+    object: Uuid,
+) -> BoxStream<'e, Result<Bytes>> {
     sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT data FROM binary_chunks WHERE tenant_id = $1 AND object_id = $2 ORDER BY number",
     )
     .bind(tenant)
     .bind(object)
-    .fetch(pool)
+    .fetch(db)
     .map_ok(Bytes::from)
     .map_err(Into::into)
     .boxed()

@@ -2,10 +2,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
-use wormation_app::{
-    bundles,
-    git::{self, Repository},
-};
+use wormation_app::{bundles, git::Repository};
 use wormation_credentials::{CredentialResolver, OpenKey};
 use wormation_db::{
     PgPool, Uuid, credentials,
@@ -83,7 +80,6 @@ async fn execute(
     let config = jobs::config(pool, claim.tenant_id)
         .await?
         .context("Git repository is not configured")?;
-    let repo_url = git::repository(&config.repository_url)?;
     let credential = Resolver {
         pool,
         tenant: claim.tenant_id,
@@ -92,28 +88,7 @@ async fn execute(
     }
     .resolve(config.credential_id)
     .await?;
-    let origin = credential
-        .public
-        .get("origin")
-        .and_then(|value| reqwest::Url::parse(value).ok());
-    ensure!(
-        credential.kind == "httpBasic"
-            && origin.is_some_and(|origin| origin.origin() == repo_url.origin()),
-        "Git credential must match the repository origin"
-    );
-    let repo = Repository::open(
-        &config.repository_url,
-        &config.branch,
-        credential
-            .public
-            .get("username")
-            .context("Git username is missing")?,
-        credential
-            .secrets
-            .get("password")
-            .context("Git token is missing")?,
-    )
-    .await?;
+    let repo = Repository::open(&config.repository_url, &config.branch, &credential).await?;
     drop(credential);
     let head = repo.fetch().await?;
     let mut remote = BTreeMap::new();

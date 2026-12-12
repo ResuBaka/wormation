@@ -152,6 +152,8 @@ pub enum NodeResult {
     InternalTable(wormation_engine::internal_table::Batch),
     /// Ask the worker to access the current run's durable file workspace.
     Workspace(wormation_engine::workspace::Action),
+    /// Ask the worker to operate on an HTTPS Git checkout in this run.
+    WorkflowGit(wormation_engine::workflow_git::Request),
     Ai {
         output: PortItems,
         errors: Vec<ItemError>,

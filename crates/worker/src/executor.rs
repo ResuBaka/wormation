@@ -31,6 +31,7 @@ mod internal_table;
 mod lineage;
 mod parallel;
 mod trace;
+mod workflow_git;
 mod workspace;
 
 #[derive(Debug, Clone)]
@@ -695,6 +696,15 @@ impl Execution<'_> {
                 Ok(NodeResult::Workspace(action)) => {
                     match self
                         .execute_workspace(node, action, &inputs_lineage, deadline, trace)
+                        .await?
+                    {
+                        Step::Failed(error) => (PortItems::new(), None, Vec::new(), Some(error)),
+                        step => return Ok(step),
+                    }
+                }
+                Ok(NodeResult::WorkflowGit(request)) => {
+                    match self
+                        .execute_workflow_git(node, request, &inputs_lineage, deadline, trace)
                         .await?
                     {
                         Step::Failed(error) => (PortItems::new(), None, Vec::new(), Some(error)),

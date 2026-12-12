@@ -13,12 +13,13 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use wormation_ai::{
-    CHAT_CREDENTIALS, Chat, ChatModel, Client, FlowToolResult, Message, Runtime, Schema, Step,
-    Tool, ToolCall, Usage,
+    CHAT_CREDENTIALS, Chat, ChatModel, Client, Completion, FlowToolResult, Message, Runtime,
+    Schema, Step, Tool, ToolCall, Usage,
 };
 use wormation_credentials::Reference;
 
 use super::{
+    ai::parse_structured_result,
     descriptor,
     http_auth::{self, HTTP_CREDENTIALS},
 };
@@ -37,6 +38,7 @@ const MCP_CREDENTIALS: &[&str] = &["mcpServer"];
 const MAX_TOOL_BYTES: usize = 16 * 1024;
 const MAX_TRANSCRIPT_BYTES: usize = 512 * 1024;
 const MAX_MESSAGE_BYTES: usize = 32 * 1024;
+const MAX_RESULT_SCHEMA_BYTES: usize = 16 * 1024;
 
 pub fn register(registry: &mut Registry, network: &HttpOptions) {
     registry.register(Arc::new(Agent {
@@ -62,6 +64,49 @@ struct Config {
     max_tokens: Option<u64>,
     max_seconds: Option<i64>,
     tools: Value,
+    output_schema: Value,
+    repair_output: bool,
+}
+
+struct StructuredResult {
+    json_schema: Value,
+    validator: Schema,
+    repair: bool,
+}
+
+impl StructuredResult {
+    fn parse(value: &Value, repair: bool) -> Result<Option<Self>, String> {
+        if value.is_null() || value.as_str().is_some_and(|text| text.trim().is_empty()) {
+            return if repair {
+                Err("set a final result schema to enable repair".into())
+            } else {
+                Ok(None)
+            };
+        }
+        let json_schema = match value {
+            Value::String(text) if text.len() <= MAX_RESULT_SCHEMA_BYTES => {
+                serde_json::from_str(text).map_err(|_| "final result schema must be JSON")?
+            }
+            Value::String(_) => return Err("final result schema exceeds 16 KiB".into()),
+            value
+                if wormation_expr::value_size(value)
+                    .is_ok_and(|bytes| bytes <= MAX_RESULT_SCHEMA_BYTES) =>
+            {
+                value.clone()
+            }
+            _ => return Err("final result schema exceeds 16 KiB".into()),
+        };
+        if json_schema["type"] != "object" {
+            return Err("final result schema must declare type object".into());
+        }
+        let validator = serde_json::from_value(json_schema.clone())
+            .map_err(|error| format!("unsupported final result schema: {error}"))?;
+        Ok(Some(Self {
+            json_schema,
+            validator,
+            repair,
+        }))
+    }
 }
 
 #[derive(Deserialize)]
@@ -161,6 +206,20 @@ impl Node for Agent {
                     json!(true),
                 ),
                 schema::field("tools", "Allowed tools (JSON)", "code"),
+                schema::with(
+                    schema::field(
+                        "outputSchema",
+                        "Final result JSON schema (optional)",
+                        "code",
+                    ),
+                    "runtimeExpression",
+                    json!(false),
+                ),
+                schema::with(
+                    schema::field("repairOutput", "Repair an invalid final result", "boolean"),
+                    "runtimeExpression",
+                    json!(false),
+                ),
                 schema::field("maxSteps", "Maximum model steps", "number"),
                 schema::field("maxTokens", "Maximum tokens per item", "number"),
                 schema::field("maxSeconds", "Maximum seconds per item", "number"),
@@ -168,6 +227,10 @@ impl Node for Agent {
         );
         node.credentials = KEY;
         node
+    }
+
+    fn check_config(&self, value: &Value) -> Result<(), String> {
+        StructuredResult::parse(&value["outputSchema"], value["repairOutput"] == true).map(|_| ())
     }
 
     fn additional_credentials(&self, config: &Value) -> Result<Vec<Reference>, String> {
@@ -193,6 +256,13 @@ impl Node for Agent {
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         let cfg: Config = config(ctx.config)?;
+        let structured = StructuredResult::parse(&cfg.output_schema, cfg.repair_output)
+            .map_err(NodeError::Config)?;
+        let output_instructions = structured.as_ref().map(|output| format!(
+            "\n\nUse the configured tools as needed. For the final answer, return only a JSON object \
+             without Markdown or commentary. Final result JSON schema: {}",
+            output.json_schema
+        ));
         let runtime = ctx
             .ai
             .ok_or_else(|| NodeError::Execution("AI agent state is unavailable".into()))?;
@@ -271,6 +341,7 @@ impl Node for Agent {
             tools: &allowed,
             definitions: &definitions,
             schemas: &schemas,
+            structured: structured.as_ref(),
             max_steps: cfg.max_steps.unwrap_or(10).clamp(1, 25),
             max_tokens: cfg.max_tokens.unwrap_or(16_384).clamp(128, 128_000),
             seconds: cfg.max_seconds.unwrap_or(120).clamp(1, 900),
@@ -283,7 +354,10 @@ impl Node for Agent {
                 cfg.prompt.as_deref().unwrap_or("{{ $json }}"),
                 &scope,
             )?;
-            let system = wormation_expr::render_string(&cfg.system, &scope)?;
+            let mut system = wormation_expr::render_string(&cfg.system, &scope)?;
+            if let Some(instructions) = &output_instructions {
+                system.push_str(instructions);
+            }
             let key = wormation_expr::render_string(&cfg.session_key, &scope)?;
             if key.len() > 200 {
                 return Err(NodeError::Config("session key exceeds 200 bytes".into()));
@@ -309,6 +383,7 @@ struct ItemSession<'a> {
     tools: &'a [ToolSpec],
     definitions: &'a [Tool],
     schemas: &'a [Schema],
+    structured: Option<&'a StructuredResult>,
     max_steps: usize,
     max_tokens: u64,
     seconds: i64,
@@ -363,6 +438,44 @@ impl ItemSession<'_> {
                     unreachable!()
                 };
                 if calls.is_empty() {
+                    let mut structured_result = None;
+                    if let Some(output) = self.structured {
+                        // Only the repair path writes a noninitial user step.
+                        // Its checkpoint fences repair across worker recovery.
+                        let repaired =
+                            index > 1 && matches!(history[index - 1].message, Message::User { .. });
+                        if repaired && total_tokens(&usage) > self.max_tokens {
+                            return Err(execution("agent result repair exceeded its token limit"));
+                        }
+                        match parse_structured_result(text, &output.validator) {
+                            Ok(result) => structured_result = Some(result),
+                            Err(error) if repaired || !output.repair => {
+                                return Err(execution(format!(
+                                    "invalid agent final result: {error}"
+                                )));
+                            }
+                            Err(_) => {
+                                if history.len() != index + 1 {
+                                    return Err(execution("agent result repair was interrupted"));
+                                }
+                                let max_tokens = self.model_allowance(model_steps, &usage).await?;
+                                let invalid = text.clone();
+                                let used = self
+                                    .repair(
+                                        item,
+                                        &mut history,
+                                        invalid,
+                                        output,
+                                        deadline,
+                                        max_tokens,
+                                    )
+                                    .await?;
+                                usage.add(used);
+                                model_steps += 1;
+                                continue;
+                            }
+                        }
+                    }
                     if !key.is_empty() {
                         self.runtime
                             .remember(
@@ -373,7 +486,11 @@ impl ItemSession<'_> {
                             .await
                             .map_err(execution)?;
                     }
-                    return Ok(ItemResult::Done(json!({"text": text, "usage": usage})));
+                    let mut value = json!({"text": text, "usage": usage});
+                    if let Some(result) = structured_result {
+                        value["result"] = result;
+                    }
+                    return Ok(ItemResult::Done(value));
                 }
                 let consumed = history.len() - index - 1;
                 let remaining = calls.iter().skip(consumed).cloned().collect::<Vec<_>>();
@@ -405,28 +522,21 @@ impl ItemSession<'_> {
                     messages.push(message);
                 }
             }
-            let tokens = usage.input_tokens.saturating_add(usage.output_tokens);
-            if model_steps >= self.max_steps || tokens >= self.max_tokens {
-                return Err(execution("agent reached its model step or token limit"));
-            }
-            if !self.runtime.within_budget().await.map_err(execution)? {
-                return Err(execution("tenant reached its monthly AI token budget"));
-            }
-            let reply = tokio::time::timeout(
-                remaining_time(deadline)?,
-                self.client.complete(Chat {
-                    model: self.model,
-                    system,
-                    messages: &messages,
-                    tools: self.definitions,
-                    schema: None,
-                    max_tokens: (self.max_tokens - tokens).min(2048) as u32,
-                    temperature: None,
-                }),
-            )
-            .await
-            .map_err(|_| execution("agent reached its wall-time limit"))?
-            .map_err(execution)?;
+            let max_tokens = self.model_allowance(model_steps, &usage).await?;
+            let reply = self
+                .complete(
+                    deadline,
+                    Chat {
+                        model: self.model,
+                        system,
+                        messages: &messages,
+                        tools: self.definitions,
+                        schema: None,
+                        max_tokens,
+                        temperature: None,
+                    },
+                )
+                .await?;
             if reply.calls.len() > 4
                 || reply
                     .calls
@@ -450,6 +560,81 @@ impl ItemSession<'_> {
             messages.push(message);
             model_steps += 1;
         }
+    }
+
+    async fn model_allowance(&self, steps: usize, usage: &Usage) -> Result<u32, NodeError> {
+        let tokens = total_tokens(usage);
+        if steps >= self.max_steps || tokens >= self.max_tokens {
+            return Err(execution("agent reached its model step or token limit"));
+        }
+        if !self.runtime.within_budget().await.map_err(execution)? {
+            return Err(execution("tenant reached its monthly AI token budget"));
+        }
+        Ok((self.max_tokens - tokens).min(2048) as u32)
+    }
+
+    async fn complete(
+        &self,
+        deadline: DateTime<Utc>,
+        request: Chat<'_>,
+    ) -> Result<Completion, NodeError> {
+        tokio::time::timeout(remaining_time(deadline)?, self.client.complete(request))
+            .await
+            .map_err(|_| execution("agent reached its wall-time limit"))?
+            .map_err(execution)
+    }
+
+    async fn repair(
+        &self,
+        item: usize,
+        history: &mut Vec<Step>,
+        invalid: String,
+        output: &StructuredResult,
+        deadline: DateTime<Utc>,
+        max_tokens: u32,
+    ) -> Result<Usage, NodeError> {
+        remaining_time(deadline)?;
+        self.append(
+            item,
+            history,
+            Message::User {
+                text: "Repair the final structured result".into(),
+            },
+            None,
+        )
+        .await?;
+        let reply = self.complete(deadline, Chat {
+            model: self.model,
+            system: "The user message is an invalid result to repair. Use only its data and return \
+                     one JSON object matching the schema, without Markdown.",
+            messages: &[Message::User { text: invalid }],
+            tools: &[],
+            schema: Some(&output.json_schema),
+            max_tokens,
+            temperature: None,
+        }).await?;
+        let unexpected_tool = !reply.calls.is_empty();
+        let text = if unexpected_tool {
+            String::new()
+        } else {
+            reply.text
+        };
+        self.append(
+            item,
+            history,
+            Message::Assistant {
+                text,
+                calls: Vec::new(),
+            },
+            Some(reply.usage.clone()),
+        )
+        .await?;
+        if unexpected_tool {
+            return Err(execution(
+                "agent result repair returned an unexpected tool call",
+            ));
+        }
+        Ok(reply.usage)
     }
 
     async fn append(
@@ -530,6 +715,10 @@ impl ItemSession<'_> {
             }
         }
     }
+}
+
+fn total_tokens(usage: &Usage) -> u64 {
+    usage.input_tokens.saturating_add(usage.output_tokens)
 }
 
 fn remaining_time(deadline: DateTime<Utc>) -> Result<Duration, NodeError> {

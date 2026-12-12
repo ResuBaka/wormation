@@ -322,11 +322,7 @@ impl Node for Ai {
                 let mut reply = client.complete(request()).await.map_err(provider)?;
                 usage.add(reply.usage.clone());
                 if let Some((_, schema)) = &extract {
-                    let parse = |text: &str| {
-                        let value = serde_json::from_str(text).map_err(|_| "result is not JSON".to_owned())?;
-                        schema.check(&value)?;
-                        Ok::<_, String>(value)
-                    };
+                    let parse = |text: &str| parse_structured_result(text, schema);
                     let value = match parse(&reply.text) {
                         Ok(value) => value,
                         Err(_) => {
@@ -358,6 +354,12 @@ impl Node for Ai {
             usage,
         })
     }
+}
+
+pub(super) fn parse_structured_result(text: &str, schema: &Schema) -> Result<Value, String> {
+    let value = serde_json::from_str(text).map_err(|_| "result is not JSON".to_owned())?;
+    schema.check(&value)?;
+    Ok(value)
 }
 
 fn provider(error: wormation_ai::Error) -> NodeError {

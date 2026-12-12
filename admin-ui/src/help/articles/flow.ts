@@ -108,6 +108,15 @@ export default {
       ],
     },
     {
+      title: 'Get typed results from an AI Agent',
+      id: 'structured-agent-results',
+      steps: [
+        'In AI Agent, enter a JSON object schema under Final result JSON schema. The agent can still call its configured tools.',
+        'Run the flow. Open Output and use fields under result in later nodes, for example $json.result.found. Leave the schema blank to keep the usual text and usage output.',
+        'Turn on Repair an invalid final result to allow one additional model call when the answer does not match the schema. It uses the same limits and does not call any tools.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

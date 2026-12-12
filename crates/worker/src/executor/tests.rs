@@ -8,6 +8,7 @@ use wormation_nodes::BuiltinOptions;
 
 use super::*;
 
+mod agent_results;
 mod bookmark_sync;
 mod document_retrieval;
 mod durable_approvals;

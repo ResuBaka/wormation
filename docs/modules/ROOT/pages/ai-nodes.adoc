@@ -123,6 +123,37 @@ Tool input and output are untrusted data. A configured HTTP or MCP write may be 
 worker stops after the external service acted and before the result is recorded. HTTP POST
 calls send an idempotency key; use a service that honors it for write operations.
 
+== Structured AI Agent results
+
+Set *Final result JSON schema* to require the AI Agent's final answer to match a
+JSON object schema. The agent can call its configured tools normally.
+Wormation validates the final answer locally with the same schema subset as
+AI Extract. For example:
+
+[source,json]
+----
+{
+  "type": "object",
+  "properties": {
+    "found": {"type": "boolean"},
+    "number": {"type": "integer"}
+  },
+  "required": ["found", "number"],
+  "additionalProperties": false
+}
+----
+
+Downstream nodes can read typed fields such as `{{ $json.result.found }}`.
+The output also includes `text` and `usage`. If you leave the schema blank,
+the existing text-and-usage output is unchanged.
+
+*Repair an invalid final result* is off by default. When enabled, the node
+can ask the model to repair the result once, using a separate request with
+no tools. The call consumes the original step, token, and time budgets and
+never repeats completed tools. The repaired reply must pass the same
+validation. An invalid reply that cannot be repaired follows the node's
+configured item error handling.
+
 == Call an external agent from a workflow
 
 Use *Call External Agent* when an existing agent service provides an invocation

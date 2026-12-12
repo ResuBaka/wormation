@@ -8883,6 +8883,7 @@ dependencies = [
  "hex",
  "lettre",
  "mail-parser",
+ "mime",
  "object_store",
  "percent-encoding",
  "quick-xml",

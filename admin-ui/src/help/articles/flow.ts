@@ -90,6 +90,15 @@ export default {
       ],
     },
     {
+      title: 'Upload a workflow file to Google Drive',
+      id: 'google-drive-upload',
+      steps: [
+        'Use a file-producing node such as HTTP Request with Binary reference selected as its response format. Connect it to Google Drive.',
+        'Select an authorized OAuth 2 Authorization Code credential for Google Drive. Set File name and optionally Media type and Parent folder ID. Leave Binary object ID at the default when the input contains binary.id.',
+        'Run with a file no larger than 5 MB. Open Output to find the Drive file ID. If an upload was interrupted, look for the file in Drive before running it again.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Upload run-scoped files to Google Drive with a filename, media type, and optional parent folder.
 - Start workflows from signed GitHub issue events, with repository and action filters, delivery deduplication, and trigger health.
 - Invoke a fixed agent endpoint with typed arguments and validated results using **Call External Agent**.
 - Find and read posts as plain text with the read-only **WordPress** node.

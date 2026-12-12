@@ -261,6 +261,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "cloud-upload",
+    "kind": "integration.googleDrive"
+  },
+  {
+    "category": "Integrations",
     "icon": "brand:graphql",
     "kind": "integration.graphql"
   },

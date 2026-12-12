@@ -20,11 +20,12 @@ futures-util = { workspace = true, features = ["sink"] }
 hex.workspace = true
 lettre.workspace = true
 mail-parser.workspace = true
+mime.workspace = true
 object_store.workspace = true
 percent-encoding.workspace = true
 quick-xml = { workspace = true, features = ["serialize"] }
 redis.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["stream"] }
 russh.workspace = true
 russh-sftp.workspace = true
 rskafka.workspace = true

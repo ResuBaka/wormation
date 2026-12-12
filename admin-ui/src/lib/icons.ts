@@ -17,6 +17,7 @@ import {
   CirclePlay,
   ClipboardCheck,
   Clock,
+  CloudUpload,
   Code,
   CodeXml,
   CopyMinus,
@@ -137,6 +138,7 @@ export const NODE_ICONS: Record<string, Component> = {
   shuffle: Shuffle,
   paintbrush: Paintbrush,
   // Network, integrations, utility
+  'cloud-upload': CloudUpload,
   globe: Globe,
   reply: Reply,
   send: Send,

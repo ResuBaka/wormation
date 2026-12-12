@@ -146,6 +146,37 @@ resets its health and delivery history.
 * *Send Email*: sends plain-text messages via SMTP using verified STARTTLS or
   implicit TLS.
 
+=== Upload files to Google Drive
+
+Enable the Drive API for your OAuth client, register Wormation's callback,
+and create an xref:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential:
+
+* *API origin*: `https://www.googleapis.com`
+* *Authorization URL*: `https://accounts.google.com/o/oauth2/v2/auth?access_type=offline`
+* *Token URL*: `https://oauth2.googleapis.com/token`
+* *Scopes*: `https://www.googleapis.com/auth/drive.file`
+
+Authorize the credential. The `drive.file` scope grants access to files and folders
+the app can already access; it does not grant access to every folder in the account.
+
+Connect a file-producing node such as *HTTP Request* with *Binary reference*
+selected as its response format. In *Google Drive*, select the credential, set the
+*File name*, and leave *Binary object ID* at `{{ $json.binary.id }}` when the file
+comes from the preceding item. Optionally enter the source *Media type*
+(default `application/octet-stream`) and a *Parent folder ID* the credential
+can write to. With no parent, Drive uses the account's root.
+
+The node streams files of up to 5 MB (5,000,000 bytes) to Drive using a
+multipart upload with a 120-second request timeout. It returns `id` and
+available `name`, `mimeType`, `parents`, `size` (a decimal string), and
+`webViewLink`. No file bytes appear in the output.
+
+An expired grant may require authorizing the credential again. If a folder
+is missing or inaccessible, check the parent ID, the OAuth grant, and folder
+permissions. Wormation does not retry or replay an interrupted upload:
+check Drive for the file before manually running it again because Drive may
+have created the file before the connection failed.
+
 === List objects in S3 Storage
 
 Select an *S3 credential* for the bucket and choose *List objects*. Leave *Prefix*

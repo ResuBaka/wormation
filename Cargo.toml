@@ -111,6 +111,7 @@ schemars = "1"
 jsonschema = { version = "0.65", default-features = false }
 hex = "0.4"
 hmac = "0.13"
+mime = "0.3"
 rpassword = "7"
 crypto_box = { version = "0.9", features = ["seal"] }
 curve25519-dalek = "4"

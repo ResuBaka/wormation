@@ -311,6 +311,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "house-plug",
+    "kind": "integration.homeAssistant"
+  },
+  {
+    "category": "Integrations",
     "icon": "mail",
     "kind": "integration.imap"
   },

@@ -54,6 +54,7 @@ their owners and are used only to show which service a node connects to.
 |Gmail |List, get, or send messages. Use an OAuth 2 Authorization Code credential.
 |GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests. Forgejo also reads repository details, pull request details, and individual files.
 |Postiz |Schedule one text post on a connected account, optionally after an Approval.
+|Home Assistant |Read an entity's state, attributes, and timestamps.
 |GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
 |===
 
@@ -214,6 +215,20 @@ is missing or inaccessible, check the parent ID, the OAuth grant, and folder
 permissions. Wormation does not retry or replay an interrupted upload:
 check Drive for the file before manually running it again because Drive may
 have created the file before the connection failed.
+
+=== Read Home Assistant entity state
+
+Create a long-lived access token under *Security* in your Home Assistant
+profile. Save it as an *HTTP Bearer* credential with the exact Home Assistant
+origin, including the port if it is non-default. Set the same origin in the
+*Home Assistant* node. Use the final HTTP(S) origin without a path; redirects
+are rejected. The worker's HTTP network policy applies to this request.
+
+Choose *Get Entity State* and enter an *Entity ID* such as `sensor.temperature`
+or map it from an incoming item. Each result contains `entity_id`, `state`,
+`attributes`, `last_changed`, `last_updated`, and `last_reported` if supplied.
+The states `unknown` and `unavailable` are returned as-is, so you can branch
+on them. If the entity does not exist or cannot be read, the request fails.
 
 === Schedule a text post with Postiz
 

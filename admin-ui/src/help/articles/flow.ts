@@ -119,6 +119,15 @@ export default {
       ],
     },
     {
+      title: 'Read an entity from Home Assistant',
+      id: 'home-assistant-state',
+      steps: [
+        'In Home Assistant, create a long-lived access token in your profile under Security, then save it in Wormation as an HTTP Bearer credential for that origin.',
+        'Select Get Entity State. Enter the same Home Assistant origin (including its port if needed), select the credential, and enter or map an Entity ID such as sensor.temperature.',
+        'Inspect Output for the state, attributes, and timestamps. You can branch on unknown or unavailable. A missing entity produces an error.',
+      ],
+    },
+    {
       title: 'Send approval buttons to Discord',
       id: 'discord-approval-request',
       steps: [

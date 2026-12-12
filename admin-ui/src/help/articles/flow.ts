@@ -56,6 +56,15 @@ export default {
       ],
     },
     {
+      title: 'Find and read WordPress posts',
+      id: 'wordpress-posts',
+      steps: [
+        'In WordPress, enter the Site origin, such as https://blog.example.com, without a path. To read authenticated posts, choose an HTTP Basic credential with a WordPress application password or an HTTP Bearer credential for the same origin.',
+        'Choose Find posts and enter a Search term, or choose Get post and enter its numeric Post ID. Inspect Output for the post link, title, and plain-text content. If Find posts returns nextPage, use it as Page in another call.',
+        'When publishing a typed Sub-flow for an agent, map only lookup inputs such as Search or Post ID. Set Site origin and the HTTP credential directly on the WordPress node.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

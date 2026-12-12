@@ -333,7 +333,12 @@ async fn serve(
         wormation_integrations::SshCommands::from_file(config.ssh_commands_file.as_deref())
             .map_err(anyhow::Error::msg)
             .context("loading SSH command approvals")?;
-    wormation_integrations::register(&mut registry, pool.clone(), ssh_commands);
+    wormation_integrations::register(
+        &mut registry,
+        pool.clone(),
+        ssh_commands,
+        &Default::default(),
+    );
     wormation_plugin_host::load_directory(
         &mut registry,
         wormation_nodes::HttpOptions {

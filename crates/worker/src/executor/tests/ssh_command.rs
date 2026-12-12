@@ -22,6 +22,7 @@ async fn interrupted_ssh_commands_are_never_replayed(pool: PgPool) {
         &mut registry,
         pool.clone(),
         SshCommands::parse(&serde_json::to_vec(&approvals).unwrap()).unwrap(),
+        &Default::default(),
     );
 
     let mut command = node(

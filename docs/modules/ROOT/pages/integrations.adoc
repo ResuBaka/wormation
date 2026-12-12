@@ -61,6 +61,29 @@ path parameters and request fields. List operations return one page, including
 the upstream body and headers. Pass the next cursor or token using *Query parameters*
 (or the JSON body for Notion Search).
 
+=== WordPress
+
+The read-only *WordPress* node uses a fixed *Site origin*, such as
+`https://blog.example.com`, with the site's standard REST API at `/wp-json/wp/v2/posts`.
+Enter the origin without a path. Public posts need no credential. For authenticated
+reads, use an *HTTP Basic* credential with the WordPress username and application
+password, or an *HTTP Bearer* credential if the site supports it. The credential
+must use the exact site origin. Redirects are rejected.
+
+*Find posts* optionally filters by *Search* and returns one page per input as
+`{posts, nextPage}`. *Page* starts at 1 and *Page size* defaults to 10 (maximum
+25). Pass `nextPage` into another call when it is present. *Get post* takes a
+positive *Post ID* and returns `{id, link, title, content}` directly. Titles and
+content are plain text; the node does not render HTML or fetch embedded resources.
+Responses are limited to 2 MiB.
+
+To expose a lookup to an *AI Agent*, use a typed *Sub-flow* with inputs such as
+`postId` (integer) or `search` (string). Map these to the corresponding node
+parameters. For an MCP workflow endpoint, use a *Start* trigger and declare the
+same inputs in the endpoint tool schema. Set the site and credential directly on
+the WordPress node. See xref:ai-nodes.adoc#_ai_agent_tools[AI Agent tools] and
+xref:team-access.adoc#_publish_workflows_as_mcp_tools[Publish workflows as MCP tools].
+
 For Telegram and GitLab inbound events, configure the provider to call an active
 *Webhook* trigger. Use a *Webhook Header* credential with `X-Telegram-Bot-Api-Secret-Token`
 or `X-Gitlab-Token`. For Slack, GitHub and Forgejo, put a signature-verifying ingress

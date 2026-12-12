@@ -52,6 +52,7 @@ import {
   MessageSquare,
   MessageSquareText,
   MoveRight,
+  Newspaper,
   Package,
   Paintbrush,
   Pencil,
@@ -145,6 +146,7 @@ export const NODE_ICONS: Record<string, Component> = {
   // Generic names that plugins and older descriptors use.
   archive: Archive,
   'book-text': BookText,
+  newspaper: Newspaper,
   'calendar-clock': CalendarClock,
   clock: Clock,
   database: Database,

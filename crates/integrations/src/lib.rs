@@ -3,6 +3,7 @@ mod brokers;
 mod csv;
 mod database;
 pub mod events;
+mod fixed_http;
 mod http;
 mod imap;
 mod kv;
@@ -12,6 +13,7 @@ mod s3;
 mod sftp;
 mod smtp;
 mod ssh_command;
+mod wordpress;
 
 pub use binary::PostgresBinaryStore;
 pub use database::browse as browse_database;
@@ -19,7 +21,7 @@ pub use ssh_command::SshCommands;
 
 use std::time::Duration;
 use wormation_credentials::Resolved;
-use wormation_nodes::{NodeContext, NodeError, Registry};
+use wormation_nodes::{HttpOptions, NodeContext, NodeError, Registry};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -70,8 +72,14 @@ async fn credential(ctx: &NodeContext<'_>, kind: &str) -> Result<Resolved, NodeE
     Ok(credential)
 }
 
-pub fn register(registry: &mut Registry, pool: wormation_db::PgPool, ssh_commands: SshCommands) {
+pub fn register(
+    registry: &mut Registry,
+    pool: wormation_db::PgPool,
+    ssh_commands: SshCommands,
+    network: &HttpOptions,
+) {
     http::register(registry);
+    wordpress::register(registry, network);
     database::register(registry);
     brokers::register(registry);
     events::register(registry);

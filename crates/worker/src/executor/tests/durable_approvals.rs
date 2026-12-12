@@ -125,7 +125,12 @@ async fn publishing_waits_for_the_named_human_and_reuses_the_gate_across_channel
         (Status::Closed, "integration.slack", "/api/chat.postMessage"),
     ] {
         let mut registry = Registry::with_builtins(&BuiltinOptions::default());
-        wormation_integrations::register(&mut registry, pool.clone(), Default::default());
+        wormation_integrations::register(
+            &mut registry,
+            pool.clone(),
+            Default::default(),
+            &Default::default(),
+        );
         let start = start(
             &pool,
             definition(channel),
@@ -237,7 +242,12 @@ async fn publishing_waits_for_the_named_human_and_reuses_the_gate_across_channel
             let claim = resumed.claim();
             assert_eq!(resumed.id, id);
             let mut registry = Registry::with_builtins(&BuiltinOptions::default());
-            wormation_integrations::register(&mut registry, pool.clone(), Default::default());
+            wormation_integrations::register(
+                &mut registry,
+                pool.clone(),
+                Default::default(),
+                &Default::default(),
+            );
             assert_eq!(
                 run_once(&pool, &registry, LIMITS, resumed).await,
                 Outcome::Succeeded

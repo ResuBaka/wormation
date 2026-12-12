@@ -36,7 +36,7 @@ async fn icon_manifest_is_current() {
     }]"#,
     )
     .unwrap();
-    wormation_integrations::register(&mut registry, pool, ssh_commands);
+    wormation_integrations::register(&mut registry, pool, ssh_commands, &Default::default());
 
     let mut nodes: Vec<Value> = registry
         .descriptors()

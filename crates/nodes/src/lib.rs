@@ -21,7 +21,9 @@ use wormation_engine::{MAIN_PORT, NodeCatalog};
 
 pub mod binary;
 
-pub use builtin::http_auth::{HTTP_CREDENTIALS, apply as apply_http_credential};
+pub use builtin::http_auth::{
+    HTTP_CREDENTIALS, apply as apply_http_credential, redact_json as redact_http_json,
+};
 pub use builtin::{HttpOptions, SHELL_KIND};
 pub use parameters::{execute_with_parameters, has_parameter_expressions, parameter_input_port};
 pub use wormation_engine::MAIN_PORT as MAIN;

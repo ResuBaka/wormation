@@ -340,6 +340,11 @@
     "kind": "integration.telegram"
   },
   {
+    "category": "Integrations",
+    "icon": "newspaper",
+    "kind": "integration.wordpress"
+  },
+  {
     "category": "Triggers",
     "icon": "alarm-clock",
     "kind": "trigger.cron"

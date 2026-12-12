@@ -89,6 +89,7 @@ import {
   Tags,
   TriangleAlert,
   Ungroup,
+  Video,
   Webhook,
   Workflow,
 } from '@lucide/vue'
@@ -173,6 +174,7 @@ export const NODE_ICONS: Record<string, Component> = {
   'book-text': BookText,
   newspaper: Newspaper,
   'notebook-pen': NotebookPen,
+  video: Video,
   'calendar-clock': CalendarClock,
   clock: Clock,
   database: Database,

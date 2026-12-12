@@ -410,6 +410,11 @@
     "kind": "integration.wordpress"
   },
   {
+    "category": "Integrations",
+    "icon": "video",
+    "kind": "integration.youtube"
+  },
+  {
     "category": "Triggers",
     "icon": "message-square",
     "kind": "trigger.conversation"

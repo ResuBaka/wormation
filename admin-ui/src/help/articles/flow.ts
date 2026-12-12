@@ -128,6 +128,15 @@ export default {
       ],
     },
     {
+      title: 'List liked YouTube videos',
+      id: 'youtube-liked-videos',
+      steps: [
+        'Authorize an OAuth 2 Authorization Code credential for https://youtube.googleapis.com with the https://www.googleapis.com/auth/youtube.readonly scope.',
+        'Choose List Liked Videos and select the credential. Set the page size and maximum pages to control how many videos are read.',
+        'Check Output for the videos and nextPageToken. When a token is present, pass it to Starting page token to continue.',
+      ],
+    },
+    {
       title: 'Write to a Capacities space',
       id: 'capacities-writes',
       steps: [

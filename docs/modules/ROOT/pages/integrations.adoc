@@ -56,6 +56,7 @@ their owners and are used only to show which service a node connects to.
 |Postiz |Schedule one text post on a connected account, optionally after an Approval.
 |Home Assistant |Read an entity's state, attributes, and timestamps.
 |Capacities |Append to a daily note, create an object from Markdown, or save a web link.
+|YouTube |List liked videos using read-only OAuth.
 |GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
 |===
 
@@ -267,6 +268,28 @@ node uses one input item and returns `postId`, `integrationId`, `status`, and
 For review, connect the *approved* port of *Approval* to Postiz. If the
 scheduling result is unknown, check the Postiz calendar before running it
 again. The node does not automatically retry scheduling requests.
+
+=== List liked YouTube videos
+
+Enable the YouTube Data API for your Google Cloud OAuth client and register
+Wormation's callback. Create an xref:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential with origin
+`https://youtube.googleapis.com`, authorization URL
+`https://accounts.google.com/o/oauth2/v2/auth?access_type=offline`, token URL
+`https://oauth2.googleapis.com/token`, and scope
+`https://www.googleapis.com/auth/youtube.readonly`. Authorize the Google
+account and YouTube channel whose liked videos you want to read.
+
+Select *List Liked Videos* and the credential in the *YouTube* node. It reads
+one page by default, with up to 50 videos per page. You can set the page size
+to 1–50 and request up to ten pages per input item. When `nextPageToken` is
+present, pass it to *Starting page token* to continue. The provider caps a
+liked-video listing at 1,000 videos even if the account has more likes.
+
+The output is `{videos, nextPageToken}`. Each video has an `id` and whichever
+of `title`, `description`, `channelId`, `channelTitle`, `publishedAt`, and
+`duration` YouTube returned. Duration uses ISO 8601 (for example `PT4M`).
+Quota errors name the quota or rate limit so you can distinguish them from
+credential failures.
 
 === List, create, and update Google Calendar events
 

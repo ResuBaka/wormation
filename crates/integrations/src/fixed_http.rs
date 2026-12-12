@@ -46,7 +46,17 @@ impl Client {
         credential: Option<&Resolved>,
         max_bytes: usize,
     ) -> Result<Reply, String> {
-        self.send(request, credential, Some(max_bytes)).await
+        self.send(request, credential, Some(max_bytes), false).await
+    }
+
+    pub(super) async fn send_json_with_errors(
+        &self,
+        request: Request,
+        credential: &Resolved,
+        max_bytes: usize,
+    ) -> Result<Reply, String> {
+        self.send(request, Some(credential), Some(max_bytes), true)
+            .await
     }
 
     pub(super) async fn send_acknowledgement(
@@ -54,7 +64,10 @@ impl Client {
         request: Request,
         credential: &Resolved,
     ) -> Result<StatusCode, String> {
-        Ok(self.send(request, Some(credential), None).await?.status)
+        Ok(self
+            .send(request, Some(credential), None, false)
+            .await?
+            .status)
     }
 
     async fn send(
@@ -62,6 +75,7 @@ impl Client {
         mut request: Request,
         credential: Option<&Resolved>,
         max_bytes: Option<usize>,
+        include_errors: bool,
     ) -> Result<Reply, String> {
         if !self.policy.allows(request.url()) {
             return Err("destination is blocked by the HTTP network policy".into());
@@ -75,7 +89,7 @@ impl Client {
         let mut response = self.http.execute(request).await.map_err(transport_error)?;
         let status = response.status();
         let headers = response.headers().clone();
-        let Some(max_bytes) = max_bytes.filter(|_| status.is_success()) else {
+        let Some(max_bytes) = max_bytes.filter(|_| status.is_success() || include_errors) else {
             return Ok(Reply {
                 status,
                 headers,
@@ -89,7 +103,11 @@ impl Client {
             }
             bytes.extend_from_slice(&chunk);
         }
-        let mut body = serde_json::from_slice(&bytes).map_err(|_| "response is not valid JSON")?;
+        let mut body = match serde_json::from_slice(&bytes) {
+            Ok(body) => body,
+            Err(_) if !status.is_success() => Value::Null,
+            Err(_) => return Err("response is not valid JSON".into()),
+        };
         if let Some(auth) = credential {
             let extra = encoded.as_deref().map_or("", String::as_str);
             body = redact_http_json(&auth.secrets.redactor(&[extra]), body);

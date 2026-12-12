@@ -21,6 +21,7 @@ mod sftp;
 mod smtp;
 mod ssh_command;
 mod wordpress;
+mod youtube;
 
 pub use binary::PostgresBinaryStore;
 pub use database::browse as browse_database;
@@ -89,6 +90,7 @@ pub fn register(
     capacities::register(registry, network);
     discord_approval::register(registry, pool.clone(), network);
     wordpress::register(registry, network);
+    youtube::register(registry, network);
     external_agent::register(registry, network);
     google_calendar::register(registry, network);
     google_drive::register(registry, pool.clone(), network);

@@ -88,6 +88,27 @@ from the ingress or from a *Respond to Webhook* node.
 * *Send Email*: sends plain-text messages via SMTP using verified STARTTLS or
   implicit TLS.
 
+=== List objects in S3 Storage
+
+Select an *S3 credential* for the bucket and choose *List objects*. Leave *Prefix*
+blank to list from the root, or enter a literal starting prefix like `exports/`.
+Set *Delimiter* to `/` to group deeper keys under `commonPrefixes`; leave it blank
+to list objects at all depths.
+
+Each input returns one item with `objects` (`key`, `size` in bytes, and available
+`lastModified`, `etag`, and `storageClass`), `commonPrefixes`, and
+`nextContinuationToken`. An empty result has empty arrays. *Page size* defaults to
+100 (maximum 1000, counting both keys and grouped prefixes), and *Maximum pages*
+defaults to 1 (maximum 10). When more results remain, pass `nextContinuationToken`
+to another *List objects* call using the same bucket, prefix and delimiter.
+Listing does not download the objects. The credential needs permission to list
+the bucket.
+
+Choose *Create folder marker* to write a zero-byte object named `exports/`. Enter
+`exports` or `exports/` as the *Object key*; the output contains the exact marker
+key and `size: 0`. The operation requires write permission and refuses to replace
+an existing object. To see the marker as an object, list `exports/` with no delimiter.
+
 [[database-nodes]]
 == Database nodes
 

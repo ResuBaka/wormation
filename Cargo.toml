@@ -80,6 +80,7 @@ mail-parser = { version = "0.11.3", features = ["full_encoding"] }
 redis = { version = "1.2", default-features = false, features = ["tokio-rustls-comp"] }
 feed-rs = "2.3"
 csv = "1.4"
+percent-encoding = "2"
 quick-xml = "0.41"
 roxmltree = "0.21"
 saphyr-parser = "0.4"

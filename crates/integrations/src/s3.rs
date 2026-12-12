@@ -16,6 +16,8 @@ use wormation_nodes::{
     CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
 };
 
+mod listing;
+
 #[cfg(test)]
 mod tests;
 
@@ -34,9 +36,16 @@ impl HttpConnector for DirectHttp {
     }
 }
 
-fn store(credential: &Resolved) -> Result<AmazonS3, String> {
+struct Bucket {
+    store: AmazonS3,
+    http: HttpClient,
+    url: reqwest::Url,
+    region: String,
+}
+
+fn bucket(credential: &Resolved) -> Result<Bucket, String> {
     let endpoint = super::field(credential, "baseUrl")?;
-    let parsed = reqwest::Url::parse(endpoint).map_err(|_| "invalid S3 endpoint")?;
+    let mut parsed = reqwest::Url::parse(endpoint).map_err(|_| "invalid S3 endpoint")?;
     if !matches!(parsed.scheme(), "http" | "https")
         || !parsed.username().is_empty()
         || parsed.password().is_some()
@@ -59,24 +68,35 @@ fn store(credential: &Resolved) -> Result<AmazonS3, String> {
         .timeout(super::TIMEOUT)
         .build()
         .map_err(|_| "could not initialize S3 HTTP client")?;
+    let region = super::field(credential, "region")?;
+    let name = super::field(credential, "bucket")?;
     let mut store = AmazonS3Builder::new()
         .with_endpoint(endpoint.trim_end_matches('/'))
-        .with_region(super::field(credential, "region")?)
-        .with_bucket_name(super::field(credential, "bucket")?)
+        .with_region(region)
+        .with_bucket_name(name)
         .with_access_key_id(access)
         .with_secret_access_key(secret)
         .with_allow_http(parsed.scheme() == "http")
-        .with_http_connector(DirectHttp(http));
+        .with_http_connector(DirectHttp(http.clone()));
     if let Some(token) = credential.secrets.get("sessionToken") {
         store = store.with_token(token);
     }
-    store
+    let store = store
         .build()
-        .map_err(|error| credential.secrets.redact(&error.to_string()))
+        .map_err(|error| credential.secrets.redact(&error.to_string()))?;
+    let path = parsed.path().trim_end_matches('/');
+    parsed.set_path(&format!("{path}/{name}"));
+    Ok(Bucket {
+        store,
+        http: HttpClient::new(http),
+        url: parsed,
+        region: region.to_owned(),
+    })
 }
 
 pub async fn test(credential: &Resolved) -> Result<(), String> {
-    store(credential)?
+    bucket(credential)?
+        .store
         .list(None)
         .try_next()
         .await
@@ -139,8 +159,7 @@ impl Node for S3 {
             kind: "integration.s3".into(),
             display_name: "S3 Storage".into(),
             category: "Integrations".into(),
-            description: "Transfer objects between an S3 bucket and durable binary references."
-                .into(),
+            description: "List, transfer or delete S3 objects, or create a folder marker.".into(),
             icon: "brand:s3".into(),
             inputs: vec!["main".into()],
             outputs: vec!["main".into()],
@@ -149,10 +168,22 @@ impl Node for S3 {
             config_schema: json!({"fields":[
                 {"name":"credential","label":"S3 credential","type":"credential","required":true},
                 {"name":"operation","label":"Operation","type":"select","default":"download",
-                 "options":[{"value":"download","label":"Download"},{"value":"upload","label":"Upload"},{"value":"delete","label":"Delete"}]},
-                {"name":"key","label":"Object key","type":"string","expression":true,"required":true},
+                 "options":[{"value":"download","label":"Download"},{"value":"upload","label":"Upload"},{"value":"delete","label":"Delete"},
+                            {"value":"list","label":"List objects"},{"value":"createFolder","label":"Create folder marker"}]},
+                {"name":"key","label":"Object key","type":"string","expression":true,"required":true,
+                 "showIf":{"field":"operation","values":["download","upload","delete","createFolder"]}},
                 {"name":"binaryId","label":"Binary object ID","type":"string","expression":true,"default":"{{ $json.binary.id }}",
-                 "showIf":{"field":"operation","values":["upload"]}}
+                 "showIf":{"field":"operation","values":["upload"]}},
+                {"name":"prefix","label":"Prefix","type":"string","expression":true,
+                 "showIf":{"field":"operation","values":["list"]}},
+                {"name":"delimiter","label":"Delimiter","type":"string","hint":"Use / to group common prefixes.",
+                 "showIf":{"field":"operation","values":["list"]}},
+                {"name":"continuationToken","label":"Continuation token","type":"string","expression":true,
+                 "showIf":{"field":"operation","values":["list"]}},
+                {"name":"maxPages","label":"Maximum pages (1–10)","type":"number","default":1,
+                 "showIf":{"field":"operation","values":["list"]}},
+                {"name":"pageSize","label":"Page size (1–1000)","type":"number","default":100,
+                 "showIf":{"field":"operation","values":["list"]}}
             ]}),
             credentials: &[CredentialField {
                 field: "credential",
@@ -173,11 +204,17 @@ impl Node for S3 {
             .parse()
             .map_err(|_| NodeError::Execution("execution ID required".into()))?;
         let credential = super::credential(&ctx, "s3").await?;
-        let store = store(&credential).map_err(NodeError::Config)?;
-        let key = ctx.config["key"]
-            .as_str()
-            .ok_or_else(|| NodeError::Config("object key required".into()))?;
+        let bucket = bucket(&credential).map_err(NodeError::Config)?;
+        let store = &bucket.store;
         let operation = ctx.config["operation"].as_str().unwrap_or("download");
+        let list = (operation == "list")
+            .then(|| listing::Options::new(ctx.config))
+            .transpose()
+            .map_err(NodeError::Config)?;
+        let key = ctx.config["key"].as_str();
+        if list.is_none() && key.is_none() {
+            return Err(NodeError::Config("object key required".into()));
+        }
         let reference = ctx.config["binaryId"]
             .as_str()
             .unwrap_or("{{ $json.binary.id }}");
@@ -188,7 +225,18 @@ impl Node for S3 {
         for (index, item) in items.iter().enumerate() {
             let scope = scope.item(item, &items, index);
             let result: Result<Value, String> = async {
-                let key = render_string(key, &scope).map_err(|error| error.to_string())?;
+                if let Some(list) = &list {
+                    let prefix =
+                        render_string(list.prefix, &scope).map_err(|error| error.to_string())?;
+                    let token =
+                        render_string(list.token, &scope).map_err(|error| error.to_string())?;
+                    return bucket.list(list, &prefix, token).await;
+                }
+                let key = render_string(key.unwrap_or_default(), &scope)
+                    .map_err(|error| error.to_string())?;
+                if operation == "createFolder" {
+                    return bucket.create_folder(&key).await;
+                }
                 if key.is_empty() || key.len() > 1024 {
                     return Err("object key must be 1 to 1024 bytes".into());
                 }
@@ -211,7 +259,7 @@ impl Node for S3 {
                         let id = reference
                             .parse()
                             .map_err(|_| "binary object reference is invalid")?;
-                        let size = upload(&self.0, &store, &path, tenant, id).await?;
+                        let size = upload(&self.0, store, &path, tenant, id).await?;
                         Ok(json!({"key":path.as_ref(), "size":size}))
                     }
                     "delete" => {

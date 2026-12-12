@@ -47,6 +47,15 @@ export default {
       ],
     },
     {
+      title: 'Find objects in S3 Storage',
+      id: 'list-s3-objects',
+      steps: [
+        'In S3 Storage, select the S3 credential for your bucket and choose List objects. Enter a Prefix such as exports/ or leave it blank to list from the root. Set Delimiter to / to group deeper keys.',
+        'Inspect objects and commonPrefixes in Output. If nextContinuationToken is present, pass it to the next List objects call with the same bucket, prefix and delimiter.',
+        'To create an explicit marker, choose Create folder marker and enter exports as the Object key. To verify the zero-byte exports/ object, list the same prefix with Delimiter blank.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

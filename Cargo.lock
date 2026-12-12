@@ -8884,6 +8884,7 @@ dependencies = [
  "lettre",
  "mail-parser",
  "object_store",
+ "percent-encoding",
  "quick-xml",
  "rand 0.10.5",
  "redis",

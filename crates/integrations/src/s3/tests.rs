@@ -1,8 +1,12 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use axum::{
     Router,
     body::{Body, Bytes},
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::{get, put},
@@ -35,6 +39,176 @@ impl CredentialResolver for TestCredential {
             ])),
         })
     }
+}
+
+#[tokio::test]
+async fn lists_s3_pages_and_creates_exact_folder_marker() {
+    let marker_written = Arc::new(AtomicBool::new(false));
+    let app = Router::new()
+        .route(
+            "/wormation-test",
+            get(
+                |State(created): State<Arc<AtomicBool>>,
+                 headers: HeaderMap,
+                 Query(query): Query<BTreeMap<String, String>>| async move {
+                    assert!(headers["authorization"].to_str().unwrap().starts_with(
+                        "AWS4-HMAC-SHA256 Credential=wormation-test/"
+                    ));
+                    assert_eq!(query["list-type"], "2");
+                    assert_eq!(query["encoding-type"], "url");
+                    let contents = match query.get("prefix").map(String::as_str) {
+                        Some("denied/") => return StatusCode::FORBIDDEN.into_response(),
+                        Some("empty/") => "<IsTruncated>false</IsTruncated>",
+                        Some("exports/") => {
+                            assert_eq!(query["delimiter"], "/");
+                            assert_eq!(query["max-keys"], "2");
+                            match query.get("continuation-token").map(String::as_str) {
+                                None => concat!(
+                                    "<IsTruncated>true</IsTruncated>",
+                                    "<Contents><Key>exports%2Fa%2Bb.csv</Key><Size>12</Size>",
+                                    "<LastModified>2026-01-01T00:00:00Z</LastModified>",
+                                    "<ETag>&quot;abc&quot;</ETag><StorageClass>STANDARD</StorageClass>",
+                                    "</Contents><CommonPrefixes><Prefix>exports%2F2026%2F</Prefix>",
+                                    "</CommonPrefixes><NextContinuationToken>one+/=</NextContinuationToken>"
+                                ),
+                                Some("one+/=") => concat!(
+                                    "<IsTruncated>false</IsTruncated>",
+                                    "<Contents><Key>exports%2Fb.csv</Key><Size>0</Size></Contents>"
+                                ),
+                                other => panic!("unexpected continuation token: {other:?}"),
+                            }
+                        }
+                        Some("exports/café +%/") if created.load(Ordering::SeqCst) => concat!(
+                            "<IsTruncated>false</IsTruncated>",
+                            "<Contents><Key>exports%2Fcaf%C3%A9%20%2B%25%2F</Key>",
+                            "<Size>0</Size></Contents>"
+                        ),
+                        other => panic!("unexpected prefix: {other:?}"),
+                    };
+                    format!(
+                        r#"<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><EncodingType>url</EncodingType>{contents}</ListBucketResult>"#
+                    )
+                    .into_response()
+                },
+            ),
+        )
+        .route(
+            "/wormation-test/exports/caf%C3%A9%20%2B%25/",
+            put(
+                |State(created): State<Arc<AtomicBool>>, headers: HeaderMap, body: Bytes| async move {
+                    assert!(headers.contains_key("authorization"));
+                    assert_eq!(headers["if-none-match"], "*");
+                    assert!(body.is_empty());
+                    if created.swap(true, Ordering::SeqCst) {
+                        StatusCode::PRECONDITION_FAILED
+                    } else {
+                        StatusCode::OK
+                    }
+                },
+            ),
+        )
+        .with_state(marker_written);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let credential = TestCredential(format!("http://{}", listener.local_addr().unwrap()));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let node = S3(sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://unused@localhost/unused")
+        .unwrap());
+    let run = |config: Value| {
+        let node = &node;
+        let credential = &credential;
+        async move {
+            let result = node
+                .execute(NodeContext {
+                    node_id: "s3",
+                    config: &config,
+                    inputs: PortItems::from([("main".into(), vec![json!({"prefix":"exports/"})])]),
+                    run: RunInfo {
+                        run_id: "00000000-0000-0000-0000-000000000001",
+                        tenant_id: Some(DEFAULT_TENANT_ID),
+                        manual: true,
+                        input: &Value::Null,
+                        variables: &Value::Null,
+                    },
+                    resumed: false,
+                    credentials: credential,
+                    collect_item_errors: false,
+                    cancellation: Default::default(),
+                    node_outputs: None,
+                    lineage: None,
+                    ai: None,
+                })
+                .await?;
+            let NodeResult::Output(mut ports) = result else {
+                panic!("expected output");
+            };
+            Ok::<_, NodeError>(ports.remove("main").unwrap().remove(0))
+        }
+    };
+    let listing = |pages: usize, token: Value| {
+        json!({
+            "credential": Uuid::nil(), "operation": "list", "prefix": "{{ $json.prefix }}",
+            "delimiter": "/", "pageSize": 2, "maxPages": pages, "continuationToken": token
+        })
+    };
+    let first = run(listing(1, Value::Null)).await.unwrap();
+    assert_eq!(
+        first,
+        json!({
+            "objects": [{"key":"exports/a+b.csv", "size":12, "lastModified":"2026-01-01T00:00:00Z",
+                         "etag":"\"abc\"", "storageClass":"STANDARD"}],
+            "commonPrefixes":["exports/2026/"], "nextContinuationToken":"one+/="
+        })
+    );
+    let second = run(listing(1, first["nextContinuationToken"].clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        second["objects"],
+        json!([{"key":"exports/b.csv", "size":0}])
+    );
+    assert!(second["nextContinuationToken"].is_null());
+    let all = run(listing(2, Value::Null)).await.unwrap();
+    assert_eq!(
+        all["objects"],
+        json!([first["objects"][0], second["objects"][0]])
+    );
+    assert_eq!(all["commonPrefixes"], first["commonPrefixes"]);
+    assert!(all["nextContinuationToken"].is_null());
+    assert!(
+        run(listing(11, Value::Null))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("maxPages")
+    );
+    let list_prefix =
+        |prefix| json!({"credential": Uuid::nil(), "operation": "list", "prefix": prefix});
+    assert_eq!(
+        run(list_prefix("empty/")).await.unwrap(),
+        json!({"objects":[], "commonPrefixes":[], "nextContinuationToken":null})
+    );
+    assert!(
+        run(list_prefix("denied/"))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("access denied")
+    );
+    let folder =
+        json!({"credential": Uuid::nil(), "operation": "createFolder", "key": "exports/café +%"});
+    let marker = run(folder.clone()).await.unwrap();
+    assert_eq!(marker, json!({"key":"exports/café +%/", "size":0}));
+    let listed = run(list_prefix("exports/café +%/")).await.unwrap();
+    assert_eq!(listed["objects"], json!([marker]));
+    assert!(
+        run(folder)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("already exists")
+    );
+    server.abort();
 }
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
@@ -196,11 +370,51 @@ async fn http_files_reach_s3_and_raw_http_without_base64(pool: PgPool) {
         .await
         .unwrap();
         assert_eq!(ack["size"], test_data.len());
+        let downloaded = run(
+            "integration.s3",
+            json!({"operation":"download", "key": KEY, "credential": Uuid::nil()}),
+            json!({}),
+            tenant,
+        )
+        .await
+        .unwrap();
+        assert_eq!(downloaded["binary"]["size"], test_data.len());
+        let listing = |prefix: &str| {
+            run(
+                "integration.s3",
+                json!({"operation":"list", "prefix": prefix, "credential": Uuid::nil()}),
+                json!({}),
+                tenant,
+            )
+        };
+        let listed = listing(KEY).await.unwrap();
+        assert_eq!(listed["objects"][0]["key"], KEY);
+        assert_eq!(listed["objects"][0]["size"], test_data.len());
+        let marker = run(
+            "integration.s3",
+            json!({"operation":"createFolder", "key": format!("fixtures/{id}/café +%"), "credential": Uuid::nil()}),
+            json!({}),
+            tenant,
+        )
+        .await
+        .unwrap();
+        let listed = listing(marker["key"].as_str().unwrap()).await.unwrap();
+        assert_eq!(listed["objects"][0]["key"], marker["key"]);
+        assert_eq!(listed["objects"][0]["size"], 0);
         let credential = credentials.resolve(Uuid::nil()).await.unwrap();
-        let s3 = store(&credential).unwrap();
+        let s3 = bucket(&credential).unwrap().store;
         let object = s3.get(&Path::from(KEY)).await.unwrap();
         assert_eq!(object.bytes().await.unwrap(), test_data);
-        s3.delete(&Path::from(KEY)).await.unwrap();
+        let deleted = run(
+            "integration.s3",
+            json!({"operation":"delete", "key": KEY, "credential": Uuid::nil()}),
+            json!({}),
+            tenant,
+        )
+        .await
+        .unwrap();
+        assert_eq!(deleted["deleted"], true);
+        assert_eq!(listing(KEY).await.unwrap()["objects"], json!([]));
         println!(
             "S3 round trip verified: {} bytes, HTTP output contained only a reference",
             test_data.len()
@@ -225,7 +439,11 @@ async fn http_files_reach_s3_and_raw_http_without_base64(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(count, 1, "failed downloads must not leave staged files");
+    let expected = if s3_url.is_some() { 2 } else { 1 };
+    assert_eq!(
+        count, expected,
+        "failed downloads must not leave staged files"
+    );
 
     let text = "Käse & Kaffee — Київ\n今週";
     let text_file = run(

@@ -31,6 +31,7 @@ mod internal_table;
 mod lineage;
 mod parallel;
 mod trace;
+mod workspace;
 
 #[derive(Debug, Clone)]
 pub struct Limits {
@@ -685,6 +686,15 @@ impl Execution<'_> {
                 Ok(NodeResult::InternalTable(batch)) => {
                     match self
                         .execute_internal_table(node, batch, &inputs_lineage, deadline, trace)
+                        .await?
+                    {
+                        Step::Failed(error) => (PortItems::new(), None, Vec::new(), Some(error)),
+                        step => return Ok(step),
+                    }
+                }
+                Ok(NodeResult::Workspace(action)) => {
+                    match self
+                        .execute_workspace(node, action, &inputs_lineage, deadline, trace)
                         .await?
                     {
                         Step::Failed(error) => (PortItems::new(), None, Vec::new(), Some(error)),

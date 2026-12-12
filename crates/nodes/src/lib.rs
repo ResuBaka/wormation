@@ -150,6 +150,8 @@ pub enum NodeResult {
     Deduplicate(DedupBatch),
     /// Ask the worker to execute internal table reads or a fenced write batch.
     InternalTable(wormation_engine::internal_table::Batch),
+    /// Ask the worker to access the current run's durable file workspace.
+    Workspace(wormation_engine::workspace::Action),
     Ai {
         output: PortItems,
         errors: Vec<ItemError>,

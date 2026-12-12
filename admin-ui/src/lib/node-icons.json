@@ -241,6 +241,11 @@
   },
   {
     "category": "Data",
+    "icon": "folder-open",
+    "kind": "core.workspaceFiles"
+  },
+  {
+    "category": "Data",
     "icon": "file-output",
     "kind": "core.writeCsv"
   },

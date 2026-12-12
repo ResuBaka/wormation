@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "82e8dc46-c66d-4c7f-bb7d-4d34443298af",
+    "name": "37 · Workspace Files — write, glob, and read",
+    "credentials": [],
+    "settings": {"tags": ["node-smoke-test"]},
+    "definition": {
+      "edges": [
+        {"from":"start","to":"file"},
+        {"from":"file","to":"write"},
+        {"from":"write","to":"glob"},
+        {"from":"glob","to":"read"},
+        {"from":"read","to":"text"}
+      ],
+      "nodes": [
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"file","type":"core.textFile","position":{"x":240,"y":0},
+          "config":{"operation":"write","text":"Hello from the workspace."}},
+        {"id":"write","type":"core.workspaceFiles","position":{"x":480,"y":0},
+          "config":{"operation":"write","path":"reports/daily/note.txt"}},
+        {"id":"glob","type":"core.workspaceFiles","position":{"x":720,"y":0},
+          "config":{"operation":"glob","pattern":"reports/**/*.txt"}},
+        {"id":"read","type":"core.workspaceFiles","position":{"x":960,"y":0},
+          "config":{"operation":"read"}},
+        {"id":"text","type":"core.textFile","position":{"x":1200,"y":0},
+          "config":{"operation":"read"}}
+      ]
+    }
+  }]
+}

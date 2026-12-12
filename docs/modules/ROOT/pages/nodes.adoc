@@ -122,6 +122,10 @@ Disabled by default, see xref:security.adoc[].
 |`main` → `main`
 |Extracts one item per event from text or an `.ics` file. See <<parse-icalendar>>.
 
+|Workspace Files (`core.workspaceFiles`)
+|`main` → `main`
+|Write, find, or read files by relative path in the current run. See <<workspace-files>>.
+
 |Read CSV, Write CSV
 |`main` → `main`
 |Turn CSV into items or export items as a CSV binary object. See <<csv-nodes>>.
@@ -460,6 +464,25 @@ limited to 8 MiB and 256 columns. A node execution processes up to 100,000 rows;
 *Read CSV* also limits the combined output to 16 MiB.
 
 [#parser-nodes]
+[[workspace-files]]
+== Workspace Files
+
+*Write* associates *Relative path* with a *Binary object ID* from this run.
+Connect a Binary-producing node, or set *Binary object ID* to a reference
+from an earlier step. Write replaces an existing path; all writes from the
+same node invocation succeed together or leave the workspace unchanged.
+
+*Glob* emits `{path, size}` items sorted by path for each input pattern.
+`*` and `?` match within a path segment, and a full `**` segment matches nested
+paths. Connect *Glob* to *Read* with its default `{{ $json.path }}` to retrieve
+each file. Both *Read* and *Write* return `{path, binary: {id, size}}`.
+
+The workspace is part of the current run and survives worker handoffs.
+Paths are relative and slash-separated; absolute paths, `..`, and links are
+unsupported. The workspace holds at most 256 files, 8 MiB per file, and 64 MiB
+total. Execution data cleanup removes the workspace. A retry in a new run
+must start from the beginning to recreate its files.
+
 [[parse-icalendar]]
 == Parse iCalendar
 

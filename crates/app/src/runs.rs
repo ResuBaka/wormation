@@ -714,6 +714,9 @@ pub async fn retry(
         RetryResult::HistoricalSource => Err(Error::Conflict(
             "repeat this run from the editor with its recorded source",
         )),
+        RetryResult::RequiresFreshWorkspace => Err(Error::Conflict(
+            "workspace files belong to the original run; retry from the start",
+        )),
     }
 }
 

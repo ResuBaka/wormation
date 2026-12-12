@@ -119,6 +119,16 @@ export default {
       ],
     },
     {
+      title: 'Work with files by name during a run',
+      id: 'workspace-files',
+      steps: [
+        'Use a file-producing node such as HTTP Request with Binary reference or UTF-8 Text File. Connect it to Workspace Files and choose Write.',
+        'Set Relative path to a name such as reports/daily.txt. The default Binary object ID reads binary.id. Write replaces an existing file at the same path.',
+        'Use Glob with reports/**/*.txt to find files in nested folders. Connect another Workspace Files node set to Read to get the selected binary references. The default Relative path reads path from each result.',
+      ],
+      paragraphs: ['Files belong to the current run and remain available if it resumes on another worker. A retry from the start creates a new workspace.'],
+    },
+    {
       title: 'Read calendar events from an .ics file',
       id: 'parse-icalendar',
       steps: [

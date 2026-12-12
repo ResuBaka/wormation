@@ -27,6 +27,7 @@ mod transform;
 mod triggers;
 mod vector;
 mod wait;
+mod workspace;
 
 use std::sync::Arc;
 
@@ -41,6 +42,7 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(basic::Start));
     registry.register(Arc::new(conversation::Conversation));
     registry.register(Arc::new(conversation::Reply));
+    registry.register(Arc::new(workspace::WorkspaceFiles));
     registry.register(Arc::new(triggers::Webhook));
     registry.register(Arc::new(triggers::GitHubIssues));
     registry.register(Arc::new(triggers::Cron));

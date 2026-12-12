@@ -319,6 +319,7 @@ pub enum RetryResult {
     ChangedDefinition,
     RequiresFreshApproval,
     HistoricalSource,
+    RequiresFreshWorkspace,
 }
 
 #[derive(sqlx::FromRow)]
@@ -475,6 +476,17 @@ pub async fn retry_authorized(
     }
     if resume && policy.outputs_discarded(status) {
         return Ok(RetryResult::MissingOutputs);
+    }
+    if resume
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM workspace_files WHERE tenant_id = $1 AND run_id = $2)",
+        )
+        .bind(tenant)
+        .bind(original)
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        return Ok(RetryResult::RequiresFreshWorkspace);
     }
     if (resume || stop_before_target) && use_saved && !same_definition {
         return Ok(RetryResult::ChangedDefinition);

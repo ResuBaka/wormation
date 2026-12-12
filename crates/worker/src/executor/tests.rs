@@ -21,6 +21,7 @@ mod screen_text;
 mod serial_batches;
 mod ssh_command;
 mod workflow_state;
+mod workspace;
 
 struct UnexpectedCredential;
 

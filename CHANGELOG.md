@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Add **Workflow Chat** for signed-in users to start and continue conversations with active, published workflows.
 - Add table icons and configurable Rating, Color, Checkbox, and Single select fields to Internal Tables.
 - Add **Google Calendar** to list events in a time window and create or update all-day or timed events.
 - Add **Screen Text** to block or redact selected text fields before a model call.

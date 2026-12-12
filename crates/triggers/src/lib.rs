@@ -16,6 +16,8 @@ pub const MANUAL: &str = "trigger.start";
 pub const WEBHOOK: &str = "trigger.webhook";
 pub const CRON: &str = "trigger.cron";
 pub const ERROR: &str = "trigger.error";
+pub const CONVERSATION: &str = "trigger.conversation";
+pub const CONVERSATION_REPLY: &str = "core.conversationReply";
 pub const WEBHOOK_CREDENTIAL_TYPES: &[&str] = &["webhookHeader", "webhookBasic", "webhookBearer"];
 
 #[derive(thiserror::Error, Debug)]

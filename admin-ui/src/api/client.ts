@@ -13,6 +13,7 @@ import { SystemService } from '@/gen/wormation/v1/system_pb'
 import { TableService } from '@/gen/wormation/v1/table_pb'
 import { TeamService } from '@/gen/wormation/v1/team_pb'
 import { VersionService } from '@/gen/wormation/v1/version_pb'
+import { WorkflowChatService } from '@/gen/wormation/v1/workflow_chat_pb'
 import { WorkflowEndpointService } from '@/gen/wormation/v1/workflow_endpoint_pb'
 
 import { csrfToken, sessionExpired } from './session'
@@ -59,6 +60,7 @@ export const systemClient = createClient(SystemService, transport)
 export const tableClient = createClient(TableService, transport)
 export const teamClient = createClient(TeamService, transport)
 export const versionClient = createClient(VersionService, transport)
+export const workflowChatClient = createClient(WorkflowChatService, transport)
 export const workflowEndpointClient = createClient(WorkflowEndpointService, transport)
 
 /** Human-readable message of an API error. */

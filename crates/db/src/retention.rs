@@ -121,6 +121,18 @@ pub async fn prune(pool: &PgPool) -> Result<Option<u64>> {
     .execute(&mut *tx)
     .await?;
 
+    sqlx::query(
+        "WITH expired AS (
+            SELECT tenant_id, id FROM workflow_conversations
+            WHERE expires_at <= now() ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM workflow_conversations c USING expired e
+         WHERE c.tenant_id = e.tenant_id AND c.id = e.id",
+    )
+    .bind(BATCH_SIZE)
+    .execute(&mut *tx)
+    .await?;
+
     let deleted = sqlx::query(
         "WITH expired AS (
              SELECT old.tenant_id, old.id, old.finished_at, old.flow_id

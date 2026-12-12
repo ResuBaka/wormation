@@ -65,6 +65,11 @@
     "kind": "core.computeMetrics"
   },
   {
+    "category": "Utility",
+    "icon": "message-square-reply",
+    "kind": "core.conversationReply"
+  },
+  {
     "category": "Data",
     "icon": "calendar-cog",
     "kind": "core.dateTime"
@@ -368,6 +373,11 @@
     "category": "Integrations",
     "icon": "newspaper",
     "kind": "integration.wordpress"
+  },
+  {
+    "category": "Triggers",
+    "icon": "message-square",
+    "kind": "trigger.conversation"
   },
   {
     "category": "Triggers",

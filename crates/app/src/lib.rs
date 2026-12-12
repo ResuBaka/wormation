@@ -15,6 +15,7 @@ pub mod runs;
 pub mod search;
 pub mod version_diff;
 pub mod workflow_archive;
+pub mod workflow_chat;
 
 use wormation_db::DbError;
 

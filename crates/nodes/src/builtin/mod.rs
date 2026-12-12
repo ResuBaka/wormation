@@ -7,6 +7,7 @@ mod basic;
 mod compare_datasets;
 mod compute_metrics;
 mod conditional;
+mod conversation;
 mod document_chunks;
 mod document_transform;
 mod faker;
@@ -38,6 +39,8 @@ use crate::{BuiltinOptions, MAIN, NodeDescriptor, Registry};
 
 pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(basic::Start));
+    registry.register(Arc::new(conversation::Conversation));
+    registry.register(Arc::new(conversation::Reply));
     registry.register(Arc::new(triggers::Webhook));
     registry.register(Arc::new(triggers::GitHubIssues));
     registry.register(Arc::new(triggers::Cron));

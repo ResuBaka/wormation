@@ -30,6 +30,18 @@ Use *Listen for test event* to test an unsaved draft. The test URL expires after
 Legacy callers can still use `POST /hooks/\{flow_id}` with the original JSON input shape.
 Call the authenticated `FlowService.RotateLegacyWebhookSecret` RPC to issue a per-flow bearer secret. Deploy the new `Authorization: Bearer …` header on callers using this endpoint.
 
+== Conversation Trigger
+
+. Add one enabled *Conversation Trigger* to a standalone flow and connect it to one enabled *Reply to Conversation* node. The trigger emits one item containing `message` and `conversationId`.
+. Configure *Reply* as literal text or an expression that returns text from its one input item. For example, `{{ $json.message }}` echoes a direct trigger connection.
+. Publish and activate the flow. A signed-in user with run permission can select it in *Workflow Chat*.
+
+Each message runs the current published version in the normal worker queue. The stable `conversationId` can be used as an AI Agent's session key if memory is enabled. Only one turn can be pending per conversation.
+
+The conversation belongs to its creator. A successful run saves only the designated reply to the transcript; failed and cancelled runs show a generic outcome. The transcript is separate from execution data and AI memory. Normal execution access and retention still apply to run data, including the trigger input.
+
+Messages are limited to 8 KiB and replies to 16 KiB, measured as UTF-8. A conversation holds up to 32 turns and expires 30 days after its last accepted message. Deactivated flows cannot accept messages; purging a flow deletes its conversations.
+
 == Schedule
 
 Add a *Schedule* node, choose an IANA time zone, and enter a five-field cron expression (minutes first) or a six-field expression (seconds first).

@@ -82,6 +82,15 @@ export default {
       ],
     },
     {
+      title: 'Start a flow from Workflow Chat',
+      id: 'conversation-trigger',
+      steps: [
+        'Add a Conversation Trigger, then connect it to one enabled Reply to Conversation node.',
+        'Use {{ $json.message }} to read the incoming message. Set Reply to text, or use an expression for a string from a previous step. The reply node takes one item.',
+        'Publish and activate the flow, then open Workflow Chat and choose the flow to send a message.',
+      ],
+    },
+    {
       title: 'Start a flow on a GitHub issue',
       id: 'github-issues-trigger',
       steps: [

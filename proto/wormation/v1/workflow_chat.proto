@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+package wormation.v1;
+
+service WorkflowChatService {
+  rpc ListChatWorkflows(ListChatWorkflowsRequest) returns (ListChatWorkflowsResponse);
+  rpc ListConversations(ListConversationsRequest) returns (ListConversationsResponse);
+  rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
+  rpc SendChatMessage(SendChatMessageRequest) returns (SendChatMessageResponse);
+}
+
+message ChatWorkflow {
+  string id = 1;
+  string name = 2;
+}
+
+message ChatConversation {
+  string id = 1;
+  string flow_id = 2;
+  string flow_name = 3;
+  string updated_at = 4;
+}
+
+enum ChatTurnStatus {
+  CHAT_TURN_STATUS_UNSPECIFIED = 0;
+  CHAT_TURN_STATUS_PENDING = 1;
+  CHAT_TURN_STATUS_REPLIED = 2;
+  CHAT_TURN_STATUS_FAILED = 3;
+  CHAT_TURN_STATUS_CANCELLED = 4;
+}
+
+message ChatTurn {
+  string id = 1;
+  uint32 number = 2;
+  string message = 3;
+  string reply = 4;
+  ChatTurnStatus status = 5;
+  string created_at = 6;
+}
+
+message ListChatWorkflowsRequest {
+  string expected_tenant_id = 1;
+  uint32 offset = 2;
+}
+
+message ListChatWorkflowsResponse {
+  repeated ChatWorkflow workflows = 1;
+  bool has_more = 2;
+}
+
+message ListConversationsRequest {
+  string expected_tenant_id = 1;
+  uint32 offset = 2;
+}
+
+message ListConversationsResponse {
+  repeated ChatConversation conversations = 1;
+  bool has_more = 2;
+}
+
+message GetConversationRequest {
+  string expected_tenant_id = 1;
+  string conversation_id = 2;
+  // Return only turns after this number, including the pending turn if any.
+  uint32 after_turn = 3;
+}
+
+message GetConversationResponse {
+  ChatConversation conversation = 1;
+  repeated ChatTurn turns = 2;
+}
+
+message SendChatMessageRequest {
+  string expected_tenant_id = 1;
+  oneof target {
+    string workflow_id = 2;
+    string conversation_id = 3;
+  }
+  // Client-generated UUID, reused when retrying the same message.
+  string message_id = 4;
+  string message = 5;
+}
+
+message SendChatMessageResponse {
+  string conversation_id = 1;
+}

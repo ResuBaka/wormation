@@ -72,7 +72,13 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/GetWebhookListener"
         | "/wormation.v1.FlowService/CancelWebhookListener"
         | "/wormation.v1.RunService/ListApprovals"
-        | "/wormation.v1.RunService/DecideApproval" => session && scoped(Scope::RunsExecute),
+        | "/wormation.v1.RunService/DecideApproval"
+        | "/wormation.v1.WorkflowChatService/ListChatWorkflows"
+        | "/wormation.v1.WorkflowChatService/ListConversations"
+        | "/wormation.v1.WorkflowChatService/GetConversation"
+        | "/wormation.v1.WorkflowChatService/SendChatMessage" => {
+            session && scoped(Scope::RunsExecute)
+        }
         "/wormation.v1.FlowService/GetFlowListViews"
         | "/wormation.v1.FlowService/RememberFlowListView"
         | "/wormation.v1.FlowService/CreateFlowListView"

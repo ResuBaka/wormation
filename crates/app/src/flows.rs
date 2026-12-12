@@ -182,6 +182,7 @@ pub async fn publish(
         &draft.definition.0,
         Some(&draft.settings.0),
     )?;
+    crate::workflow_chat::validate_publication(&draft.definition.0)?;
     let access = crate::internal_tables::check_execution(
         pool,
         draft.tenant_id,

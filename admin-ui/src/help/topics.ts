@@ -34,6 +34,7 @@ export const topics = {
   'package-draft': { title: 'Package draft', slug: 'library/package-draft', load: () => import('./articles/package-draft') },
   tables: { title: 'Tables', slug: 'tables', load: () => import('./articles/tables') },
   'internal-table': { title: 'Table', slug: 'tables/table', load: () => import('./articles/internal-table') },
+  'workflow-chat': { title: 'Workflow Chat', slug: 'workflow-chat', load: () => import('./articles/workflow-chat') },
   executions: { title: 'Executions', slug: 'executions', load: () => import('./articles/executions') },
   approvals: { title: 'Approvals', slug: 'approvals', load: () => import('./articles/approvals') },
   credentials: { title: 'Credentials', slug: 'credentials', load: () => import('./articles/credentials') },

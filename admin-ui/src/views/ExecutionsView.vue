@@ -32,6 +32,7 @@ const sources = [
   { value: 'manual', label: 'Manual' },
   { value: 'webhook', label: 'Webhook' },
   { value: 'cron', label: 'Schedule' },
+  { value: 'conversation', label: 'Workflow Chat' },
   { value: 'subflow', label: 'Sub-flow' },
   { value: 'error', label: 'Error flow' },
   { value: 'rss', label: 'RSS' },

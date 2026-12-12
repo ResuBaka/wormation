@@ -13,6 +13,7 @@ mod system;
 mod table;
 mod team;
 mod version;
+mod workflow_chat;
 mod workflow_endpoint;
 
 pub use wormation_api_proto as pb;
@@ -34,6 +35,7 @@ pub use pb::system_service_server::SystemServiceServer;
 pub use pb::table_service_server::TableServiceServer;
 pub use pb::team_service_server::TeamServiceServer;
 pub use pb::version_service_server::VersionServiceServer;
+pub use pb::workflow_chat_service_server::WorkflowChatServiceServer;
 pub use pb::workflow_endpoint_service_server::WorkflowEndpointServiceServer;
 pub use plugin::PluginApi;
 pub use run::RunApi;
@@ -42,6 +44,7 @@ pub use system::SystemApi;
 pub use table::TableApi;
 pub use team::TeamApi;
 pub use version::VersionApi;
+pub use workflow_chat::WorkflowChatApi;
 pub use workflow_endpoint::WorkflowEndpointApi;
 
 use tonic::Status;

@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "4fc00ec5-7424-4d19-8f78-cfb0eb6485d3",
+      "name": "35 · Workflow Chat — echo a message",
+      "credentials": [],
+      "settings": {"tags": ["node-smoke-test"]},
+      "definition": {
+        "edges": [{"from": "chat", "to": "reply"}],
+        "nodes": [
+          {"id": "guide", "type": "core.note", "name": "Chat fixture",
+            "position": {"x": 0, "y": -260},
+            "config": {"text": "Publish and activate this flow. In Workflow Chat, choose this flow and send a message. The reply should show the same text after Received:. Send a second message, then refresh to see both turns."}},
+          {"id": "chat", "type": "trigger.conversation", "name": "Conversation Trigger",
+            "position": {"x": 0, "y": 0}, "config": {}},
+          {"id": "reply", "type": "core.conversationReply", "name": "Reply to Conversation",
+            "position": {"x": 320, "y": 0}, "config": {"text": "Received: {{ $json.message }}"}}
+        ]
+      }
+    }
+  ]
+}

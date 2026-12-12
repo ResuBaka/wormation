@@ -2,6 +2,7 @@ mod binary;
 mod brokers;
 mod csv;
 mod database;
+mod discord_approval;
 pub mod events;
 mod external_agent;
 mod fixed_http;
@@ -83,6 +84,7 @@ pub fn register(
     network: &HttpOptions,
 ) {
     http::register(registry);
+    discord_approval::register(registry, pool.clone(), network);
     wordpress::register(registry, network);
     external_agent::register(registry, network);
     google_calendar::register(registry, network);

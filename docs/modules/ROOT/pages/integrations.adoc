@@ -47,6 +47,7 @@ their owners and are used only to show which service a node connects to.
 |Slack |Send message, list channels.
 |Telegram |Send message using a Telegram Bot credential with origin `https://api.telegram.org`.
 |Discord |Send to a channel. Use an HTTP Header credential for the `Authorization: Bot …` header.
+|Discord Approval Request |Send Approve and Reject buttons for a downstream Approval.
 |Notion |Create or get a page, search pages.
 |Airtable |List or create records.
 |Google Sheets |Read cells or append rows. Use an OAuth 2 Authorization Code credential.
@@ -61,6 +62,42 @@ Use the service's JSON request body for write operations. For example, the Slack
 path parameters and request fields. List operations return one page, including
 the upstream body and headers. Pass the next cursor or token using *Query parameters*
 (or the JSON body for Notion Search).
+
+[#discord-approvals]
+=== Review approvals in Discord
+
+On the server, set `WORMATION_DISCORD_APPLICATION_ID` and
+`WORMATION_DISCORD_INTERACTION_PUBLIC_KEY` to the application ID and
+public key shown in the Discord Developer Portal. Set the application's
+*Interactions Endpoint URL* to `https://your-wormation-host/discord/interactions`.
+If you use an external reverse proxy, forward that HTTPS path to the API server.
+The bot must belong to this application and be allowed to send messages in the
+selected channel.
+
+An instance administrator verifies who owns the Discord account and links
+its Discord user ID to the approver's tenant membership (Operator or higher):
+
+[source,shell]
+----
+wormation-server discord-approval --tenant default link \
+  --email reviewer@example.com --discord-user-id 123456789012345678
+----
+
+Revoke access with `wormation-server discord-approval --tenant default unlink
+--discord-user-id 123456789012345678`. Removing the member or changing their
+role to Viewer also removes their ability to decide in Discord.
+
+Create an origin-bound *HTTP Header* credential with name `Authorization`
+and value `Bot <token>`. Connect *Discord Approval Request* before the
+xref:nodes.adoc#approval[Approval] node. Enter the Discord *Channel ID* and the
+*Approval node ID* shown below the Approval node's name in its side panel.
+Write a message with the information the reviewer needs. The node sends one
+message using the first item for expressions and passes all items through.
+
+The assigned reviewer can click *Approve* or *Reject* once the request is
+pending. If the message arrives first, wait for the run to reach Approval
+and try again. Discord confirms the result privately. The Approvals page
+shows the same decision and actor regardless of where it was recorded.
 
 === WordPress
 

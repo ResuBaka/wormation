@@ -7,6 +7,7 @@ use serde_json::Value;
 use uuid::Uuid;
 use wormation_engine::FlowDefinition;
 
+pub mod discord_approval;
 pub mod event;
 pub mod github;
 pub mod package;

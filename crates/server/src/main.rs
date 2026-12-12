@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod discord_approvals;
 mod github_webhooks;
 mod mcp_oauth;
 mod oauth_callback;
@@ -56,6 +57,13 @@ enum Command {
     User {
         #[command(subcommand)]
         action: UserCommand,
+    },
+    /// Manage Discord accounts permitted to decide workflow approvals.
+    DiscordApproval {
+        #[arg(long, default_value = "default")]
+        tenant: String,
+        #[command(subcommand)]
+        action: discord_approvals::AccountCommand,
     },
     /// Show or change a tenant's execution data defaults.
     ExecutionData {
@@ -142,6 +150,10 @@ struct ServeArgs {
     /// Server-only JSON file mapping tenant IDs and webhook paths to GitHub signing keys.
     #[arg(long, env = "WORMATION_GITHUB_WEBHOOK_SECRETS_FILE")]
     github_webhook_secrets_file: Option<PathBuf>,
+    #[arg(long, env = "WORMATION_DISCORD_APPLICATION_ID")]
+    discord_application_id: Option<String>,
+    #[arg(long, env = "WORMATION_DISCORD_INTERACTION_PUBLIC_KEY")]
+    discord_interaction_public_key: Option<String>,
     /// Record detailed timing for draft and one-use webhook test runs.
     #[arg(long, env = "WORMATION_EDITOR_TRACE_DETAIL", default_value_t = false)]
     editor_trace_detail: bool,
@@ -229,6 +241,15 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             result
         }
         Some(Command::User { action }) => user_command(&pool, action).await,
+        Some(Command::DiscordApproval { tenant, action }) => {
+            discord_approvals::account_command(
+                &pool,
+                non_empty(&cli.serve.discord_application_id),
+                &tenant,
+                action,
+            )
+            .await
+        }
         Some(Command::Concurrency {
             tenant,
             max_running,
@@ -355,6 +376,11 @@ async fn serve(
         .map(url::Url::parse)
         .transpose()?;
     let oidc = oidc_login::configured(&pool, public_url.as_ref()).await?;
+    let discord = discord_approvals::router(
+        pool.clone(),
+        non_empty(&config.discord_application_id),
+        non_empty(&config.discord_interaction_public_key),
+    )?;
     let state = AppState {
         registry,
         plugins: wormation_plugin_host::tenant::Catalog::default(),
@@ -496,6 +522,7 @@ async fn serve(
         .with_state(state)
         .merge(grpc)
         .merge(mcp)
+        .merge(discord)
         .layer(middleware::from_fn(observability::trace_request));
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;

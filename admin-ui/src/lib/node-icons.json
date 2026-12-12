@@ -271,6 +271,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "message-square-check",
+    "kind": "integration.discordApproval"
+  },
+  {
+    "category": "Integrations",
     "icon": "brand:forgejo",
     "kind": "integration.forgejo"
   },

@@ -232,6 +232,11 @@ as the assigned reviewer. If the notification arrives before the run parks,
 refresh the page. Copy only the details needed for the decision into the prompt
 or notification, since the prompt remains visible with the review history.
 
+For in-message decisions, use
+xref:integrations.adoc#discord-approvals[Discord Approval Request] upstream of
+Approval. It requires a configured Discord application and an account linked to
+the assigned reviewer.
+
 The worker releases the run while it waits. Decisions are recorded with their
 actor and time and cannot be submitted twice. Approval nodes cannot be pinned
 or disabled, and restarting a failed run from the beginning asks again.

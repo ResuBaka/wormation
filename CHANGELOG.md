@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Add **Discord Approval Request** to send **Approve** and **Reject** buttons for a durable Approval. Only the linked Discord account of the assigned tenant approver can decide.
 - Add **Postiz** to schedule a text post on a connected account, including from the approved branch of an **Approval** node.
 - Extend **Forgejo** with repository and pull request details and binary file reads by ref.
 - Add **Workflow Git** to clone, pull, commit, and push workflow files through a configured HTTPS repository.

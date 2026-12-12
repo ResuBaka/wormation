@@ -119,6 +119,15 @@ export default {
       ],
     },
     {
+      title: 'Send approval buttons to Discord',
+      id: 'discord-approval-request',
+      steps: [
+        'Ask your administrator to configure the Discord application and link the assigned reviewer’s Discord account.',
+        'Connect Discord Approval Request before Approval. Set the channel ID, a bot credential, and the Approval node ID shown below that node’s name in its side panel.',
+        'Write the review message and connect the gated action only to Approval’s approved port. A reviewer can decide from Discord or from Approvals once the request is pending.',
+      ],
+    },
+    {
       title: 'Schedule a Postiz post after review',
       id: 'postiz-scheduling',
       steps: [

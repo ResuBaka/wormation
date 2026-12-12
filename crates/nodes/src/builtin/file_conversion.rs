@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bytes::Bytes;
-use futures_util::{StreamExt, TryStreamExt, stream};
+use futures_util::{StreamExt, stream};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -164,18 +164,8 @@ impl Config {
                 } else {
                     (MAX_BINARY_BYTES, BINARY_LIMIT)
                 };
-                let (size, mut chunks) = store.read_in_run(tenant, run, id).await?;
-                let size = usize::try_from(size).map_err(|_| message)?;
-                if size > limit {
-                    return Err(message.into());
-                }
-                let mut bytes = Vec::with_capacity(size);
-                while let Some(chunk) = chunks.try_next().await? {
-                    if chunk.len() > limit - bytes.len() {
-                        return Err(message.into());
-                    }
-                    bytes.extend_from_slice(&chunk);
-                }
+                let (size, chunks) = store.read_in_run(tenant, run, id).await?;
+                let bytes = crate::binary::read_bounded(size, chunks, limit, message).await?;
                 return match self.operation {
                     Operation::ReadJson => {
                         let text = std::str::from_utf8(&bytes)

@@ -119,6 +119,15 @@ export default {
       ],
     },
     {
+      title: 'Read calendar events from an .ics file',
+      id: 'parse-icalendar',
+      steps: [
+        'Add Parse iCalendar. Choose Text for an inline calendar or File for an attachment or download from this run.',
+        'Set Text to the calendar field, or set Binary object ID to the file reference. If your input has text or binary.id, the matching default already reads it.',
+        'Open Output to see one item per event. Use start.date for an all-day event or start.dateTime and start.timeZone for a timed event. rrule is the recurrence rule; the parser does not generate recurring instances.',
+      ],
+    },
+    {
       title: 'Summarize items with Compute Metrics',
       id: 'compute-metrics',
       steps: [

@@ -171,6 +171,11 @@
   },
   {
     "category": "Data",
+    "icon": "calendar-range",
+    "kind": "core.parseICalendar"
+  },
+  {
+    "category": "Data",
     "icon": "file-json",
     "kind": "core.parseJson"
   },

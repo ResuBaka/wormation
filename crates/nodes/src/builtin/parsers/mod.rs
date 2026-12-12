@@ -1,5 +1,6 @@
 mod css;
 mod html;
+mod icalendar;
 mod json;
 mod writer;
 mod xml;
@@ -25,6 +26,7 @@ use crate::{
 };
 
 pub(super) const MAX_TEXT_BYTES: usize = 1024 * 1024;
+pub(super) use icalendar::ParseCalendar;
 pub(super) use writer::write_json;
 pub(super) const MAX_DEPTH: usize = 64;
 pub(super) const MAX_ENTRIES: usize = 50_000;

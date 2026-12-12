@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "51d02ac7-eed1-4038-8be9-ce344e510da8",
+    "name": "36 · Parse iCalendar — text and file",
+    "credentials": [],
+    "settings": {"tags": ["node-smoke-test"]},
+    "definition": {
+      "edges": [
+        {"from":"start","to":"text"},
+        {"from":"text","to":"parse-text"},
+        {"from":"text","to":"file"},
+        {"from":"file","to":"parse-file"}
+      ],
+      "nodes": [
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"text","type":"core.set","name":"Calendar fixture","position":{"x":240,"y":0},
+          "config":{"assignments":[{"name":"text","value":"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:smoke-test\r\nSUMMARY:Project meeting\r\nDTSTART;TZID=Europe/Berlin:20261214T100000\r\nRRULE:FREQ=WEEKLY;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"}]}},
+        {"id":"parse-text","type":"core.parseICalendar","name":"Events from text","position":{"x":500,"y":-120},"config":{"source":"text"}},
+        {"id":"file","type":"core.textFile","name":"Make an .ics file","position":{"x":500,"y":120},"config":{"operation":"write"}},
+        {"id":"parse-file","type":"core.parseICalendar","name":"Events from file","position":{"x":760,"y":120},"config":{"source":"file"}}
+      ]
+    }
+  }]
+}

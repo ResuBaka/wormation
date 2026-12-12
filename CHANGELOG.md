@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Add **Parse iCalendar** to extract events from text and `.ics` files, preserving local times and recurrence rules.
 - Add **Workflow Chat** for signed-in users to start and continue conversations with active, published workflows.
 - Add table icons and configurable Rating, Color, Checkbox, and Single select fields to Internal Tables.
 - Add **Google Calendar** to list events in a time window and create or update all-day or timed events.

@@ -118,6 +118,10 @@ Disabled by default, see xref:security.adoc[].
 |`main` → `main`
 |Read and write JSON, YAML, XML, HTML, and CSS. See <<parser-nodes>> for formats, output shapes, and limits.
 
+|Parse iCalendar (`core.parseICalendar`)
+|`main` → `main`
+|Extracts one item per event from text or an `.ics` file. See <<parse-icalendar>>.
+
 |Read CSV, Write CSV
 |`main` → `main`
 |Turn CSV into items or export items as a CSV binary object. See <<csv-nodes>>.
@@ -456,6 +460,26 @@ limited to 8 MiB and 256 columns. A node execution processes up to 100,000 rows;
 *Read CSV* also limits the combined output to 16 MiB.
 
 [#parser-nodes]
+[[parse-icalendar]]
+== Parse iCalendar
+
+Select *Text* and set *Text* to the inline calendar or a string expression
+(default `{{ $json.text }}`). For a calendar downloaded or created in this
+run, select *File* and supply *Binary object ID* (default `{{ $json.binary.id }}`).
+
+Each UTF-8 `VCALENDAR` document emits one item per `VEVENT`, in document order.
+The item contains `uid` and any `summary`, `start`, `end`, `duration`, `rrule`,
+and `recurrenceId` fields present in the event. An all-day start or end looks
+like `{"date":"2026-12-14"}`; an all-day end is exclusive. A UTC time uses
+`{"dateTime":"2026-12-14T09:00:00Z"}`, a named zone adds the original `timeZone`
+to a local `dateTime`, and a floating time has neither an offset nor a zone.
+The parser preserves recurrence rules as text and leaves recurring instances
+unexpanded. It makes no network requests and does not resolve custom zones.
+
+Each calendar is limited to 1 MiB. A node invocation returns at most 1,000
+events and 16 MiB of JSON. Malformed calendars and over-limit documents follow
+the node's normal per-item error policy.
+
 == Document conversion
 
 === Format Parser

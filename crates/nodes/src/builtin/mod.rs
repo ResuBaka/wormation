@@ -68,6 +68,9 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(faker::Faker));
     registry.register(Arc::new(lorem_ipsum::LoremIpsum));
     parsers::register(registry);
+    registry.register(Arc::new(parsers::ParseCalendar(
+        options.binary_store.clone(),
+    )));
     document_transform::register(registry);
     registry.register(Arc::new(document_chunks::DocumentChunks));
     registry.register(Arc::new(internal_table::InternalTable));

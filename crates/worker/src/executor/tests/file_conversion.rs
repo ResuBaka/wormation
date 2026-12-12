@@ -191,6 +191,55 @@ async fn conversion_rejects_malformed_oversized_and_foreign_run_inputs(pool: PgP
     .await;
 }
 
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn parses_ics_files_from_the_current_run_and_checks_file_limits(pool: PgPool) {
+    let mut parse = node(
+        "convert",
+        "core.parseICalendar",
+        json!({"source":"file","binaryId":"{{ $json.id }}"}),
+    );
+    parse.settings.on_error = OnError::ErrorOutput;
+    let definition = FlowDefinition {
+        nodes: vec![node("start", "trigger.start", Value::Null), parse],
+        edges: vec![Edge::new("start", "convert")],
+    };
+    let mut run = start(&pool, definition, json!({})).await;
+    let write = |bytes: Vec<u8>| {
+        binary::write(
+            &pool,
+            TENANT,
+            run.id,
+            stream::iter([Ok(Bytes::from(bytes))]),
+        )
+    };
+    let ics = write(b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ics-file\r\nDTSTART:20261212T210000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n".to_vec()).await.unwrap();
+    let oversized = write(vec![b'x'; MIB + 1]).await.unwrap();
+    run.input.0 = json!([{"id":ics.id}, {"id":oversized.id}]);
+    let run_id = run.id;
+
+    assert_eq!(
+        run_once(&pool, &registry(&pool), FILE_LIMITS, run).await,
+        Outcome::Succeeded
+    );
+    let output = queue::port_items(&pool, TENANT, run_id, "convert", MAIN)
+        .await
+        .unwrap();
+    assert_eq!(
+        output,
+        [json!({"uid":"ics-file", "start":{"dateTime":"2026-12-12T21:00:00Z"}})]
+    );
+    let errors = queue::port_items(&pool, TENANT, run_id, "convert", "error")
+        .await
+        .unwrap();
+    assert_eq!(errors.len(), 1);
+    assert!(
+        errors[0]
+            .to_string()
+            .contains("calendar file exceeds 1 MiB")
+    );
+}
+
 async fn assert_no_files(pool: &PgPool, run: Uuid) {
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM binary_objects WHERE tenant_id = $1 AND run_id = $2",

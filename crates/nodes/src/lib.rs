@@ -299,6 +299,11 @@ pub trait Node: Send + Sync {
         true
     }
 
+    /// Whether a node failure may forward input through the default error handling.
+    fn forwards_failed_input(&self) -> bool {
+        true
+    }
+
     fn descriptor(&self) -> NodeDescriptor;
 
     fn check_config(&self, _config: &Value) -> Result<(), String> {

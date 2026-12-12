@@ -17,6 +17,7 @@ mod internal_table;
 mod lorem_ipsum;
 mod merge;
 mod parsers;
+mod screen_text;
 mod set;
 mod shell;
 mod subflow;
@@ -79,6 +80,7 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     )));
     ai::register(registry, &options.http);
     agent::register(registry, &options.http);
+    registry.register(Arc::new(screen_text::ScreenText));
     if options.enable_vector_store {
         registry.register(Arc::new(vector::VectorStore));
     }

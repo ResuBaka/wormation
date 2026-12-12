@@ -117,6 +117,15 @@ export default {
       ],
     },
     {
+      title: 'Screen text before sending it to a model',
+      id: 'screen-text',
+      steps: [
+        'Add Screen Text before the model. In Screening rules, enter a JSON array with rule IDs and field paths. For example, [{"id":"case","field":"text","action":"redact","pattern":"case-[0-9]+"}] replaces ticket references with [REDACTED].',
+        'Connect Pass and Redacted to the model, and set its input to the screened field, for example $json.item.text. Blocked outputs contain only the matching rule IDs.',
+        'Test with a clean item, a match, and a blocked item. Earlier steps or execution history can still contain the original text. Screening rules cannot reliably detect all prompt injection.',
+      ],
+    },
+    {
       title: 'Choose a sub-flow from the incoming data',
       id: 'dynamic-execute-flow',
       steps: [

@@ -24,12 +24,43 @@ when you need a custom endpoint.
 |Vector Store |Upserts `{id, embedding, metadata}` items or searches by cosine distance in a tenant-owned collection.
 |AI Agent |Calls a model with configured tools, optionally keeping conversation memory.
 |Call External Agent |Calls a configured agent endpoint with typed arguments and returns a locally validated result.
+|Screen Text |Checks input locally, redacts matches, and routes pass, redacted, and blocked items separately.
 |===
 
 The extract schema supports `type`, `properties`, `required`, `items`, `enum`, descriptions, and
 Boolean `additionalProperties`. Unsupported schema keywords are rejected instead of silently
 ignored. A provider and model must support structured JSON responses to use AI Extract.
 For AI Agent tools, choose a model and upstream route that support function calling.
+
+== Check text before a model call
+
+Put *Screen Text* before a model node. In *Screening rules*, enter rules with
+unique IDs and dot paths to string fields. For example:
+
+[source,json]
+----
+[
+  {"id":"ticket", "field":"text", "action":"redact", "pattern":"case-[0-9]+"},
+  {"id":"restricted", "field":"text", "action":"block", "pattern":"Internal only"},
+  {"id":"length", "field":"text", "action":"maxLength", "maxChars":2000}
+]
+----
+
+The node checks the original text for all rules. Blocking matches take
+precedence. *Pass* and *Redacted* emit `{item, ruleIds}`, with redacted matches
+replaced by `[REDACTED]`. *Blocked* emits only the blocking `ruleIds`. Connect
+the first two ports to the model and map input from the screened item, for
+example `{{ $json.item.text }}`.
+
+The node accepts up to 16 rules, patterns of at most 512 bytes, 16 KiB per
+examined field, and 256 redaction matches per item. Length rules count Unicode
+characters (scalar values); the hard size limit counts UTF-8 bytes. Missing or
+non-text fields and exceeded limits fail without forwarding the item. On error
+output, the error message is paired with a null item.
+
+Screen Text only checks the fields that you specify. Upstream nodes and run
+history may already contain the original, so use the screened output in the
+prompt. These deterministic rules cannot guarantee detection of prompt injection.
 
 == Vector Store
 

@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "4a496468-e2b1-42b8-8ba2-ab5738251495",
+      "name": "33 · Screen Text — pass, redact, block",
+      "credentials": [],
+      "settings": {"tags": ["node-smoke-test"]},
+      "definition": {
+        "edges": [{"from":"start","to":"screen"}],
+        "nodes": [
+          {"id":"guide","type":"core.note","name":"Fixture input",
+            "position":{"x":-20,"y":-260},
+            "config":{"text":"Run with [{\"text\":\"Hello\"},{\"text\":\"case-123 and case-456\"},{\"text\":\"Internal only\"}]. Each item should go to a different port, and Blocked should include only its rule ID."}},
+          {"id":"start","type":"trigger.start","name":"Receive text",
+            "position":{"x":0,"y":0},"config":{}},
+          {"id":"screen","type":"core.screenText","name":"Screen text",
+            "position":{"x":300,"y":0},
+            "config":{"rules":[
+              {"id":"ticket","field":"text","action":"redact","pattern":"case-[0-9]+"},
+              {"id":"restricted","field":"text","action":"block","pattern":"Internal only"}
+            ]}}
+        ]
+      }
+    }
+  ]
+}

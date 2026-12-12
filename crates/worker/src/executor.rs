@@ -838,7 +838,7 @@ impl Execution<'_> {
                 if node.settings.on_error == OnError::Stop {
                     return Ok(Step::Failed(error.clone()));
                 }
-                if failure.is_some() {
+                if failure.is_some() && implementation.forwards_failed_input() {
                     errors = self
                         .load_inputs(edges)
                         .await?
@@ -855,10 +855,14 @@ impl Execution<'_> {
                 .unwrap_or(i32::MAX)
                 .max(i32::from(summary.is_some()));
             match node.settings.on_error {
-                OnError::Continue if !errors.is_empty() => output
-                    .entry(MAIN.into())
-                    .or_default()
-                    .extend(errors.into_iter().map(|error| error.item)),
+                OnError::Continue
+                    if !errors.is_empty() && implementation.forwards_failed_input() =>
+                {
+                    output
+                        .entry(MAIN.into())
+                        .or_default()
+                        .extend(errors.into_iter().map(|error| error.item))
+                }
                 OnError::ErrorOutput if error_count > 0 => {
                     if errors.is_empty() {
                         errors.push(ItemError {

@@ -190,6 +190,11 @@
     "kind": "core.respond"
   },
   {
+    "category": "AI",
+    "icon": "shield-check",
+    "kind": "core.screenText"
+  },
+  {
     "category": "Data",
     "icon": "pencil-line",
     "kind": "core.set"

@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod github_webhooks;
 mod mcp_oauth;
 mod oauth_callback;
 mod oidc_login;
@@ -138,6 +139,9 @@ struct ServeArgs {
     public_base_url: Option<String>,
     #[arg(long, env = "WORMATION_WEBHOOK_MAX_BODY_BYTES", default_value_t = 10 * 1024 * 1024)]
     webhook_max_body_bytes: usize,
+    /// Server-only JSON file mapping tenant IDs and webhook paths to GitHub signing keys.
+    #[arg(long, env = "WORMATION_GITHUB_WEBHOOK_SECRETS_FILE")]
+    github_webhook_secrets_file: Option<PathBuf>,
     /// Record detailed timing for draft and one-use webhook test runs.
     #[arg(long, env = "WORMATION_EDITOR_TRACE_DETAIL", default_value_t = false)]
     editor_trace_detail: bool,
@@ -158,6 +162,7 @@ pub struct AppState {
     pub oidc: Option<Arc<wormation_auth::oidc::Provider>>,
     pub public_url: Option<url::Url>,
     pub webhook_max_body_bytes: usize,
+    github_signing_keys: Arc<github_webhooks::SigningKeys>,
     pub editor_trace_detail: bool,
     pub webhook_auth_slots: Arc<tokio::sync::Semaphore>,
     pub node_preview_slots: Arc<tokio::sync::Semaphore>,
@@ -365,6 +370,10 @@ async fn serve(
         oidc,
         public_url,
         webhook_max_body_bytes: config.webhook_max_body_bytes,
+        github_signing_keys: Arc::new(
+            github_webhooks::SigningKeys::load(config.github_webhook_secrets_file.as_deref())
+                .context("loading GitHub webhook signing keys")?,
+        ),
         editor_trace_detail: config.editor_trace_detail,
         webhook_auth_slots: Arc::new(tokio::sync::Semaphore::new(8)),
         node_preview_slots: Arc::new(tokio::sync::Semaphore::new(8)),
@@ -395,6 +404,9 @@ async fn serve(
                 }
                 if let Err(err) = wormation_db::workers::prune(&pool).await {
                     tracing::warn!(%err, "pruning worker registrations failed");
+                }
+                if let Err(err) = wormation_db::triggers::prune_github_deliveries(&pool).await {
+                    tracing::warn!(%err, "pruning expired GitHub deliveries failed");
                 }
             }
         });

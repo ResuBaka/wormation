@@ -366,6 +366,11 @@
   },
   {
     "category": "Triggers",
+    "icon": "git-pull-request-arrow",
+    "kind": "trigger.githubIssues"
+  },
+  {
+    "category": "Triggers",
     "icon": "inbox",
     "kind": "trigger.imap"
   },

@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{PgExecutor, Postgres, Transaction, types::Json};
 use wormation_engine::FlowDefinition;
-use wormation_triggers::{Kind, Missed, Registration, ResponseMode, Webhook};
+use wormation_triggers::{Kind, Missed, Registration, ResponseMode, Webhook, github};
 
 use crate::{
     DbError, PgPool, Result, Uuid, event_triggers::Outcome, maintenance, queue,
@@ -57,6 +57,7 @@ pub async fn replace(
         }
         let (kind, key, next) = match &registration.kind {
             Kind::Webhook(webhook) => ("webhook", webhook.path.as_str(), None),
+            Kind::GitHubIssues(issues) => (github::REGISTRATION, issues.path.as_str(), None),
             Kind::Cron(cron) => (
                 "cron",
                 registration.node_id.as_str(),
@@ -86,6 +87,19 @@ pub struct WebhookRoute {
     pub config: Webhook,
 }
 
+pub struct GitHubIssuesRoute {
+    pub tenant_id: Uuid,
+    pub flow_id: Uuid,
+    pub node_id: String,
+    pub generation: Uuid,
+    pub config: github::Issues,
+}
+
+pub enum Ingress {
+    Webhook(WebhookRoute),
+    GitHubIssues(GitHubIssuesRoute),
+}
+
 #[derive(sqlx::FromRow)]
 pub struct SavedTrigger {
     pub flow_id: Uuid,
@@ -96,6 +110,14 @@ pub struct SavedTrigger {
     pub is_poll: bool,
     #[sqlx(flatten)]
     pub poll: PollHealth,
+    #[sqlx(flatten)]
+    pub delivery: DeliveryHealth,
+}
+
+#[derive(serde::Serialize, sqlx::FromRow)]
+pub struct DeliveryHealth {
+    pub delivery_received_at: Option<DateTime<Utc>>,
+    pub delivery_outcome: Option<String>,
 }
 
 #[derive(serde::Serialize, sqlx::FromRow)]
@@ -129,7 +151,7 @@ pub async fn list_for_flows(
                 coalesce(poll_lease_until = next_fire_at AND poll_lease_until > now(), false) AS in_progress,
                 kind = 'poll' AND coalesce(next_fire_at <= now() - interval '5 seconds'
                     OR (poll_lease_until = next_fire_at AND next_fire_at <= now()), false) AS overdue,
-                state ? 'lastPollAt' AS previously_polled
+                 state ? 'lastPollAt' AS previously_polled, delivery_received_at, delivery_outcome
          FROM trigger_registrations
           WHERE tenant_id = $1 AND flow_id = ANY($2) ORDER BY flow_id, node_id",
     )
@@ -404,26 +426,144 @@ pub async fn lookup_webhook(
     tenant_slug: &str,
     path: &str,
 ) -> Result<Option<WebhookRoute>> {
-    let found: Option<(Uuid, Uuid, String, Json<Kind>)> = sqlx::query_as(
-        "SELECT r.tenant_id, r.flow_id, r.node_id, r.config FROM tenants t
+    Ok(match lookup_ingress(pool, tenant_slug, path).await? {
+        Some(Ingress::Webhook(route)) => Some(route),
+        _ => None,
+    })
+}
+
+pub async fn lookup_ingress(
+    pool: &PgPool,
+    tenant_slug: &str,
+    path: &str,
+) -> Result<Option<Ingress>> {
+    let found: Option<(Uuid, Uuid, String, Uuid, Json<Kind>)> = sqlx::query_as(
+        "SELECT r.tenant_id, r.flow_id, r.node_id, r.generation, r.config FROM tenants t
          JOIN trigger_registrations r ON r.tenant_id = t.id
-         WHERE t.slug = $1 AND r.kind = 'webhook' AND r.key = $2",
+         WHERE t.slug = $1 AND r.kind IN ('webhook', 'github_issues') AND r.key = $2",
     )
     .bind(tenant_slug)
     .bind(path)
     .fetch_optional(pool)
     .await?;
-    Ok(
-        found.and_then(|(tenant_id, flow_id, node_id, Json(kind))| match kind {
-            Kind::Webhook(config) => Some(WebhookRoute {
+    Ok(found.and_then(
+        |(tenant_id, flow_id, node_id, generation, Json(kind))| match kind {
+            Kind::Webhook(config) => Some(Ingress::Webhook(WebhookRoute {
                 tenant_id,
                 flow_id,
                 node_id,
                 config,
-            }),
+            })),
+            Kind::GitHubIssues(config) => Some(Ingress::GitHubIssues(GitHubIssuesRoute {
+                tenant_id,
+                flow_id,
+                node_id,
+                generation,
+                config,
+            })),
             Kind::Cron(_) | Kind::Poll(_) => None,
-        }),
+        },
+    ))
+}
+
+pub enum GitHubDelivery {
+    Enqueued(Uuid),
+    Duplicate,
+    Ignored,
+}
+
+pub async fn deliver_github_issues(
+    pool: &PgPool,
+    route: &GitHubIssuesRoute,
+    delivery: Option<(&[u8; 32], &Value)>,
+) -> Result<Option<GitHubDelivery>> {
+    let mut tx = pool.begin().await?;
+    // Take locks in the same order as publish/deactivate; use the generation
+    // read before authentication so a stale request cannot reach a new route.
+    let active: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM flows WHERE tenant_id = $1 AND id = $2 AND enabled FOR SHARE",
     )
+    .bind(route.tenant_id)
+    .bind(route.flow_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active.is_none() {
+        return Ok(None);
+    }
+    let current: Option<Uuid> = sqlx::query_scalar(
+        "SELECT generation FROM trigger_registrations
+         WHERE tenant_id = $1 AND flow_id = $2 AND node_id = $3 AND generation = $4
+           AND kind = 'github_issues' FOR UPDATE",
+    )
+    .bind(route.tenant_id)
+    .bind(route.flow_id)
+    .bind(&route.node_id)
+    .bind(route.generation)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if current.is_none() {
+        return Ok(None);
+    }
+    let (result, outcome) = if let Some((key, input)) = delivery {
+        let recorded = sqlx::query(
+            "INSERT INTO trigger_deliveries AS d (tenant_id, flow_id, generation, event_key, expires_at)
+             VALUES ($1, $2, $3, $4, statement_timestamp() + interval '7 days')
+             ON CONFLICT (tenant_id, flow_id, generation, event_key) DO UPDATE
+                 SET expires_at = EXCLUDED.expires_at
+             WHERE d.expires_at <= statement_timestamp()",
+        )
+        .bind(route.tenant_id)
+        .bind(route.flow_id)
+        .bind(route.generation)
+        .bind(key.as_slice())
+        .execute(&mut *tx)
+        .await?;
+        if recorded.rows_affected() == 0 {
+            (GitHubDelivery::Duplicate, "duplicate")
+        } else {
+            let start = queue::Start {
+                node: Some(&route.node_id),
+                ..queue::Start::new("github_issues", queue::RunMode::Trigger)
+            };
+            let Some(run) =
+                queue::enqueue(&mut *tx, route.tenant_id, route.flow_id, start, input, None)
+                    .await?
+            else {
+                return Ok(None);
+            };
+            (GitHubDelivery::Enqueued(run), "enqueued")
+        }
+    } else {
+        (GitHubDelivery::Ignored, "ignored")
+    };
+    sqlx::query(
+        "UPDATE trigger_registrations SET delivery_received_at = statement_timestamp(), delivery_outcome = $4
+         WHERE tenant_id = $1 AND flow_id = $2 AND node_id = $3",
+    )
+    .bind(route.tenant_id)
+    .bind(route.flow_id)
+    .bind(&route.node_id)
+    .bind(outcome)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(result))
+}
+
+pub async fn prune_github_deliveries(pool: &PgPool) -> Result<()> {
+    sqlx::query(
+        "WITH expired AS (
+             SELECT tenant_id, flow_id, generation, event_key FROM trigger_deliveries
+             WHERE expires_at <= statement_timestamp() ORDER BY expires_at
+             LIMIT 10000 FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM trigger_deliveries d USING expired e
+         WHERE d.tenant_id = e.tenant_id AND d.flow_id = e.flow_id
+           AND d.generation = e.generation AND d.event_key = e.event_key",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]

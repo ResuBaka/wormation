@@ -375,7 +375,14 @@ fn entry(
         let kind = node.kind.as_str();
         let scheduled = matches!(
             kind,
-            WEBHOOK | CRON | event::RSS | event::FILE | event::IMAP | event::KAFKA | event::MQTT
+            WEBHOOK
+                | CRON
+                | event::RSS
+                | event::FILE
+                | event::IMAP
+                | event::KAFKA
+                | event::MQTT
+                | wormation_triggers::github::KIND
         );
         if scheduled || matches!(kind, MANUAL | ERROR | subflow::KIND) {
             let registration = registrations.get(&node.id);
@@ -389,8 +396,16 @@ fn entry(
                 node_id: label(&node.id),
                 node_type: label(kind),
                 status,
-                last_attempt_at: registration.and_then(|row| row.poll.last_attempt_at),
-                last_success_at: registration.and_then(|row| row.poll.last_success_at),
+                last_attempt_at: registration.and_then(|row| {
+                    row.poll
+                        .last_attempt_at
+                        .or(row.delivery.delivery_received_at)
+                }),
+                last_success_at: registration.and_then(|row| {
+                    row.poll
+                        .last_success_at
+                        .or(row.delivery.delivery_received_at)
+                }),
                 next_at: registration.and_then(|row| {
                     if row.is_poll {
                         row.poll.next_poll_at

@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use wormation_expr::{render, render_string};
-use wormation_triggers::{CRON, ERROR, WEBHOOK, WEBHOOK_CREDENTIAL_TYPES, WebhookResponse};
+use wormation_triggers::{CRON, ERROR, WEBHOOK, WEBHOOK_CREDENTIAL_TYPES, WebhookResponse, github};
 
 use super::descriptor;
 use crate::util::{KeyValue, config, schema, to_items};
@@ -11,9 +11,50 @@ use crate::{
 };
 
 pub struct Webhook;
+pub struct GitHubIssues;
 pub struct Cron;
 pub struct ErrorTrigger;
 pub struct Respond;
+
+#[async_trait]
+impl Node for GitHubIssues {
+    fn descriptor(&self) -> NodeDescriptor {
+        NodeDescriptor {
+            inputs: vec![],
+            trigger: true,
+            ..descriptor(
+                github::KIND,
+                "GitHub Issues Trigger",
+                "Triggers",
+                "Start a flow on a signed issue delivery from an allowed GitHub repository.",
+                "git-pull-request-arrow",
+                schema::form(vec![
+                    schema::field("path", "Path", "string"),
+                    schema::field(
+                        "repositories",
+                        "Repositories (comma-separated owner/repo)",
+                        "string",
+                    ),
+                    schema::with(
+                        schema::field("actions", "Issue actions (comma-separated)", "string"),
+                        "default",
+                        json!("opened,reopened,closed"),
+                    ),
+                ]),
+            )
+        }
+    }
+
+    fn check_config(&self, config: &Value) -> Result<(), String> {
+        github::Issues::parse(config)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
+    async fn execute(&self, ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+        Ok(NodeResult::main(to_items(ctx.run.input.clone())))
+    }
+}
 
 #[async_trait]
 impl Node for ErrorTrigger {

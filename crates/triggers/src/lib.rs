@@ -8,6 +8,7 @@ use uuid::Uuid;
 use wormation_engine::FlowDefinition;
 
 pub mod event;
+pub mod github;
 pub mod package;
 pub mod subflow;
 
@@ -41,6 +42,8 @@ pub enum Error {
     Subflow(String),
     #[error("event trigger: {0}")]
     Event(&'static str),
+    #[error("GitHub Issues trigger: {0}")]
+    GitHub(&'static str),
     #[error("trigger `{node}`: {error}")]
     Node { node: String, error: Box<Error> },
 }
@@ -247,6 +250,8 @@ impl Cron {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Kind {
     Webhook(Webhook),
+    #[serde(rename = "github_issues")]
+    GitHubIssues(github::Issues),
     Cron(Cron),
     Poll(event::Poll),
 }
@@ -269,6 +274,12 @@ pub fn registrations(definition: &FlowDefinition) -> Result<Vec<Registration>, E
     for node in &definition.nodes {
         let kind = match node.kind.as_str() {
             WEBHOOK => Webhook::parse(&node.config).map(Kind::Webhook),
+            github::KIND => {
+                if node.disabled {
+                    continue;
+                }
+                github::Issues::parse(&node.config).map(Kind::GitHubIssues)
+            }
             CRON => Cron::parse(&node.config).map(Kind::Cron),
             event::RSS | event::FILE | event::IMAP | event::KAFKA | event::MQTT => {
                 event::Poll::parse(&node.kind, &node.config).map(Kind::Poll)

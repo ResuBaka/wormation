@@ -86,11 +86,46 @@ xref:team-access.adoc#_publish_workflows_as_mcp_tools[Publish workflows as MCP t
 
 For Telegram and GitLab inbound events, configure the provider to call an active
 *Webhook* trigger. Use a *Webhook Header* credential with `X-Telegram-Bot-Api-Secret-Token`
-or `X-Gitlab-Token`. For Slack, GitHub and Forgejo, put a signature-verifying ingress
+or `X-Gitlab-Token`. For generic Slack, GitHub and Forgejo webhooks, put a signature-verifying ingress
 in front of the webhook and require a shared ingress header in Wormation. The
 ingress must remove any caller-supplied copy of that header before setting it.
 For Slack's URL verification, return the authenticated request's `challenge`
 from the ingress or from a *Respond to Webhook* node.
+
+=== GitHub Issues Trigger
+
+. Add *GitHub Issues Trigger*. Set the *Path*, the allowed *Repositories* as
+  comma-separated `owner/repo` names, and the *Issue actions* to accept.
+. The operator configures a signing secret for the exact tenant UUID and path in
+  a restricted JSON file. Set `WORMATION_GITHUB_WEBHOOK_SECRETS_FILE` to that file
+  on every server replica and restart the servers. Mount it only on the server
+  when server and worker are separate processes. Use a distinct random secret
+  of at least 16 bytes per route and keep it out of flow bundles.
++
+[source,json]
+----
+[
+  {
+    "tenantId": "00000000-0000-0000-0000-000000000001",
+    "path": "github/issues",
+    "secret": "<replace with a random signing secret>"
+  }
+]
+----
+. Publish and activate the flow. Copy its *Production URL*. In each selected
+  GitHub repository's webhook settings, enter this URL, select
+  `application/json`, enter the same secret, and subscribe to *Issues* events.
+. Check the trigger panel for the last verified delivery and its outcome. An
+  accepted issue starts a run with `deliveryId`, `action`, `repository`, `issue`,
+  and `sender`. Signature headers are not passed to the workflow.
+
+The server checks `X-Hub-Signature-256` against the original request body before
+decoding it, limits requests to 1 MiB or the installation's lower webhook limit,
+and does not enqueue runs for failed verification, unselected repositories or
+actions, or inactive flows. GitHub pings and discarded verified deliveries
+receive 204. Repeated delivery IDs are suppressed for seven days within the
+same active registration. Replacing a registration or deactivating the flow
+resets its health and delivery history.
 
 == Data and files
 

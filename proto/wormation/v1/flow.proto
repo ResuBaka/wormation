@@ -244,6 +244,13 @@ message TriggerRegistration {
   string path = 3;
   string next_fire_at = 4;
   EventPollHealth poll_health = 5;
+  WebhookDeliveryHealth delivery_health = 6;
+}
+
+message WebhookDeliveryHealth {
+  string last_received_at = 1;
+  // Empty until the first verified delivery, then enqueued, duplicate, or ignored.
+  string outcome = 2;
 }
 
 message EventPollHealth {

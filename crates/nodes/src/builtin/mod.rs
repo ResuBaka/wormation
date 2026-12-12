@@ -37,6 +37,7 @@ use crate::{BuiltinOptions, MAIN, NodeDescriptor, Registry};
 pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(basic::Start));
     registry.register(Arc::new(triggers::Webhook));
+    registry.register(Arc::new(triggers::GitHubIssues));
     registry.register(Arc::new(triggers::Cron));
     registry.register(Arc::new(triggers::ErrorTrigger));
     registry.register(Arc::new(triggers::Respond));

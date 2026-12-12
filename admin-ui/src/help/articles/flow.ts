@@ -81,6 +81,15 @@ export default {
       ],
     },
     {
+      title: 'Start a flow on a GitHub issue',
+      id: 'github-issues-trigger',
+      steps: [
+        'In GitHub Issues Trigger, enter a Path, the allowed owner/repo names separated by commas, and the issue actions to accept.',
+        'Ask your operator to configure a signing secret for this tenant and path. Publish and activate the flow, then copy its Production URL.',
+        'Create an Issues webhook in each allowed GitHub repository using that URL, application/json, and the same secret. Check Published trigger health for the last verified delivery, and open the execution to inspect its issue data.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

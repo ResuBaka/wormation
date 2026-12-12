@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "4cdc4e70-401a-4a56-a0cf-5b99efb84696",
+      "name": "30 · GitHub Issues Trigger — signed delivery",
+      "credentials": [],
+      "settings": {"tags": ["node-smoke-test"]},
+      "definition": {
+        "edges": [],
+        "nodes": [
+          {
+            "id": "guide",
+            "type": "core.note",
+            "name": "Fixture setup",
+            "position": {"x": -20, "y": -260},
+            "config": {
+              "text": "Replace example/repository with a test GitHub repository. Configure a signing secret for the tenant and github/issues-fixture path in the server's GitHub signing key file. Publish and activate, then create a repository webhook for Issues with the production URL, JSON content type and matching secret. Open a test issue and check that one execution starts. Redeliver the same event and confirm that no additional execution appears."
+            }
+          },
+          {
+            "id": "issues",
+            "type": "trigger.githubIssues",
+            "name": "Receive issue actions",
+            "position": {"x": 0, "y": 0},
+            "config": {
+              "path": "github/issues-fixture",
+              "repositories": "example/repository",
+              "actions": "opened,reopened,closed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

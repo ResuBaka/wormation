@@ -806,6 +806,7 @@ mod tests {
             webhook_max_body_bytes: 1024,
             editor_trace_detail: false,
             webhook_auth_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+            github_signing_keys: Default::default(),
             node_preview_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         });
         let listed = api

@@ -19,12 +19,12 @@ use zeroize::Zeroizing;
 
 use crate::AppState;
 
-fn internal(err: DbError) -> StatusCode {
+pub(super) fn internal(err: DbError) -> StatusCode {
     tracing::error!(%err, "webhook request failed");
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
-fn accepted(run: Uuid) -> Response {
+pub(super) fn accepted(run: Uuid) -> Response {
     (StatusCode::ACCEPTED, Json(json!({ "run_id": run }))).into_response()
 }
 
@@ -83,10 +83,23 @@ pub async fn webhook(
     Path((tenant, path)): Path<(String, String)>,
     request: Request,
 ) -> Result<Response, StatusCode> {
-    let route = triggers::lookup_webhook(&state.pool, &tenant, &path)
+    let route = triggers::lookup_ingress(&state.pool, &tenant, &path)
         .await
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;
+    let route = match route {
+        triggers::Ingress::Webhook(route) => route,
+        triggers::Ingress::GitHubIssues(route) => {
+            return super::github_webhooks::receive(
+                &state.pool,
+                route,
+                &state.github_signing_keys,
+                state.webhook_max_body_bytes,
+                request,
+            )
+            .await;
+        }
+    };
     let input = input(&state, route.tenant_id, &route.config, &path, request).await?;
     let events = state.events.subscribe();
     let run = triggers::enqueue_webhook(&state.pool, &route, &input)

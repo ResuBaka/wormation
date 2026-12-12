@@ -772,11 +772,20 @@ impl FlowService for FlowApi {
             .into_iter()
             .map(|r| pb::TriggerRegistration {
                 node_id: r.node_id,
-                path: if r.kind == "webhook" {
+                path: if matches!(
+                    r.kind.as_str(),
+                    "webhook" | wormation_triggers::github::REGISTRATION
+                ) {
                     r.key
                 } else {
                     String::new()
                 },
+                delivery_health: (r.kind == wormation_triggers::github::REGISTRATION).then(|| {
+                    pb::WebhookDeliveryHealth {
+                        last_received_at: super::convert::time(r.delivery.delivery_received_at),
+                        outcome: r.delivery.delivery_outcome.unwrap_or_default(),
+                    }
+                }),
                 kind: r.kind,
                 next_fire_at: super::convert::time(r.next_fire_at),
                 poll_health: r.is_poll.then(|| pb::EventPollHealth {

@@ -11,7 +11,7 @@ import { EventPollOutcome, type Flow, type GetFlowTriggersResponse } from '@/gen
 const props = defineProps<{
   flowId: string
   nodeId: string
-  kind: 'trigger.webhook' | 'trigger.cron' | 'poll'
+  kind: 'trigger.webhook' | 'trigger.cron' | 'trigger.githubIssues' | 'poll'
   nodeType: string
   savedSnapshot: string
   active: boolean
@@ -28,7 +28,8 @@ let statusRequest: AbortController | undefined
 const registration = computed(() => saved.value?.registrations.find(({ nodeId }) => nodeId === props.nodeId))
 const productionUrl = computed(() => {
   const active = registration.value
-  if (!saved.value || !active?.path) return ''
+  const expected = props.kind === 'trigger.githubIssues' ? 'github_issues' : 'webhook'
+  if (!saved.value || !active?.path || active.kind !== expected) return ''
   return new URL(`/webhook/${saved.value.tenantSlug}/${active.path}`, window.location.origin).href
 })
 const nextFire = computed(() => {
@@ -46,6 +47,15 @@ const pollOutcome = computed(() => {
     case EventPollOutcome.SOURCE_ERROR: return 'Failed · could not read the event source'
     case EventPollOutcome.TIMED_OUT: return 'Failed · poll timed out'
     default: return current?.previouslyPolled ? 'No outcome reported' : 'No completed poll yet'
+  }
+})
+const deliveryHealth = computed(() => registration.value?.deliveryHealth)
+const deliveryOutcome = computed(() => {
+  switch (deliveryHealth.value?.outcome) {
+    case 'enqueued': return 'Run enqueued'
+    case 'duplicate': return 'Duplicate delivery'
+    case 'ignored': return 'Ignored delivery'
+    default: return 'No verified delivery yet'
   }
 })
 
@@ -157,7 +167,7 @@ const presets = [
     >
       {{ infoError }}
     </p>
-    <template v-if="kind === 'trigger.webhook'">
+    <template v-if="kind === 'trigger.webhook' || kind === 'trigger.githubIssues'">
       <div v-if="productionUrl">
         <p class="font-medium">
           Production URL
@@ -178,9 +188,23 @@ const presets = [
         v-else
         class="text-muted-foreground"
       >
-        Save this trigger in an active flow to register a production URL.
+        Publish and activate this trigger to register a production URL.
       </p>
-      <div v-if="listener">
+      <div v-if="kind === 'trigger.githubIssues' && productionUrl">
+        <p class="font-medium">
+          Published trigger health
+        </p>
+        <p class="text-muted-foreground">
+          {{ deliveryOutcome }}
+        </p>
+        <p
+          v-if="deliveryHealth?.lastReceivedAt"
+          class="text-muted-foreground"
+        >
+          Last verified delivery: {{ displayTime(deliveryHealth.lastReceivedAt) }}
+        </p>
+      </div>
+      <div v-else-if="listener">
         <p class="font-medium">
           Listening for one request (up to 2 minutes)
         </p>
@@ -205,7 +229,7 @@ const presets = [
         </div>
       </div>
       <Button
-        v-else
+        v-else-if="kind === 'trigger.webhook'"
         size="sm"
         :disabled="starting"
         @click="startListening"

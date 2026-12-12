@@ -269,6 +269,7 @@ const selectedTriggerPanel = computed(() => {
   const kind = selected.value?.data?.type
   if (!kind || stash.value) return undefined
   if (eventTriggerKinds.has(kind)) return 'poll'
+  if (kind === 'trigger.githubIssues') return kind
   if (!readonly.value && (kind === 'trigger.webhook' || kind === 'trigger.cron')) return kind
   return undefined
 })

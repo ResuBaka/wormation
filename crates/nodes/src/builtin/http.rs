@@ -105,6 +105,8 @@ struct Config {
     /// Optional segments appended after evaluating and escaping each separately.
     #[serde(default)]
     path_segments: Vec<String>,
+    /// Optional slash-separated tail for connectors exposing nested file paths.
+    path_tail: Option<String>,
     #[serde(default)]
     query: Vec<KeyValue>,
     #[serde(default)]
@@ -455,7 +457,7 @@ impl HttpRequest {
                 "HTTP pagination and file transfer URLs cannot include user information".into(),
             );
         }
-        if !cfg.path_segments.is_empty() {
+        if !cfg.path_segments.is_empty() || cfg.path_tail.is_some() {
             let mut path = url
                 .path_segments_mut()
                 .map_err(|_| "base URL cannot contain path segments")?;
@@ -466,6 +468,24 @@ impl HttpRequest {
                     return Err("API path segments cannot be empty or dot segments".into());
                 }
                 path.push(&segment);
+            }
+            if let Some(tail) = &cfg.path_tail {
+                let tail = render_string(tail, scope).map_err(|error| error.to_string())?;
+                if tail.len() > 4096 || tail.split('/').count() > 64 {
+                    return Err("relative API paths allow up to 4096 bytes and 64 segments".into());
+                }
+                for segment in tail.split('/') {
+                    if matches!(segment, "" | "." | "..")
+                        || segment.contains('\\')
+                        || segment.chars().any(char::is_control)
+                    {
+                        return Err(
+                            "API file paths must be relative and cannot contain traversal segments"
+                                .into(),
+                        );
+                    }
+                    path.push(segment);
+                }
             }
         }
 

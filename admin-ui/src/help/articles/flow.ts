@@ -119,6 +119,15 @@ export default {
       ],
     },
     {
+      title: 'Read repository details and files from Forgejo',
+      id: 'forgejo-repository',
+      steps: [
+        'In Forgejo, set the API base URL to the instance origin, including its installation path if it uses one. Select a credential for that origin and enter the owner and repository.',
+        'Choose Get repository, Get pull request with a number, or Read repository file. For a file, enter a relative path such as reports/latest.json and a branch, tag, or commit in Ref. Leave Ref empty to use the default branch.',
+        'Open Output. Repository and pull request details are in body. File bytes are in the run-scoped binary reference, which you can pass to another step.',
+      ],
+    },
+    {
       title: 'Work with files by name during a run',
       id: 'workspace-files',
       steps: [

@@ -6,6 +6,9 @@ use wormation_nodes::{
     CredentialField, HTTP_CREDENTIALS, Node, NodeContext, NodeDescriptor, NodeError, NodeResult,
 };
 
+#[cfg(test)]
+mod tests;
+
 const AUTH: &[CredentialField] = &[CredentialField {
     field: "credential",
     types: HTTP_CREDENTIALS,
@@ -214,6 +217,21 @@ pub fn register(registry: &mut wormation_nodes::Registry) {
                     "List pull requests",
                     "/api/v1/repos/{owner}/{repository}/pulls",
                 ),
+                get(
+                    "repository",
+                    "Get repository",
+                    "/api/v1/repos/{owner}/{repository}",
+                ),
+                get(
+                    "pullRequest",
+                    "Get pull request",
+                    "/api/v1/repos/{owner}/{repository}/pulls/{number}",
+                ),
+                get(
+                    "file",
+                    "Read repository file",
+                    "/api/v1/repos/{owner}/{repository}/raw",
+                ),
             ],
         ),
         (
@@ -273,9 +291,25 @@ impl Node for Service {
                 "showIf":{"field":"operation","values":operations}
             })
         }));
-        fields.push(json!({
+        if self.kind == "integration.forgejo" {
+            fields.extend([
+                json!({"name":"filePath","label":"File path","type":"string","expression":true,"required":true,"showIf":{"field":"operation","values":["file"]}}),
+                json!({"name":"ref","label":"Ref (optional)","type":"string","expression":true,"showIf":{"field":"operation","values":["file"]}}),
+            ]);
+        }
+        let mut query = json!({
             "name":"query","label":"Query parameters","type":"keyValue","templateKeyValues":true
-        }));
+        });
+        if self.kind == "integration.forgejo" {
+            let operations: Vec<_> = self
+                .operations
+                .iter()
+                .filter(|op| op.id != "file")
+                .map(|op| op.id)
+                .collect();
+            query["showIf"] = json!({"field":"operation","values":operations});
+        }
+        fields.push(query);
         if self.operations.iter().any(|op| op.method == "POST") {
             fields.push(json!({"name":"body","label":"JSON payload","type":"code","expression":true,"default":"{}"}));
         }
@@ -315,6 +349,7 @@ impl Node for Service {
             || parsed.password().is_some()
             || parsed.query().is_some()
             || parsed.fragment().is_some()
+            || (self.kind == "integration.forgejo" && base.contains("{{"))
         {
             return Err(NodeError::Config(
                 "use an HTTP(S) API base URL without credentials, query, or fragment".into(),
@@ -337,6 +372,20 @@ impl Node for Service {
             })
             .collect::<Result<Vec<_>, NodeError>>()?;
         let mut query = config["query"].as_array().cloned().unwrap_or_default();
+        let forgejo_file = self.kind == "integration.forgejo" && operation.id == "file";
+        let file_path = if forgejo_file {
+            let path = config["filePath"]
+                .as_str()
+                .filter(|path| !path.is_empty())
+                .ok_or_else(|| NodeError::Config("enter a repository file path".into()))?;
+            query.clear();
+            if let Some(reference) = config["ref"].as_str().filter(|value| !value.is_empty()) {
+                query.push(json!({"name":"ref","value":reference}));
+            }
+            Some(path)
+        } else {
+            None
+        };
         if self.kind == "integration.sheets"
             && operation.id == "append"
             && !query
@@ -353,9 +402,9 @@ impl Node for Service {
         let credential = config["credential"].as_str().unwrap_or_default();
         let request = json!({
             "url": base, "method": operation.method,
-            "pathSegments": segments,
+            "pathSegments": segments, "pathTail": file_path,
             "authMode": if credential.is_empty() && self.kind == "integration.graphql" { "none" } else { "credential" },
-            "credential": credential, "responseFormat": "json",
+            "credential": credential, "responseFormat": if forgejo_file { "binary" } else { "json" },
             "bodyType": if operation.method == "POST" { "json" } else { "none" },
             "body": body, "query": query, "headers": headers,
         });

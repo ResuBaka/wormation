@@ -51,7 +51,7 @@ their owners and are used only to show which service a node connects to.
 |Airtable |List or create records.
 |Google Sheets |Read cells or append rows. Use an OAuth 2 Authorization Code credential.
 |Gmail |List, get, or send messages. Use an OAuth 2 Authorization Code credential.
-|GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests.
+|GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests. Forgejo also reads repository details, pull request details, and individual files.
 |GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
 |===
 

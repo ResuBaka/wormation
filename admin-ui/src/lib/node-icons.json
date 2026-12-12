@@ -346,6 +346,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "table-properties",
+    "kind": "integration.nocoDb"
+  },
+  {
+    "category": "Integrations",
     "icon": "brand:notion",
     "kind": "integration.notion"
   },

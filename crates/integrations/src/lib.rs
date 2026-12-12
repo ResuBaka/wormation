@@ -14,6 +14,7 @@ mod http;
 mod imap;
 mod kv;
 mod mqtt;
+mod nocodb;
 mod postiz;
 mod rss;
 mod s3;
@@ -96,6 +97,7 @@ pub fn register(
     google_calendar::register(registry, network);
     google_drive::register(registry, pool.clone(), network);
     home_assistant::register(registry, network);
+    nocodb::register(registry, network);
     postiz::register(registry, network);
     todoist::register(registry, network);
     database::register(registry);

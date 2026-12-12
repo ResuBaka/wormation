@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Add **NocoDB** to look up, filter, create, and update records in a configured base and table.
 - Add **Todoist** to create and retrieve tasks or list the active tasks in a project.
 - Add **YouTube** to list the authorized user's liked videos with read-only OAuth and bounded pagination.
 - Add **Strava Activity Trigger** to start flows from activity notifications for linked athletes using one callback per application.

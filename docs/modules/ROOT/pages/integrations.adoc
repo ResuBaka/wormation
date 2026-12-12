@@ -58,6 +58,7 @@ their owners and are used only to show which service a node connects to.
 |Capacities |Append to a daily note, create an object from Markdown, or save a web link.
 |YouTube |List liked videos using read-only OAuth.
 |Todoist |Create a task, get a task, or list active tasks in a project.
+|NocoDB |Read or write records in one configured base and table using the v3 data API.
 |GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
 |===
 
@@ -269,6 +270,32 @@ node uses one input item and returns `postId`, `integrationId`, `status`, and
 For review, connect the *approved* port of *Approval* to Postiz. If the
 scheduling result is unknown, check the Postiz calendar before running it
 again. The node does not automatically retry scheduling requests.
+
+=== Read and write NocoDB records
+
+Save a NocoDB token in an *HTTP Header* credential with name `xc-token` and
+the exact API origin, such as `https://app.nocodb.com`. Select a fixed *Base ID*
+and *Table ID* from NocoDB. The node only calls that table's v3 data API.
+
+* *Get Record* reads a record by ID.
+* *List Records* returns `{records, nextPage}`. Optionally select a fixed
+  filter field and comparison and map a single text, number, or boolean
+  operand. Text operands can contain commas or parentheses. Double quotes,
+  backslashes, and control characters are rejected. The default is one
+  page of at most 25 records. You can set 1–100 records per page and up to
+  ten pages per item. Use `nextPage` as the starting page to continue.
+* *Create Record* and *Update Record* accept a JSON object or a mapped object.
+  List the allowed columns in *Writable fields*. Extra fields are rejected
+  before the call. Update also needs a record ID. Output contains the record,
+  `warnings`, and `ignoredFields`. Automatic retries are disabled.
+
+To expose NocoDB as a workflow tool, publish separate read and write flows
+with fixed node configurations and independently scoped credentials. For
+example, a read tool can expose just one filter value in an input schema with
+`additionalProperties: false`; map that value into the fixed List Records
+operation. Do not expose the base ID, table ID, operation, or credential.
+Select the read and write tools independently when publishing an
+xref:ai-agents.adoc[agent tool or MCP workflow endpoint].
 
 === Create and read Todoist tasks
 

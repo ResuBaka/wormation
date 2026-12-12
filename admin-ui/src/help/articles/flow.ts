@@ -128,6 +128,15 @@ export default {
       ],
     },
     {
+      title: 'Read or write NocoDB records',
+      id: 'nocodb-records',
+      steps: [
+        'Use an HTTP Header credential for the NocoDB API origin with the header xc-token. Enter a fixed Base ID and Table ID.',
+        'For a list, optionally choose a filter field and comparison and map the filter value. For a create or update, list the writable columns and map a record object containing only those fields.',
+        'If publishing workflow tools, publish reads and writes independently. Expose only their required input values and keep the operation and table in the saved flow.',
+      ],
+    },
+    {
       title: 'Create or read a Todoist task',
       id: 'todoist-tasks',
       steps: [

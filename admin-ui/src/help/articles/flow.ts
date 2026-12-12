@@ -99,6 +99,16 @@ export default {
       ],
     },
     {
+      title: 'List or change Google Calendar events',
+      id: 'google-calendar',
+      steps: [
+        'In Google Calendar, select an authorized Google OAuth credential and enter a Calendar ID, or use primary for that account’s main calendar. Use a read-only credential if the flow only lists events.',
+        'For List events, enter a time window with UTC offsets. Open Output to see the events and pass nextPageToken to Page token only if you need more results from the same window.',
+        'For Create event, enter a title, start, and end. All-day events use dates with an exclusive end; timed events use timestamps with UTC offsets. For Update event, use the Google event ID and fill in only the fields you need to change.',
+        'For an agent lookup, publish a typed Sub-flow that accepts only the time window. Set List events, the calendar, and the credential directly on the node.',
+      ],
+    },
+    {
       title: 'Summarize items with Compute Metrics',
       id: 'compute-metrics',
       steps: [

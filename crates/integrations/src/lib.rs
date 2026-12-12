@@ -5,6 +5,7 @@ mod database;
 pub mod events;
 mod external_agent;
 mod fixed_http;
+mod google_calendar;
 mod google_drive;
 mod http;
 mod imap;
@@ -83,6 +84,7 @@ pub fn register(
     http::register(registry);
     wordpress::register(registry, network);
     external_agent::register(registry, network);
+    google_calendar::register(registry, network);
     google_drive::register(registry, pool.clone(), network);
     database::register(registry);
     brokers::register(registry);

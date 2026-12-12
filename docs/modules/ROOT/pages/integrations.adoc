@@ -177,6 +177,50 @@ permissions. Wormation does not retry or replay an interrupted upload:
 check Drive for the file before manually running it again because Drive may
 have created the file before the connection failed.
 
+=== List, create, and update Google Calendar events
+
+Enable the Calendar API for your OAuth client, register Wormation's callback,
+and set up an xref:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential:
+
+* *API origin*: `https://www.googleapis.com`
+* *Authorization URL*: `https://accounts.google.com/o/oauth2/v2/auth?access_type=offline`
+* *Token URL*: `https://oauth2.googleapis.com/token`
+* *Scopes*: `https://www.googleapis.com/auth/calendar.events.readonly` for a credential
+  that only lists events, or `https://www.googleapis.com/auth/calendar.events` for writes.
+
+Authorize the credential. In *Google Calendar*, choose it and set *Calendar ID*
+to `primary` or the literal ID from Google Calendar's settings. The credential
+still needs permission on the selected calendar.
+
+* *List events*: Set *Window start* and *Window end* to RFC 3339 timestamps with
+  offsets. The window includes events that overlap it, and recurring events
+  are expanded into instances. Each input returns `events` in start-time order
+  and `timeZone` when available. The node requests up to 100 events per page;
+  it reads five pages by default (maximum ten). If `nextPageToken` is non-null,
+  use it as *Page token* with the same window and calendar to continue.
+* *Create event*: Enter a title, start, and end, and optionally a description and
+  location. For an all-day event, use two `YYYY-MM-DD` dates with an exclusive
+  end date and no time zone. For a timed event, use RFC 3339 timestamps with
+  their respective offsets; an optional IANA zone such as `Europe/Berlin`
+  must agree with the offsets, including across daylight-saving changes.
+* *Update event*: Enter the `id` returned by Google Calendar. Set only the fields
+  you want to change. To move an event, enter both its start and end. Updates
+  leave unrelated event fields intact and use Google's default guest notification
+  behavior.
+
+Outputs keep Google's `start.date` and `end.date` for all-day events, and
+`start.dateTime` and `end.dateTime` plus available time zones for timed events.
+Responses are bounded to 512 KiB per request and 2 MiB of output per node
+execution. Wormation does not retry interrupted Calendar requests automatically;
+check whether a write landed before rerunning it.
+
+To expose a read-only agent tool, publish a xref:subflows.adoc[Sub-flow] with
+required string inputs `from` and `to`. Map them into the list window, and fix
+the node's read-only credential, calendar, and operation in the graph. Use that
+sub-flow as an AI Agent tool, or call it from a Start workflow published as a
+xref:team-access.adoc#_publish_workflows_as_mcp_tools[workflow endpoint] with a
+schema that rejects extra arguments.
+
 === List objects in S3 Storage
 
 Select an *S3 credential* for the bucket and choose *List objects*. Leave *Prefix*

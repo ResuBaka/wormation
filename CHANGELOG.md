@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Add **Google Calendar** to list events in a time window and create or update all-day or timed events.
 - Add **Screen Text** to block or redact selected text fields before a model call.
 - Let **Execute Flow** choose a published sub-flow with an expression and a list of allowed aliases.
 - Validate **AI Agent** final results against a JSON schema, with optional one-call repair that does not repeat tools.

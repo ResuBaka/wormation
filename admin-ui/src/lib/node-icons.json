@@ -271,6 +271,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "calendar-days",
+    "kind": "integration.googleCalendar"
+  },
+  {
+    "category": "Integrations",
     "icon": "cloud-upload",
     "kind": "integration.googleDrive"
   },

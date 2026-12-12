@@ -1930,12 +1930,24 @@ async fn disabled_branches_choose_one_route_and_merge_in_input_order(pool: PgPoo
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn routes_items_and_skips_empty_branches(pool: PgPool) {
-    let run = start(
-        &pool,
-        branching_flow(),
-        json!([{ "age": 20 }, { "age": 40 }]),
-    )
-    .await;
+    let mut definition = branching_flow();
+    definition.nodes.extend([
+        node(
+            "adult_metrics",
+            "core.computeMetrics",
+            json!({"valueField":"age"}),
+        ),
+        node(
+            "minor_metrics",
+            "core.computeMetrics",
+            json!({"valueField":"age"}),
+        ),
+    ]);
+    definition.edges.extend([
+        Edge::new("check", "adult_metrics").ports("true", "main"),
+        Edge::new("check", "minor_metrics").ports("false", "main"),
+    ]);
+    let run = start(&pool, definition, json!([{ "age": 20 }, { "age": 40 }])).await;
     let run_id = run.id;
     assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
 
@@ -1943,6 +1955,13 @@ async fn routes_items_and_skips_empty_branches(pool: PgPool) {
     assert_eq!(s["check"].count("true"), 2);
     assert_eq!(s["check"].count("false"), 0);
     assert_eq!(s["minor"].status, RunStatus::Skipped);
+    assert_eq!(s["minor_metrics"].status, RunStatus::Skipped);
+    assert_eq!(
+        queue::port_items(&pool, DEFAULT_TENANT_ID, run_id, "adult_metrics", "main")
+            .await
+            .unwrap(),
+        [json!({"count":2,"numericCount":2,"sum":60.0,"average":30.0,"min":20.0,"max":40.0})]
+    );
     assert_eq!(s["merge"].status, RunStatus::Succeeded);
     let merged = queue::port_items(&pool, DEFAULT_TENANT_ID, run_id, "merge", "main")
         .await

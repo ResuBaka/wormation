@@ -99,6 +99,15 @@ export default {
       ],
     },
     {
+      title: 'Summarize items with Compute Metrics',
+      id: 'compute-metrics',
+      steps: [
+        'Add Compute Metrics after the node that supplies your rows. Set Numeric field to a number field such as order.amount, or leave it blank to count items only.',
+        'To summarize each group separately, enter a Group by field such as region. Leave it blank for a single summary across all items.',
+        'In Output, count includes all rows; numericCount and the numeric metrics use only JSON numbers. Raise Maximum groups if your input needs more groups, or narrow it before this node.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

@@ -22,7 +22,7 @@ pub struct DateTime;
 
 const MAX_SPLIT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 
-fn field<'a>(item: &'a Value, path: &str) -> &'a Value {
+pub(super) fn field<'a>(item: &'a Value, path: &str) -> &'a Value {
     if path.is_empty() {
         return item;
     }

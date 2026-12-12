@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "4ecb8c62-a1ae-4ffa-b890-cc8259b1c8b7",
+      "name": "32 · Compute Metrics — grouped totals",
+      "credentials": [],
+      "settings": {"tags": ["node-smoke-test"]},
+      "definition": {
+        "edges": [
+          {"from": "start", "to": "metrics"}
+        ],
+        "nodes": [
+          {
+            "id": "guide",
+            "type": "core.note",
+            "name": "Fixture input",
+            "position": {"x": -20, "y": -260},
+            "config": {
+              "text": "Run with [{\"region\":\"East\",\"amount\":0},{\"region\":\"East\",\"amount\":10},{\"region\":\"West\",\"amount\":3},{\"region\":\"West\",\"amount\":\"8\"}]. East should have count 2, sum 10 and average 5; West should have count 2, numericCount 1 and sum 3."
+            }
+          },
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "name": "Receive rows",
+            "position": {"x": 0, "y": 0},
+            "config": {}
+          },
+          {
+            "id": "metrics",
+            "type": "core.computeMetrics",
+            "name": "Summarize by region",
+            "position": {"x": 300, "y": 0},
+            "config": {"valueField": "amount", "groupBy": "region", "maxGroups": 10}
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@ mod ai;
 mod approval;
 mod basic;
 mod compare_datasets;
+mod compute_metrics;
 mod conditional;
 mod document_chunks;
 mod document_transform;
@@ -55,6 +56,7 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(compare_datasets::CompareDatasets));
     registry.register(Arc::new(transform::SplitOut));
     registry.register(Arc::new(transform::Aggregate));
+    registry.register(Arc::new(compute_metrics::ComputeMetrics));
     registry.register(Arc::new(transform::Sort));
     registry.register(Arc::new(transform::Limit));
     registry.register(Arc::new(transform::Deduplicate));

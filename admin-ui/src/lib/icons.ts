@@ -12,6 +12,7 @@ import {
   Bot,
   BotMessageSquare,
   Box,
+  Calculator,
   CalendarClock,
   CalendarCog,
   CirclePlay,
@@ -116,6 +117,7 @@ export const NODE_ICONS: Record<string, Component> = {
   workflow: Workflow,
   package: Package,
   // Data
+  calculator: Calculator,
   'pencil-line': PencilLine,
   layers: Layers,
   diff: Diff,

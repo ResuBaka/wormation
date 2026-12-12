@@ -94,6 +94,10 @@ Disabled by default, see xref:security.adoc[].
 |`main` → `main`
 |Collects all input items into an array, under `items` by default.
 
+|Compute Metrics (`core.computeMetrics`)
+|`main` → `main`
+|Counts input items and summarizes a numeric field across all items or per group. See <<compute-metrics>>.
+
 |Sort (`core.sort`)
 |`main` → `main`
 |Sorts by a dot path, ascending or descending. Ties keep their input order; an empty path sorts whole items.
@@ -118,6 +122,27 @@ Disabled by default, see xref:security.adoc[].
 |`main` → `main`
 |Turn CSV into items or export items as a CSV binary object. See <<csv-nodes>>.
 |===
+
+[#compute-metrics]
+== Compute Metrics
+
+Leave *Numeric field* blank to return `count` for all input items. Enter a field
+or dot path like `order.amount` to also return `numericCount`, `sum`,
+`average`, `min`, and `max`. Count includes all input rows. The numeric
+metrics use only JSON numbers, including zero; nulls, missing fields, and
+other values (including numeric strings) do not contribute. A group with no
+numeric values has `numericCount: 0`, `sum: 0`, and null average, min, and max.
+Calculations use double-precision numbers and fail if the sum overflows.
+
+Enter a *Group by field* such as `region` for one output item per group.
+The output includes the original scalar `group` value. Missing and null
+values share a group. Strings, booleans, and numbers remain distinct, and
+groups are sorted by their JSON representation. Objects and arrays cannot
+be group values. *Maximum groups* defaults to 100 and allows up to 1,000;
+group keys may occupy at most 1,024 bytes in JSON. The node fails rather than
+returning a partial summary if either limit is exceeded. It keeps only the
+running statistics for each group. An empty upstream branch skips the node
+under the normal workflow rules.
 
 [#faker]
 == Faker

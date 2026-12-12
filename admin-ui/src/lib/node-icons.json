@@ -61,6 +61,11 @@
   },
   {
     "category": "Data",
+    "icon": "calculator",
+    "kind": "core.computeMetrics"
+  },
+  {
+    "category": "Data",
     "icon": "calendar-cog",
     "kind": "core.dateTime"
   },

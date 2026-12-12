@@ -23,6 +23,7 @@ when you need a custom endpoint.
 |Document Chunks |Splits text into token-limited chunks carrying stable IDs, source metadata, and excerpts.
 |Vector Store |Upserts `{id, embedding, metadata}` items or searches by cosine distance in a tenant-owned collection.
 |AI Agent |Calls a model with configured tools, optionally keeping conversation memory.
+|Call External Agent |Calls a configured agent endpoint with typed arguments and returns a locally validated result.
 |===
 
 The extract schema supports `type`, `properties`, `required`, `items`, `enum`, descriptions, and
@@ -121,6 +122,61 @@ tool name. All three kinds use locally validated object arguments.
 Tool input and output are untrusted data. A configured HTTP or MCP write may be repeated if a
 worker stops after the external service acted and before the result is recorded. HTTP POST
 calls send an idempotency key; use a service that honors it for write operations.
+
+== Call an external agent from a workflow
+
+Use *Call External Agent* when an existing agent service provides an invocation
+endpoint. Set a fixed *Agent endpoint*, such as `https://agent.example.com/v1/invoke`,
+and select an *HTTP Bearer* credential with that exact origin. The node respects
+the worker's HTTP network policy and rejects redirects.
+
+Enter an *Input JSON schema* and a *Result JSON schema*, both with `type: object`.
+They support the same local schema subset as AI Extract. In *Arguments (JSON)*,
+map only the fields the endpoint expects. For example, with `query` defined as a
+string and `limit` as an integer, enter:
+
+[source,json]
+----
+{"query":"{{ $json.query }}","limit":"{{ $json.limit }}"}
+----
+
+A string consisting of a single expression preserves the value's JSON type.
+The node validates the mapped arguments before sending the request. The endpoint
+and credential are workflow settings; the input item cannot change them.
+
+=== HTTP request and reply contract
+
+For each input item, Wormation sends a `POST` with
+`Content-Type: application/json`, bearer authentication, and `X-Request-ID` set
+to the generated correlation UUID. The body is:
+
+[source,json]
+----
+{
+  "correlationId": "c96a0d4c-9e2f-400f-ad39-004ec3890e29",
+  "arguments": {"query":"Example","limit":2}
+}
+----
+
+The endpoint must return a 2xx status and a JSON object with the same
+`correlationId` and a `result` object that matches the configured result schema:
+
+[source,json]
+----
+{
+  "correlationId": "c96a0d4c-9e2f-400f-ad39-004ec3890e29",
+  "result": {"summary":"Two matches","count":2}
+}
+----
+
+The node emits this validated envelope, so downstream nodes can read
+`$json.result` or `$json.correlationId`. Requests are capped at 64 KiB, replies at
+256 KiB, and the timeout is 30 seconds by default (configurable from 1 to 120).
+Invalid, oversized, failed, and timed-out calls use the node's normal per-item
+error handling, with the correlation ID in the error. Workflow retries and
+worker recovery do not replay an interrupted call because the external agent
+may already have acted. An *AI Agent* calling an external MCP tool still uses
+the MCP tool configuration described above.
 
 == Trace, usage, and memory
 

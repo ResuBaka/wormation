@@ -3,6 +3,7 @@ mod brokers;
 mod csv;
 mod database;
 pub mod events;
+mod external_agent;
 mod fixed_http;
 mod http;
 mod imap;
@@ -80,6 +81,7 @@ pub fn register(
 ) {
     http::register(registry);
     wordpress::register(registry, network);
+    external_agent::register(registry, network);
     database::register(registry);
     brokers::register(registry);
     events::register(registry);

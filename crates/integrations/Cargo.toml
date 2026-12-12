@@ -32,6 +32,7 @@ rumqttc.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 scraper.workspace = true
+wormation-ai.workspace = true
 wormation-credentials.workspace = true
 wormation-db.workspace = true
 wormation-expr.workspace = true

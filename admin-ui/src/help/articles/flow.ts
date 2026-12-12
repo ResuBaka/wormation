@@ -65,6 +65,15 @@ export default {
       ],
     },
     {
+      title: 'Call an external agent',
+      id: 'call-external-agent',
+      steps: [
+        'In Call External Agent, set a fixed Agent endpoint and select an HTTP Bearer credential for its exact origin.',
+        'Define an object in Input JSON schema and Result JSON schema. Under Arguments (JSON), map the input fields. A value such as "{{ $json.limit }}" preserves the incoming number or other JSON type.',
+        'Test the node and inspect result and correlationId in Output. If a call fails, use the correlation ID in the error to find the request on the agent service. The workflow does not retry interrupted calls automatically.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

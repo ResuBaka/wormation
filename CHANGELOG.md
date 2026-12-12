@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Invoke a fixed agent endpoint with typed arguments and validated results using **Call External Agent**.
 - Find and read posts as plain text with the read-only **WordPress** node.
 - List object metadata and grouped prefixes in **S3 Storage** with bounded pagination, and create zero-byte folder markers.
 

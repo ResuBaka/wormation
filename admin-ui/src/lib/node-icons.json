@@ -6,6 +6,11 @@
   },
   {
     "category": "AI",
+    "icon": "bot-message-square",
+    "kind": "ai.callExternalAgent"
+  },
+  {
+    "category": "AI",
     "icon": "message-square-text",
     "kind": "ai.chat"
   },

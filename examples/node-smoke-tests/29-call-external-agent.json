@@ -1,0 +1,50 @@
+{
+  "flows": [
+    {
+      "credentials": [
+        {"name": "Node Smoke Tests · external agent fixture", "type": "httpBearer"}
+      ],
+      "definition": {
+        "edges": [
+          {"from": "start", "to": "agent"}
+        ],
+        "nodes": [
+          {
+            "id": "guide",
+            "type": "core.note",
+            "name": "Fixture setup",
+            "position": {"x": -20, "y": -260},
+            "config": {
+              "text": "Before importing, create an HTTP Bearer credential named Node Smoke Tests · external agent fixture with the exact origin and token of a test agent endpoint. After importing, set Agent endpoint to its invocation URL. Run with {\"query\":\"Example\",\"limit\":2}. The server should accept the typed arguments, echo the request correlationId and return result {\"summary\":\"Two matches\",\"count\":2}."
+            }
+          },
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "name": "Supply agent arguments",
+            "position": {"x": 0, "y": 0},
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "ai.callExternalAgent",
+            "name": "Call the fixture agent",
+            "position": {"x": 330, "y": 0},
+            "config": {
+              "endpoint": "https://agent.example.com/v1/invoke",
+              "credential": "rustmation:credential:0",
+              "arguments": "{\"query\":\"{{ $json.query }}\",\"limit\":\"{{ $json.limit }}\"}",
+              "inputSchema": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"query\",\"limit\"],\"additionalProperties\":false}",
+              "resultSchema": "{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"},\"count\":{\"type\":\"integer\"}},\"required\":[\"summary\",\"count\"],\"additionalProperties\":false}"
+            }
+          }
+        ]
+      },
+      "key": "4b9ddd33-5d06-4189-b5c9-3c45aabfef7b",
+      "name": "29 · Call External Agent — typed request and reply",
+      "settings": {"tags": ["node-smoke-test"], "timeout_ms": 45000}
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

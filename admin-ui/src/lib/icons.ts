@@ -10,6 +10,7 @@ import {
   Binary,
   BookText,
   Bot,
+  BotMessageSquare,
   Box,
   CalendarClock,
   CalendarCog,
@@ -95,6 +96,7 @@ export const NODE_ICONS: Record<string, Component> = {
   inbox: Inbox,
   // AI
   bot: Bot,
+  'bot-message-square': BotMessageSquare,
   'message-square-text': MessageSquareText,
   tags: Tags,
   'scan-text': ScanText,

@@ -387,6 +387,25 @@ pub fn render_value(value: &Value, scope: &Scope) -> Result<Value, ExprError> {
     render_value_with(value, &mut |template| render(template, scope))
 }
 
+/// Render JSON while charging each expanded value before assembling the result.
+/// The caller also bounds static template data and the final serialized payload.
+pub fn render_bounded_value(
+    value: &Value,
+    scope: &Scope,
+    mut remaining_bytes: usize,
+) -> Result<Value, ExprError> {
+    render_value_with(value, &mut |template| {
+        let rendered = render(template, scope)?;
+        let bytes = serde_json::to_vec(&rendered)
+            .expect("JSON values serialize")
+            .len();
+        remaining_bytes = remaining_bytes
+            .checked_sub(bytes)
+            .ok_or(ExprError::Limit("rendered JSON data size"))?;
+        Ok(rendered)
+    })
+}
+
 /// Render filter operands without treating missing expression results as empty
 /// text or JSON null. Literal JSON null is still valid.
 pub fn render_required_value(

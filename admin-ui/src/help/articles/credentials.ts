@@ -16,6 +16,7 @@ export default {
       paragraphs: [
         'Secret storage shows Stored in Wormation for encrypted values kept in the platform, External secret for values fetched via external aliases, and Mixed when a credential uses both. No secret stored means the credential has neither.',
         'The label describes where secrets are kept, regardless of whether they can be read or the connection works. Use the secret storage filter to find credentials with a particular storage source.',
+        'OAuth 2 Authorization Code credentials also display a connection badge (Connected, Not connected, or Connected · no refresh token) in Credentials, inside the credential editor, and in node credential pickers.',
       ],
     },
     { title: 'Create a credential', steps: ['Select New credential and choose a service preset (such as Google Calendar, Google Drive, YouTube, Todoist, or Home Assistant) or a generic credential type. Creating a credential from a node pre-selects its matching service preset.', 'Enter a recognizable name and the required fields. For OAuth 2 services, copy the displayed callback URL into your provider settings, choose an access scope, and select Save & Connect to authorize inline.', 'For testable types, select Test connection to verify the settings on a worker before closing the dialog.'] },

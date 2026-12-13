@@ -25,6 +25,27 @@ impl SecretStorage {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OAuthStatus {
+    NotAuthorized,
+    Authorized,
+    AuthorizedNoRefresh,
+}
+
+impl OAuthStatus {
+    pub fn from_tokens(kind: &str, has_access: bool, has_refresh: bool) -> Option<Self> {
+        if kind != wormation_credentials::oauth::AUTHORIZATION_CODE {
+            return None;
+        }
+        Some(match (has_access, has_refresh) {
+            (false, _) => Self::NotAuthorized,
+            (true, true) => Self::Authorized,
+            (true, false) => Self::AuthorizedNoRefresh,
+        })
+    }
+}
+
 pub async fn flow_counts(
     pool: &PgPool,
     tenant: Uuid,

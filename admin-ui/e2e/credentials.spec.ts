@@ -339,4 +339,28 @@ test('register a reusable tenant OAuth app and connect with one click', async ({
   // Verify OAuth app shows 1 linked credential.
   await page.goto('/admin/settings/oauth-apps')
   await expect(page.getByRole('row').filter({ hasText: 'Workspace Google' })).toContainText('1 credential')
+
+  // Verify OAuth connection status badges in Credentials and inside Edit credential.
+  await page.goto('/credentials')
+  const table = page.getByRole('table')
+  const oauthFolder = table.getByRole('button', { name: 'OAuth 2 Authorization Code', exact: true })
+  if (await oauthFolder.getAttribute('aria-expanded') !== 'true') await oauthFolder.click()
+  const unauthorizedRow = table.getByRole('row').filter({ hasText: 'One-Click Google Calendar' })
+  const authorizedRow = table.getByRole('row').filter({ hasText: 'Inline OAuth mock' })
+  await expect(unauthorizedRow).toContainText('Not connected')
+  await expect(authorizedRow).toContainText('Connected')
+
+  await unauthorizedRow.getByRole('button', { name: 'Actions for credential One-Click Google Calendar' }).click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  const editUnauthorized = page.getByRole('dialog', { name: 'Edit credential' })
+  await expect(editUnauthorized.getByText('Not connected', { exact: true })).toBeVisible()
+  await expect(editUnauthorized.getByRole('button', { name: 'Test connection' })).toBeDisabled()
+  await editUnauthorized.getByRole('button', { name: 'Cancel' }).click()
+
+  await authorizedRow.getByRole('button', { name: 'Actions for credential Inline OAuth mock' }).click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  const editAuthorized = page.getByRole('dialog', { name: 'Edit credential' })
+  await expect(editAuthorized.getByText('Connected', { exact: true })).toBeVisible()
+  await expect(editAuthorized.getByRole('button', { name: 'Test connection' })).toBeEnabled()
+  await editAuthorized.getByRole('button', { name: 'Cancel' }).click()
 })

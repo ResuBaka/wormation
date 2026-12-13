@@ -1213,9 +1213,14 @@ fn require_flow_usage(principal: &auth::Principal) -> Result<(), Status> {
 }
 
 fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
-    use credential_inventory::SecretStorage;
+    use credential_inventory::{OAuthStatus, SecretStorage};
     let storage =
         SecretStorage::from_sources(row.has_sealed_fields, !row.external_fields.0.is_empty());
+    let oauth_status = OAuthStatus::from_tokens(
+        &row.kind,
+        row.has_oauth_access_token,
+        row.has_oauth_refresh_token,
+    );
     pb::Credential {
         id: row.id.to_string(),
         name: row.name,
@@ -1235,6 +1240,16 @@ fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
         .into(),
         flow_count: None,
         oauth_app_id: row.oauth_app_id.map(|id| id.to_string()),
+        oauth_status: match oauth_status {
+            None => pb::CredentialOAuthStatus::Unspecified,
+            Some(OAuthStatus::NotAuthorized) => pb::CredentialOAuthStatus::NotAuthorized,
+            Some(OAuthStatus::Authorized) => pb::CredentialOAuthStatus::Authorized,
+            Some(OAuthStatus::AuthorizedNoRefresh) => {
+                pb::CredentialOAuthStatus::AuthorizedNoRefresh
+            }
+        }
+        .into(),
+        oauth_authorized_at: row.oauth_authorized_at.map(|ts| ts.to_rfc3339()),
     }
 }
 
@@ -2004,5 +2019,253 @@ mod tests {
         api.delete_o_auth_app(req(pb::DeleteOAuthAppRequest { id: app.id }, &principal))
             .await
             .unwrap();
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn oauth_status_reflects_tokens_and_resets_on_secret_replacement(pool: PgPool) {
+        let tenant_id = DEFAULT_TENANT_ID;
+        let user = users::create(
+            &pool,
+            tenant_id,
+            "oauth-status@example.invalid",
+            "Status",
+            "unused",
+        )
+        .await
+        .unwrap();
+        let old_key = OpenKey::generate();
+        let new_key = OpenKey::generate();
+        let api = CredentialApi::new(AppState {
+            pool: pool.clone(),
+            registry: wormation_nodes::Registry::with_builtins(&Default::default()),
+            plugins: Default::default(),
+            events: wormation_app::events::RunEvents::start(pool.clone()),
+            login_limiter: Arc::new(wormation_auth::RateLimiter::new(
+                10,
+                Duration::from_secs(60),
+            )),
+            credential_key: Some(Arc::new(old_key.public())),
+            oauth_redirect: None,
+            oidc: None,
+            public_url: None,
+            webhook_max_body_bytes: 1024,
+            editor_trace_detail: false,
+            webhook_auth_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+            github_signing_keys: Default::default(),
+            node_preview_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+        });
+        let principal = auth::Principal {
+            user_id: Some(user.id),
+            tenant_id,
+            email: user.email.clone(),
+            display_name: user.display_name.clone(),
+            api_token: None,
+            role: wormation_auth::Role::Admin,
+            super_admin: false,
+        };
+        fn req<T>(body: T, principal: &auth::Principal) -> Request<T> {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(principal.clone());
+            req
+        }
+
+        // 1. Non-OAuth credential reports Unspecified.
+        let bearer = api
+            .create_credential(req(
+                pb::CreateCredentialRequest {
+                    name: "Bearer".into(),
+                    r#type: "httpBearer".into(),
+                    fields: HashMap::from([
+                        ("origin".into(), "https://api.example.invalid".into()),
+                        ("token".into(), "secret".into()),
+                    ]),
+                    external_fields: HashMap::new(),
+                    preset_id: None,
+                    oauth_app_id: None,
+                },
+                &principal,
+            ))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert_eq!(
+            bearer.oauth_status,
+            pb::CredentialOAuthStatus::Unspecified as i32
+        );
+
+        // 2. Fresh OAuth credential reports NotAuthorized.
+        let created = api
+            .create_credential(req(
+                pb::CreateCredentialRequest {
+                    name: "Calendar Status".into(),
+                    r#type: oauth::AUTHORIZATION_CODE.into(),
+                    fields: HashMap::from([
+                        ("origin".into(), "https://www.googleapis.com".into()),
+                        (
+                            "authorizationUrl".into(),
+                            "https://accounts.google.com/o/oauth2/v2/auth".into(),
+                        ),
+                        (
+                            "tokenUrl".into(),
+                            "https://oauth2.googleapis.com/token".into(),
+                        ),
+                        ("clientId".into(), "cid".into()),
+                        ("clientSecret".into(), "csec".into()),
+                    ]),
+                    external_fields: HashMap::new(),
+                    preset_id: Some("google-calendar".into()),
+                    oauth_app_id: None,
+                },
+                &principal,
+            ))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert_eq!(
+            created.oauth_status,
+            pb::CredentialOAuthStatus::NotAuthorized as i32
+        );
+        assert!(created.oauth_authorized_at.is_none());
+
+        // 3. Access token without refresh token reports AuthorizedNoRefresh (even when oauth_authorized_at is null).
+        let cred_addr = Address {
+            tenant: tenant_id,
+            credential: parse_id(&created.id).unwrap(),
+        };
+        let meta = credentials::get(&pool, cred_addr).await.unwrap().unwrap();
+        let no_refresh = old_key
+            .public()
+            .seal_fields(
+                cred_addr,
+                &SecretFields::from_strings(BTreeMap::from([(
+                    "accessToken".into(),
+                    "at-1".into(),
+                )])),
+            )
+            .unwrap();
+        assert!(
+            credentials::store_tokens(
+                &pool,
+                cred_addr,
+                meta.updated_at,
+                &old_key.public().id(),
+                &no_refresh,
+            )
+            .await
+            .unwrap()
+        );
+        let listed = api
+            .list_credentials(req(pb::ListCredentialsRequest::default(), &principal))
+            .await
+            .unwrap()
+            .into_inner()
+            .credentials;
+        let current = listed.iter().find(|c| c.id == created.id).unwrap();
+        assert_eq!(
+            current.oauth_status,
+            pb::CredentialOAuthStatus::AuthorizedNoRefresh as i32
+        );
+
+        // 4. Completing finish_oauth with refresh token reports Authorized and sets oauth_authorized_at.
+        let meta = credentials::get(&pool, cred_addr).await.unwrap().unwrap();
+        let job_id = Uuid::new_v4();
+        credential_jobs::begin_oauth(
+            &pool,
+            cred_addr,
+            job_id,
+            &Sha256::digest(b"state-1"),
+            "https://wormation.example.test/oauth/callback",
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            credential_jobs::callback(
+                &pool,
+                Address {
+                    tenant: tenant_id,
+                    credential: job_id,
+                },
+                &Sha256::digest(b"state-1"),
+                Some(Default::default()),
+            )
+            .await
+            .unwrap()
+        );
+        let job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+        let full_tokens = old_key
+            .public()
+            .seal_fields(
+                cred_addr,
+                &SecretFields::from_strings(BTreeMap::from([
+                    ("accessToken".into(), "at-2".into()),
+                    ("refreshToken".into(), "rt-2".into()),
+                ])),
+            )
+            .unwrap();
+        credential_jobs::finish_oauth(
+            &pool,
+            &job,
+            meta.updated_at,
+            &old_key.public().id(),
+            &full_tokens,
+        )
+        .await
+        .unwrap();
+        let listed = api
+            .list_credentials(req(pb::ListCredentialsRequest::default(), &principal))
+            .await
+            .unwrap()
+            .into_inner()
+            .credentials;
+        let current = listed.iter().find(|c| c.id == created.id).unwrap();
+        assert_eq!(
+            current.oauth_status,
+            pb::CredentialOAuthStatus::Authorized as i32
+        );
+        assert!(current.oauth_authorized_at.is_some());
+
+        // MCP list_page surfaces non-secret flags and preset_id.
+        let briefs = credentials::list_page(&pool, tenant_id, 0, 50)
+            .await
+            .unwrap();
+        let brief = briefs
+            .iter()
+            .find(|b| b.id == cred_addr.credential)
+            .unwrap();
+        assert!(brief.has_oauth_access_token);
+        assert!(brief.has_oauth_refresh_token);
+        assert_eq!(brief.preset_id.as_deref(), Some("google-calendar"));
+
+        // 5. replace_secrets resets oauth_status to NotAuthorized and clears oauth_authorized_at.
+        let meta = credentials::get(&pool, cred_addr).await.unwrap().unwrap();
+        let replaced = new_key
+            .public()
+            .seal_fields(
+                cred_addr,
+                &SecretFields::from_strings(BTreeMap::from([(
+                    "clientSecret".into(),
+                    "csec-new".into(),
+                )])),
+            )
+            .unwrap();
+        let after = credentials::replace_secrets(
+            &pool,
+            cred_addr,
+            meta.updated_at,
+            &new_key.public().id(),
+            &replaced,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(!after.has_oauth_access_token);
+        assert!(after.oauth_authorized_at.is_none());
     }
 }

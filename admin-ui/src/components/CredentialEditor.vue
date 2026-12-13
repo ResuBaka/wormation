@@ -4,11 +4,13 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 
 import { credentialClient, errorMessage } from '@/api/client'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
-import type { Credential, CredentialPreset, CredentialType, OAuthApp, SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
+import { formatTime } from '@/flow/runview'
+import { CredentialOAuthStatus, type Credential, type CredentialPreset, type CredentialType, type OAuthApp, type SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
 import { nodeIcon } from '@/lib/icons'
 import { statusStyle } from '@/lib/status'
 
@@ -132,7 +134,37 @@ const authorizing = computed(() => authStatus.value?.kind === 'running' || authS
 const testAppearance = computed(() => testStatus.value ? statusStyle(testStatus.value.kind) : undefined)
 const authAppearance = computed(() => authStatus.value ? statusStyle(authStatus.value.kind) : undefined)
 const showTestButton = computed(() => Boolean(selected.value?.testable && !replacingSecrets.value))
-const requiresAuthBeforeTest = computed(() => !activeCredential.value && typeId.value === 'oauth2AuthorizationCode')
+const requiresAuthBeforeTest = computed(() =>
+  typeId.value === 'oauth2AuthorizationCode'
+  && !authorizedInSession.value
+  && (!activeCredential.value || activeCredential.value.oauthStatus === CredentialOAuthStatus.NOT_AUTHORIZED),
+)
+const savedOAuthStatusBadge = computed(() => {
+  const credential = activeCredential.value
+  if (!credential || !isOAuthCode.value || authStatus.value) return undefined
+  switch (credential.oauthStatus) {
+    case CredentialOAuthStatus.AUTHORIZED:
+      return {
+        label: 'Connected',
+        variant: 'secondary' as const,
+        detail: credential.oauthAuthorizedAt ? `Authorized ${formatTime(credential.oauthAuthorizedAt)}` : 'Authorized with automatic token refresh.',
+      }
+    case CredentialOAuthStatus.NOT_AUTHORIZED:
+      return {
+        label: 'Not connected',
+        variant: 'destructive' as const,
+        detail: 'Authorize this credential before using it in workflows.',
+      }
+    case CredentialOAuthStatus.AUTHORIZED_NO_REFRESH:
+      return {
+        label: 'Connected · no refresh token',
+        variant: 'outline' as const,
+        detail: 'No refresh token was issued. Reconnect when the access token expires.',
+      }
+    default:
+      return undefined
+  }
+})
 const connectButtonLabel = computed(() => {
   if (authorizing.value) return 'Connecting…'
   const label = selectedPreset.value?.displayName
@@ -475,7 +507,17 @@ async function saveAndAuthorize() {
           authStatus.value = { kind: 'succeeded', title: 'Connected' }
           providerUrl.value = ''
           authorizedInSession.value = true
-          emit('saved', credential)
+          try {
+            const refreshed = (await credentialClient.listCredentials({}, options)).credentials.find((item) => item.id === credential.id)
+            if (refreshed) {
+              activeCredential.value = refreshed
+              emit('saved', refreshed)
+            } else {
+              emit('saved', credential)
+            }
+          } catch {
+            emit('saved', credential)
+          }
           return
         case 'failed':
           authStatus.value = { kind: 'failed', title: 'Authorization failed', detail: job.error }
@@ -875,6 +917,16 @@ async function submit() {
             </div>
           </div>
         </details>
+
+        <div
+          v-if="savedOAuthStatusBadge"
+          class="flex flex-wrap items-center gap-2 rounded-md border bg-muted/25 px-3 py-2 text-xs"
+        >
+          <Badge :variant="savedOAuthStatusBadge.variant">
+            {{ savedOAuthStatusBadge.label }}
+          </Badge>
+          <span class="text-muted-foreground">{{ savedOAuthStatusBadge.detail }}</span>
+        </div>
 
         <div
           v-if="authStatus && authAppearance"

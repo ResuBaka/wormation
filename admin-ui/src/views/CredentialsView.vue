@@ -21,7 +21,7 @@ import FlowIcon from '@/flow/FlowIcon.vue'
 import FlowRowMenu, { type RowAction } from '@/flow/FlowRowMenu.vue'
 import { directoryIndent, groupBy } from '@/flow/directory'
 import { formatTime } from '@/flow/runview'
-import { CredentialSecretStorage, type Credential, type CredentialFlowReference, type CredentialType, type SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
+import { CredentialOAuthStatus, CredentialSecretStorage, type Credential, type CredentialFlowReference, type CredentialType, type SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
 import { notifyError } from '@/lib/errorNotifications'
 import { statusStyle } from '@/lib/status'
 import { useAuthStore } from '@/stores/auth'
@@ -252,6 +252,31 @@ function referenceContext(flow: CredentialFlowReference) {
 
 function storageLabel(source: CredentialSecretStorage) {
   return storageSources.find((item) => item.source === source)?.label ?? 'Storage unavailable'
+}
+
+function oauthStatusBadge(item: Credential): { label: string; variant: 'secondary' | 'destructive' | 'outline'; title?: string } | undefined {
+  switch (item.oauthStatus) {
+    case CredentialOAuthStatus.AUTHORIZED:
+      return {
+        label: 'Connected',
+        variant: 'secondary',
+        title: item.oauthAuthorizedAt ? `Authorized ${formatTime(item.oauthAuthorizedAt)}` : 'Authorized',
+      }
+    case CredentialOAuthStatus.NOT_AUTHORIZED:
+      return {
+        label: 'Not connected',
+        variant: 'destructive',
+        title: 'Authorize this credential before using it in a flow.',
+      }
+    case CredentialOAuthStatus.AUTHORIZED_NO_REFRESH:
+      return {
+        label: 'Connected · no refresh token',
+        variant: 'outline',
+        title: 'This grant has no refresh token and will require re-authorization when it expires.',
+      }
+    default:
+      return undefined
+  }
 }
 
 onUnmounted(() => {
@@ -592,7 +617,16 @@ function rowActions(item: Credential): RowAction[] {
                 :style="{ '--credential-indent': directoryIndent(grouped ? 1 : 0) }"
               >
                 <TableCell class="col-start-1 ps-(--credential-indent) font-medium whitespace-normal wrap-anywhere max-sm:pb-0">
-                  {{ item.name }}
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span>{{ item.name }}</span>
+                    <Badge
+                      v-if="oauthStatusBadge(item)"
+                      :variant="oauthStatusBadge(item)!.variant"
+                      :title="oauthStatusBadge(item)!.title"
+                    >
+                      {{ oauthStatusBadge(item)!.label }}
+                    </Badge>
+                  </div>
                   <p
                     v-if="!grouped"
                     class="text-xs font-normal text-muted-foreground"

@@ -381,6 +381,7 @@ pub async fn finish_oauth(
     let mut tx = pool.begin().await?;
     let updated = sqlx::query(
         "UPDATE credentials SET key_id = $4, sealed_fields = (sealed_fields - 'refreshToken') || $5,
+                                oauth_authorized_at = clock_timestamp(),
                                 updated_at = clock_timestamp()
          WHERE tenant_id = $1 AND id = $2 AND updated_at = $3
            AND (key_id = $4 OR sealed_fields = '{}'::jsonb)",

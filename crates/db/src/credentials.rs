@@ -17,6 +17,9 @@ pub struct Metadata {
     pub public_meta: Json<PublicMeta>,
     pub key_id: String,
     pub has_sealed_fields: bool,
+    pub has_oauth_access_token: bool,
+    pub has_oauth_refresh_token: bool,
+    pub oauth_authorized_at: Option<DateTime<Utc>>,
     pub external_fields: Json<ExternalFields>,
     pub oauth_app_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
@@ -33,7 +36,10 @@ pub struct Encrypted {
 macro_rules! meta_columns {
     () => {
         "id, name, type AS kind, public_meta, key_id, created_at, updated_at,
-         external_fields, oauth_app_id, sealed_fields <> '{}'::jsonb AS has_sealed_fields"
+         external_fields, oauth_app_id, oauth_authorized_at,
+         sealed_fields <> '{}'::jsonb AS has_sealed_fields,
+         sealed_fields ? 'accessToken' AS has_oauth_access_token,
+         sealed_fields ? 'refreshToken' AS has_oauth_refresh_token"
     };
 }
 
@@ -70,13 +76,19 @@ pub struct Brief {
     pub kind: String,
     pub has_sealed_fields: bool,
     pub has_external_fields: bool,
+    pub has_oauth_access_token: bool,
+    pub has_oauth_refresh_token: bool,
+    pub preset_id: Option<String>,
 }
 
 pub async fn list_page(pool: &PgPool, tenant: Uuid, offset: i64, limit: i64) -> Result<Vec<Brief>> {
     Ok(sqlx::query_as(
         "SELECT id, name, type AS kind,
                 sealed_fields <> '{}'::jsonb AS has_sealed_fields,
-                external_fields <> '{}'::jsonb AS has_external_fields
+                external_fields <> '{}'::jsonb AS has_external_fields,
+                sealed_fields ? 'accessToken' AS has_oauth_access_token,
+                sealed_fields ? 'refreshToken' AS has_oauth_refresh_token,
+                NULLIF(public_meta->>'presetId', '') AS preset_id
          FROM credentials WHERE tenant_id = $1
          ORDER BY lower(name), id LIMIT $3 OFFSET $2",
     )
@@ -317,6 +329,7 @@ pub async fn replace_secrets(
     Ok(sqlx::query_as(concat!(
         "UPDATE credentials SET key_id = $4, sealed_fields = $5, inbound_verifier = $6,
                                 external_fields = external_fields - ARRAY(SELECT jsonb_object_keys($5)),
+                                oauth_authorized_at = NULL,
                                 updated_at = clock_timestamp()
          WHERE tenant_id = $1 AND id = $2 AND updated_at = $3 AND key_id <> $4
          RETURNING ",

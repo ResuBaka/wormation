@@ -2845,7 +2845,7 @@ impl Mcp {
     }
 
     #[tool(
-        description = "List credential IDs, names, types, and secret storage in the token's tenant. Optionally include saved-flow reference counts. Secret fields and public connection settings are omitted.",
+        description = "List credential IDs, names, types, secret storage, and non-secret OAuth status or preset ID in the token's tenant. Optionally include saved-flow reference counts. Secret fields and public connection settings are omitted.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_credentials(
@@ -2883,6 +2883,16 @@ impl Mcp {
                         row.has_sealed_fields, row.has_external_fields
                     )
                 });
+                if let Some(status) = credential_inventory::OAuthStatus::from_tokens(
+                    &row.kind,
+                    row.has_oauth_access_token,
+                    row.has_oauth_refresh_token,
+                ) {
+                    item["oauth_status"] = json!(status);
+                }
+                if let Some(preset_id) = row.preset_id {
+                    item["preset_id"] = json!(preset_id);
+                }
                 if let Some(counts) = &counts {
                     item["flow_count"] = json!(counts.get(&row.id).copied().unwrap_or_default());
                 }

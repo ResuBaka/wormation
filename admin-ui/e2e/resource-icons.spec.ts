@@ -36,7 +36,8 @@ test('browse the lazy topic catalog and change a standalone flow icon', async ({
 
   const requests: string[] = []
   page.on('request', (request) => requests.push(new URL(request.url()).pathname))
-  await page.goto('/flows')
+  // Skip the shared smoke account's last-used filters.
+  await page.goto('/flows?view=folders')
   await page.getByLabel('Email', { exact: true }).fill(account.email)
   await page.getByLabel('Password', { exact: true }).fill(account.password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
 ### Added
 
 - Tables and standalone flows share a searchable icon picker with the full Lucide catalog grouped by topic and a collection of emoji. Change a flow icon from the directory or the editor's **Flow settings** without publishing.
@@ -280,7 +282,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.9.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.10.0...main
+[0.10.0]: https://github.com/wormation/wormation/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wormation/wormation/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wormation/wormation/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wormation/wormation/compare/v0.6.0...v0.7.0

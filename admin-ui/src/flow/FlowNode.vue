@@ -153,6 +153,25 @@ watch(
         v-for="(port, i) in outputs"
         :key="`out-${port}`"
       >
+        <div
+          v-if="showStub(port)"
+          class="add-stub-track"
+          :style="{ top: handleTop(i, outputs.length) }"
+        >
+          <button
+            type="button"
+            class="add-stub nodrag nopan"
+            :class="{ 'error-port': port === ERROR }"
+            :aria-label="`Add a node after ${name}${portLabel(port, data.config) ? ` (${portLabel(port, data.config)})` : ''}`"
+            title="Add a connected node"
+            @pointerdown.stop
+            @mousedown.stop
+            @dblclick.stop
+            @click.stop="quickAdd?.open(id, port, $event.currentTarget as HTMLElement)"
+          >
+            <Plus />
+          </button>
+        </div>
         <Handle
           :id="port"
           :title="port === bypass ? `Pass-through output: ${bypassLabel}` : portLabel(port, data.config) || undefined"
@@ -167,21 +186,6 @@ watch(
           :class="{ 'error-port': port === ERROR, below: port === ERROR && i === outputs.length - 1 }"
           :style="{ top: handleTop(i, outputs.length) }"
         >{{ portLabel(port, data.config) }}</span>
-        <button
-          v-if="showStub(port)"
-          type="button"
-          class="add-stub nodrag nopan"
-          :class="{ 'error-port': port === ERROR }"
-          :style="{ top: handleTop(i, outputs.length) }"
-          :aria-label="`Add a node after ${name}${portLabel(port, data.config) ? ` (${portLabel(port, data.config)})` : ''}`"
-          title="Add a connected node"
-          @pointerdown.stop
-          @mousedown.stop
-          @dblclick.stop
-          @click.stop="quickAdd?.open(id, port, $event.currentTarget as HTMLElement)"
-        >
-          <Plus />
-        </button>
       </template>
     </div>
     <div
@@ -434,9 +438,20 @@ watch(
   background: currentColor;
 }
 /* "+" after an unconnected output: shown on selection, hover, focus and touch devices. */
-.add-stub {
+.add-stub-track {
+  --add-stub-gap: 48px;
   position: absolute;
-  left: calc(100% + 24px);
+  left: 100%;
+  padding-left: var(--add-stub-gap);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+/* Keep the button visible while crossing the gap, beneath the output handle. */
+.rm-node:hover .add-stub-track {
+  pointer-events: auto;
+}
+.add-stub {
+  position: relative;
   display: grid;
   place-items: center;
   width: 18px;
@@ -447,14 +462,14 @@ watch(
   background: var(--card);
   color: var(--node-outline);
   opacity: 0;
-  transform: translateY(-50%);
   cursor: pointer;
+  pointer-events: auto;
   transition: opacity 120ms ease;
 }
 .add-stub::before {
   position: absolute;
   right: 100%;
-  width: 19px;
+  width: calc(var(--add-stub-gap) - 5px);
   border-top: 1.5px solid currentColor;
   pointer-events: none;
   content: '';

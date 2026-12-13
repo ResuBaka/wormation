@@ -250,10 +250,15 @@ test('map Workflow Chat input and enable per-conversation memory from the editor
   await chatInput.getByRole('button', { name: /^message / }).click()
   const promptExpression = page.locator('.cm-content[aria-label="Input text"]')
   await expect(promptExpression).toHaveText('{{ $run.input.message }}')
-  await promptExpression.fill('{{ $run.input.con')
+  await promptExpression.fill('{{ $run.input.')
   await promptExpression.press('Control+Space')
-  await expect(page.getByRole('option', { name: /^conversationId/ })).toBeVisible()
-  await promptExpression.press('Enter')
+  const messageOption = page.getByRole('option', { name: /^message/ })
+  await expect(messageOption).toBeVisible()
+  await page.keyboard.type('con')
+  // Wait for the completion list to reflect the new prefix before accepting it.
+  await expect(messageOption).toBeHidden()
+  await expect(page.getByRole('option', { name: /^conversationId/ })).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
   await expect(promptExpression).toHaveText('{{ $run.input.conversationId')
   await promptExpression.fill('{{ $run.input.message }}')
 

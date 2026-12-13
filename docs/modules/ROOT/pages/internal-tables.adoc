@@ -5,6 +5,30 @@ a *Customers* table and give *Requests* a Link column pointing to Customers.
 A workflow can look up the customer and record a request without a database
 credential. Tables belong to a tenant and are shared across its environments.
 
+== Organize tables in folders
+
+*Folders* shows nested folders and an *Unfiled* group for tables without a
+folder. Switch to *Flat list* to see each table beside its folder path.
+Search either view by table name or path. The URL remembers the view and
+search, and the folder view remembers which folders you expanded.
+
+Administrators can create folders, subfolders, and tables inside a folder.
+Drag tables and folders by their handles, or use *Move to folder* for a table
+and *Edit folder* for a folder. Drop on *Unfiled* to clear a table's placement
+or move a folder to the top level. Only empty folders can be deleted.
+Folder names are case-sensitive among siblings. A move preserves table IDs,
+schema revisions, rows, links, saved views, and workflow mappings.
+
+API clients can opt in to folder metadata with `TableService/ListTables`
+(`include_folders`). Use `SaveTableFolder`, `DeleteTableFolder`, and `MoveTable`
+to organize the directory. `CreateInternalTable.folder_id` places a new table
+in a folder in the same operation. Unset folder IDs leave new tables unfiled.
+MCP clients can use `list_internal_table_folders` (`next_offset` for subsequent
+pages), `save_internal_table_folder`, `delete_internal_table_folder`, and
+`move_internal_table`. The `edit_internal_table` creation operations accept an
+optional `folder_id`. Reading requires `tables:read`; organizing requires
+`tables:manage`.
+
 == Manage tables and rows
 
 . Choose *New table* and optionally pick an icon. Use *Edit table* to change

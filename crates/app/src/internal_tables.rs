@@ -7,7 +7,7 @@ use wormation_engine::{
     internal_table::{Config, KIND, Operation},
 };
 
-pub use store::{Error, Result};
+pub use store::{Error, Result, delete_folder, directory, folder_page, move_table, save_folder};
 
 pub fn require_author(
     definition: &FlowDefinition,

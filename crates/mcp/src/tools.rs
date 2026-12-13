@@ -7,8 +7,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use wormation_app::{
-    credential_inventory, database_catalog, environments, flow_directory, flows, mcp_workflows,
-    packages, run_trace, runs, search,
+    credential_inventory, database_catalog, environments, flow_directory, flows, internal_tables,
+    mcp_workflows, packages, run_trace, runs, search,
 };
 use wormation_auth::Scope;
 use wormation_db::{
@@ -317,6 +317,28 @@ struct TableSchemaEdit {
     table_id: Option<String>,
     revision: Option<i32>,
     change: table_store::SchemaEdit,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TableFolderId {
+    folder_id: Uuid,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct SaveTableFolder {
+    /// Omit to create a folder.
+    folder_id: Option<Uuid>,
+    /// Omit or set to null for the top level.
+    parent_id: Option<Uuid>,
+    /// Required for creation. Omit to move without renaming.
+    name: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct MoveTable {
+    table_id: Uuid,
+    /// Omit or set to null to move the table to Unfiled.
+    folder_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1399,7 +1421,7 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Create, rename, update, or delete an internal table or column. List tables for allowed icon IDs. Updates and deletes require the current table revision.",
+        description = "Create, rename, update, or delete an internal table or column. Creation accepts an optional folder_id. List tables for allowed icon IDs. Updates and deletes require the current table revision.",
         annotations(destructive_hint = true, open_world_hint = false)
     )]
     async fn edit_internal_table(
@@ -1419,6 +1441,86 @@ impl Mcp {
         .await
         .map_err(table_error)?;
         output(json!({"schema": row}))
+    }
+
+    #[tool(
+        description = "List internal table folders with paths and contents indicators. Continue with next_offset.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_internal_table_folders(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(page): Parameters<Page>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesRead)?;
+        let (offset, limit) = page.limits(50);
+        let mut folders = internal_tables::folder_page(&self.pool, tenant, offset, limit + 1)
+            .await
+            .map_err(table_error)?;
+        let next_offset = (folders.len() as i64 > limit).then_some(offset + limit);
+        folders.truncate(limit as usize);
+        output(json!({"folders": folders, "next_offset": next_offset}))
+    }
+
+    #[tool(
+        description = "Create, rename, or reparent an internal table folder.",
+        annotations(destructive_hint = false, open_world_hint = false)
+    )]
+    async fn save_internal_table_folder(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<SaveTableFolder>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesManage)?;
+        let folder = internal_tables::save_folder(
+            &self.pool,
+            tenant,
+            actor(&parts),
+            input.folder_id,
+            input.parent_id,
+            input.name.as_deref(),
+        )
+        .await
+        .map_err(table_error)?;
+        output(json!({"folder": folder}))
+    }
+
+    #[tool(
+        description = "Delete an empty internal table folder.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn delete_internal_table_folder(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TableFolderId>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesManage)?;
+        internal_tables::delete_folder(&self.pool, tenant, actor(&parts), input.folder_id)
+            .await
+            .map_err(table_error)?;
+        output(json!({"deleted": true}))
+    }
+
+    #[tool(
+        description = "Move an internal table to another folder or to Unfiled. The table ID and schema revision are preserved.",
+        annotations(destructive_hint = false, open_world_hint = false)
+    )]
+    async fn move_internal_table(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<MoveTable>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesManage)?;
+        let table = internal_tables::move_table(
+            &self.pool,
+            tenant,
+            actor(&parts),
+            input.table_id,
+            input.folder_id,
+        )
+        .await
+        .map_err(table_error)?;
+        output(json!({"table": table}))
     }
 
     #[tool(

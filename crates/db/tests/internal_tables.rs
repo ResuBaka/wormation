@@ -3,6 +3,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use wormation_db::{DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, internal_tables::*};
 
+#[path = "internal_tables/folders.rs"]
+mod folders;
 #[path = "internal_tables/settings.rs"]
 mod settings;
 
@@ -13,7 +15,10 @@ async fn create(pool: &PgPool, name: &str) -> Schema {
         None,
         None,
         None,
-        SchemaEdit::CreateTable { name: name.into() },
+        SchemaEdit::CreateTable {
+            name: name.into(),
+            folder_id: None,
+        },
     )
     .await
     .unwrap()
@@ -97,7 +102,8 @@ async fn typed_rows_links_filters_and_cursors_are_tenant_scoped(pool: PgPool) {
             None,
             None,
             SchemaEdit::CreateTable {
-                name: "customers".into()
+                name: "customers".into(),
+                folder_id: None,
             }
         )
         .await,
@@ -422,6 +428,7 @@ async fn typed_rows_links_filters_and_cursors_are_tenant_scoped(pool: PgPool) {
         None,
         SchemaEdit::CreateTable {
             name: "Requests".into(),
+            folder_id: None,
         },
     )
     .await
@@ -803,6 +810,7 @@ async fn upgrade_provisions_the_catalog_for_existing_and_new_tenants(pool: PgPoo
             None,
             SchemaEdit::CreateTable {
                 name: "Customers".into(),
+                folder_id: None,
             },
         )
         .await

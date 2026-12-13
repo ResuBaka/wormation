@@ -365,7 +365,10 @@ async fn table(pool: &PgPool, name: &str) -> Schema {
         None,
         None,
         None,
-        SchemaEdit::CreateTable { name: name.into() },
+        SchemaEdit::CreateTable {
+            name: name.into(),
+            folder_id: None,
+        },
     )
     .await
     .unwrap()

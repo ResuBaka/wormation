@@ -159,7 +159,10 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         "/wormation.v1.TableService/EditRow"
         | "/wormation.v1.TableService/EditView"
         | "/wormation.v1.TableService/CreateFilterView" => scoped(Scope::TablesWrite),
-        "/wormation.v1.TableService/EditTable" => scoped(Scope::TablesManage),
+        "/wormation.v1.TableService/EditTable"
+        | "/wormation.v1.TableService/SaveTableFolder"
+        | "/wormation.v1.TableService/DeleteTableFolder"
+        | "/wormation.v1.TableService/MoveTable" => scoped(Scope::TablesManage),
         "/wormation.v1.RunService/GetRun"
         | "/wormation.v1.RunService/ListRuns"
         | "/wormation.v1.RunService/ListExecutions"

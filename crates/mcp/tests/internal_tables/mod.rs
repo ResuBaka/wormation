@@ -25,7 +25,18 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
     )
     .await;
     let reader = issue(&owner, "Table reader", [Scope::TablesRead].into()).await;
-    let outsider = issue(&other, "Foreign reader", [Scope::TablesRead].into()).await;
+    let writer = issue(
+        &owner,
+        "Row writer",
+        [Scope::TablesRead, Scope::TablesWrite].into(),
+    )
+    .await;
+    let outsider = issue(
+        &other,
+        "Foreign manager",
+        [Scope::TablesRead, Scope::TablesManage].into(),
+    )
+    .await;
     let router = wormation_mcp::router(
         pool.clone(),
         Registry::with_builtins(&BuiltinOptions::default()),
@@ -43,6 +54,7 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
     };
     let manager = ().serve(transport(manager)).await.unwrap();
     let reader = ().serve(transport(reader)).await.unwrap();
+    let writer = ().serve(transport(writer)).await.unwrap();
     let outsider = ().serve(transport(outsider)).await.unwrap();
     let advertised = reader.list_tools(None).await.unwrap();
     let row_list = advertised
@@ -55,7 +67,61 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
         assert!(input_schema.contains(property), "{input_schema}");
     }
 
-    let request = json!({"change":{"operation":"create_table","name":"Requests"}});
+    let save_folder = |name| tool("save_internal_table_folder", json!({"name": name}));
+    for client in [&reader, &writer] {
+        assert!(
+            client
+                .call_tool(save_folder("Denied"))
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("tables:manage")
+        );
+    }
+    let folder = manager
+        .call_tool(save_folder("Projects"))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let folder_id = folder["folder"]["id"].as_str().unwrap();
+    manager.call_tool(save_folder("Sales")).await.unwrap();
+    let page = reader
+        .call_tool(tool("list_internal_table_folders", json!({"limit": 1})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(page["folders"][0]["id"], folder_id);
+    assert_eq!(page["folders"][0]["path"], json!(["Projects"]));
+    let next = reader
+        .call_tool(tool(
+            "list_internal_table_folders",
+            json!({"limit": 1, "offset": page["next_offset"]}),
+        ))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(next["folders"][0]["name"], "Sales");
+    assert!(next["next_offset"].is_null());
+    let delete = || {
+        tool(
+            "delete_internal_table_folder",
+            json!({"folder_id": folder_id}),
+        )
+    };
+    assert!(
+        outsider
+            .call_tool(delete())
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("folder is unavailable")
+    );
+
+    let request =
+        json!({"change":{"operation":"create_table","name":"Requests","folder_id":folder_id}});
     assert!(
         reader
             .call_tool(tool("edit_internal_table", request.clone()))
@@ -71,6 +137,33 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
         .structured_content
         .unwrap();
     let table = response["schema"]["id"].as_str().unwrap();
+    assert_eq!(response["schema"]["folder_id"], folder_id);
+    assert!(
+        manager
+            .call_tool(delete())
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("move the tables and subfolders out")
+    );
+    let unfile = || tool("move_internal_table", json!({"table_id": table}));
+    assert!(
+        writer
+            .call_tool(unfile())
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("tables:manage")
+    );
+    let moved = manager
+        .call_tool(unfile())
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert!(moved["table"]["folder_id"].is_null());
+    assert_eq!(moved["table"]["revision"], 1);
+    manager.call_tool(delete()).await.unwrap();
     let schema = manager
         .call_tool(tool(
             "edit_internal_table",

@@ -82,6 +82,20 @@ fn table_pb(table: store::Table) -> pb::InternalTable {
         name: table.name,
         revision: table.revision,
         icon: table.icon,
+        folder_id: table.folder_id.map(|id| id.to_string()),
+    }
+}
+
+fn folder_pb(folder: store::Folder) -> pb::InternalTableFolder {
+    pb::InternalTableFolder {
+        id: folder.id.to_string(),
+        parent_id: folder
+            .parent_id
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        name: folder.name,
+        path: folder.path,
+        has_contents: folder.has_contents,
     }
 }
 
@@ -428,11 +442,21 @@ impl TableService for TableApi {
         req: Request<pb::ListTablesRequest>,
     ) -> Result<Response<pb::ListTablesResponse>, Status> {
         let tenant = auth::require_scope(&req, Scope::TablesRead)?.tenant_id;
-        let rows = store::tables(&self.0.pool, tenant, &req.get_ref().search)
-            .await
-            .map_err(status)?;
+        let input = req.into_inner();
+        let (tables, folders) = if input.include_folders {
+            let directory = application::directory(&self.0.pool, tenant, &input.search)
+                .await
+                .map_err(status)?;
+            (directory.tables, directory.folders)
+        } else {
+            let tables = store::tables(&self.0.pool, tenant, &input.search)
+                .await
+                .map_err(status)?;
+            (tables, Vec::new())
+        };
         Ok(Response::new(pb::ListTablesResponse {
-            tables: rows.into_iter().map(table_pb).collect(),
+            tables: tables.into_iter().map(table_pb).collect(),
+            folders: folders.into_iter().map(folder_pb).collect(),
             icon_choices: store::TABLE_ICONS
                 .iter()
                 .map(|icon| (*icon).to_owned())
@@ -461,10 +485,14 @@ impl TableService for TableApi {
         let input = req.into_inner();
         use pb::edit_table_request::Change::*;
         let change = match input.change {
-            Some(CreateName(name)) => store::SchemaEdit::CreateTable { name },
+            Some(CreateName(name)) => store::SchemaEdit::CreateTable {
+                name,
+                folder_id: None,
+            },
             Some(CreateTable(table)) => store::SchemaEdit::CreateTableWithIcon {
                 name: table.name,
                 icon: table.icon,
+                folder_id: table.folder_id.as_deref().map(parse_id).transpose()?,
             },
             Some(RenameName(name)) => store::SchemaEdit::RenameTable { name },
             Some(UpdateTable(table)) => {
@@ -516,6 +544,63 @@ impl TableService for TableApi {
         .map_err(status)?;
         Ok(Response::new(pb::EditTableResponse {
             schema: schema.map(schema_pb),
+        }))
+    }
+
+    async fn save_table_folder(
+        &self,
+        req: Request<pb::SaveTableFolderRequest>,
+    ) -> Result<Response<pb::SaveTableFolderResponse>, Status> {
+        let principal = auth::require_scope(&req, Scope::TablesManage)?;
+        let input = req.get_ref();
+        let folder = application::save_folder(
+            &self.0.pool,
+            principal.tenant_id,
+            principal.user_id,
+            optional_id(&input.folder_id)?,
+            optional_id(&input.parent_id)?,
+            input.name.as_deref(),
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::SaveTableFolderResponse {
+            folder: Some(folder_pb(folder)),
+        }))
+    }
+
+    async fn delete_table_folder(
+        &self,
+        req: Request<pb::DeleteTableFolderRequest>,
+    ) -> Result<Response<pb::DeleteTableFolderResponse>, Status> {
+        let principal = auth::require_scope(&req, Scope::TablesManage)?;
+        application::delete_folder(
+            &self.0.pool,
+            principal.tenant_id,
+            principal.user_id,
+            parse_id(&req.get_ref().folder_id)?,
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::DeleteTableFolderResponse {}))
+    }
+
+    async fn move_table(
+        &self,
+        req: Request<pb::MoveTableRequest>,
+    ) -> Result<Response<pb::MoveTableResponse>, Status> {
+        let principal = auth::require_scope(&req, Scope::TablesManage)?;
+        let input = req.get_ref();
+        let table = application::move_table(
+            &self.0.pool,
+            principal.tenant_id,
+            principal.user_id,
+            parse_id(&input.table_id)?,
+            optional_id(&input.folder_id)?,
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::MoveTableResponse {
+            table: Some(table_pb(table)),
         }))
     }
 

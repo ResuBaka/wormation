@@ -1,7 +1,9 @@
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
 
-export type DirectoryItem = {
-  kind: 'flow' | 'folder'
+type DirectoryKind = 'flow' | 'table' | 'folder'
+
+export type DirectoryItem<Kind extends DirectoryKind = 'flow' | 'folder'> = {
+  kind: Kind
   id: string
   name: string
   parentId: string
@@ -9,16 +11,16 @@ export type DirectoryItem = {
 
 const dragType = 'application/x-wormation-directory-item'
 
-export function useDirectoryDrag({
+export function useDirectoryDrag<Kind extends DirectoryKind = 'flow' | 'folder'>({
   enabled, canDrop, isExpanded, expand, move,
 }: {
   enabled: () => boolean
-  canDrop: (item: DirectoryItem, folderId: string) => boolean
+  canDrop: (item: DirectoryItem<Kind>, folderId: string) => boolean
   isExpanded: (folderId: string) => boolean
   expand: (folderId: string) => void
-  move: (item: DirectoryItem, folderId: string) => void | Promise<void>
+  move: (item: DirectoryItem<Kind>, folderId: string) => void | Promise<void>
 }) {
-  const draggedItem = shallowRef<DirectoryItem>()
+  const draggedItem = shallowRef<DirectoryItem<Kind>>()
   const hoveredFolder = shallowRef<string>()
   let expandTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -32,7 +34,7 @@ export function useDirectoryDrag({
     draggedItem.value = undefined
   }
 
-  function startDrag(event: DragEvent, item: DirectoryItem) {
+  function startDrag(event: DragEvent, item: DirectoryItem<Kind>) {
     if (!enabled() || !event.dataTransfer) {
       event.preventDefault()
       return

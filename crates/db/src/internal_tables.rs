@@ -1,4 +1,5 @@
 mod catalog;
+mod folders;
 mod rows;
 mod settings;
 mod values;
@@ -10,6 +11,9 @@ use sqlx::{Postgres, Transaction};
 pub use catalog::{
     Column, ColumnSpec, IconEdit, Schema, SchemaEdit, TABLE_ICONS, Table, row_schema, schema,
     tables, update_schema,
+};
+pub use folders::{
+    Directory, Folder, delete_folder, directory, folder_page, move_table, save_folder,
 };
 pub use rows::{Row, RowPage, edit_rows, get_row, link_labels, list_rows, validate_filter_fields};
 pub use settings::{CheckboxGlyph, ColorSwatch, FieldSettings, RatingGlyph, SelectOption};

@@ -41,6 +41,7 @@ async fn configured_fields_keep_values_filters_and_concurrent_settings_consisten
             SchemaEdit::CreateTableWithIcon {
                 name: "Feedback".into(),
                 icon: Some(icon.into()),
+                folder_id: None,
             },
         )
         .await

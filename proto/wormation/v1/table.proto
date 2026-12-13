@@ -6,6 +6,9 @@ service TableService {
   rpc ListTables(ListTablesRequest) returns (ListTablesResponse);
   rpc GetTable(GetTableRequest) returns (GetTableResponse);
   rpc EditTable(EditTableRequest) returns (EditTableResponse);
+  rpc SaveTableFolder(SaveTableFolderRequest) returns (SaveTableFolderResponse);
+  rpc DeleteTableFolder(DeleteTableFolderRequest) returns (DeleteTableFolderResponse);
+  rpc MoveTable(MoveTableRequest) returns (MoveTableResponse);
   rpc ListRows(ListRowsRequest) returns (ListRowsResponse);
   rpc ListRowsWithFilterGroup(ListRowsWithFilterGroupRequest) returns (ListRowsWithFilterGroupResponse);
   rpc GetRow(GetRowRequest) returns (GetRowResponse);
@@ -111,6 +114,15 @@ message InternalTable {
   string name = 2;
   int32 revision = 3;
   optional string icon = 4;
+  optional string folder_id = 5;
+}
+
+message InternalTableFolder {
+  string id = 1;
+  string parent_id = 2;
+  string name = 3;
+  repeated string path = 4;
+  bool has_contents = 5;
 }
 
 message InternalTableSchema {
@@ -126,10 +138,14 @@ message InternalRow {
   map<string, string> link_labels = 4;
 }
 
-message ListTablesRequest { string search = 1; }
+message ListTablesRequest {
+  string search = 1;
+  bool include_folders = 2;
+}
 message ListTablesResponse {
   repeated InternalTable tables = 1;
   repeated string icon_choices = 2;
+  repeated InternalTableFolder folders = 3;
 }
 message GetTableRequest { string table_id = 1; }
 message GetTableResponse { InternalTableSchema schema = 1; }
@@ -142,7 +158,26 @@ message RenameInternalColumn {
 message CreateInternalTable {
   string name = 1;
   optional string icon = 2;
+  optional string folder_id = 3;
 }
+
+message SaveTableFolderRequest {
+  // Empty to create a folder.
+  string folder_id = 1;
+  // Empty for a top-level folder.
+  string parent_id = 2;
+  // Required on creation; omit when moving an existing folder without renaming it.
+  optional string name = 3;
+}
+message SaveTableFolderResponse { InternalTableFolder folder = 1; }
+message DeleteTableFolderRequest { string folder_id = 1; }
+message DeleteTableFolderResponse {}
+message MoveTableRequest {
+  string table_id = 1;
+  // Empty moves the table to Unfiled.
+  string folder_id = 2;
+}
+message MoveTableResponse { InternalTable table = 1; }
 
 message UpdateInternalTable {
   string name = 1;

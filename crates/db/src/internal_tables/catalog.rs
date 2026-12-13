@@ -5,7 +5,7 @@ use sqlx::{AssertSqlSafe, PgExecutor, Postgres, Transaction, types::Json};
 
 use crate::{PgPool, Uuid, team};
 
-use super::{Error, FieldSettings, Kind, Result, set_timeouts, settings};
+use super::{Error, FieldSettings, Kind, Result, folders::require_folder, set_timeouts, settings};
 
 const TABLE_LIMIT: i64 = 50;
 const COLUMN_LIMIT: usize = 64;
@@ -40,6 +40,8 @@ pub struct Table {
     pub revision: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<Uuid>,
     #[serde(skip)]
     pub(super) next_column: i32,
     #[serde(skip)]
@@ -101,10 +103,12 @@ pub enum IconEdit {
 pub enum SchemaEdit {
     CreateTable {
         name: String,
+        folder_id: Option<Uuid>,
     },
     CreateTableWithIcon {
         name: String,
         icon: Option<String>,
+        folder_id: Option<Uuid>,
     },
     RenameTable {
         name: String,
@@ -158,19 +162,23 @@ pub(super) fn column_sql(id: Uuid) -> String {
     format!("\"c_{}\"", id.simple())
 }
 
-pub async fn tables(pool: &PgPool, tenant: Uuid, search: &str) -> Result<Vec<Table>> {
+pub async fn tables<'a>(
+    executor: impl PgExecutor<'a>,
+    tenant: Uuid,
+    search: &str,
+) -> Result<Vec<Table>> {
     if search.chars().count() > 100 || search.contains('\0') {
         return Err(Error::Invalid(
             "table search is limited to 100 characters".into(),
         ));
     }
     Ok(sqlx::query_as(
-        "SELECT id, name, revision, icon, next_column, row_count FROM internal_tables
+        "SELECT id, name, revision, icon, folder_id, next_column, row_count FROM internal_tables
          WHERE tenant_id = $1 AND strpos(lower(name), lower($2)) > 0 ORDER BY lower(name), id",
     )
     .bind(tenant)
     .bind(search.trim())
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?)
 }
 
@@ -206,7 +214,7 @@ pub(super) async fn load(
     macro_rules! query {
         ($lock:literal) => {
             concat!(
-                "SELECT t.id, t.name, t.revision, t.icon, t.next_column, t.row_count, n.nspname::text
+                "SELECT t.id, t.name, t.revision, t.icon, t.folder_id, t.next_column, t.row_count, n.nspname::text
                  FROM internal_tables t JOIN pg_class c ON c.oid = t.tableoid
                  JOIN pg_namespace n ON n.oid = c.relnamespace
                  WHERE t.tenant_id = $1 AND t.id = $2 ",
@@ -245,6 +253,13 @@ pub(super) async fn load(
     })
 }
 
+pub(super) async fn lock_catalog(tx: &mut Transaction<'_, Postgres>, tenant: Uuid) -> Result<()> {
+    set_timeouts(tx).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('wormation.internal_tables:' || $1::uuid::text, 0))")
+        .bind(tenant).execute(&mut **tx).await?;
+    Ok(())
+}
+
 pub async fn update_schema(
     pool: &PgPool,
     tenant: Uuid,
@@ -254,9 +269,7 @@ pub async fn update_schema(
     edit: SchemaEdit,
 ) -> Result<Option<Schema>> {
     let mut tx = pool.begin().await?;
-    set_timeouts(&mut tx).await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('wormation.internal_tables:' || $1::uuid::text, 0))")
-        .bind(tenant).execute(&mut *tx).await?;
+    lock_catalog(&mut tx, tenant).await?;
     if matches!(
         edit,
         SchemaEdit::CreateTable { .. } | SchemaEdit::CreateTableWithIcon { .. }
@@ -266,14 +279,16 @@ pub async fn update_schema(
                 "omit the table ID and revision when creating a table".into(),
             ));
         }
-        let (input, icon) = match &edit {
-            SchemaEdit::CreateTable { name } => (name, None),
-            SchemaEdit::CreateTableWithIcon { name, icon } => {
-                (name, icon.as_deref().map(icon_id).transpose()?)
-            }
+        let (input, icon, folder_id) = match &edit {
+            SchemaEdit::CreateTable { name, folder_id } => (name, None, *folder_id),
+            SchemaEdit::CreateTableWithIcon {
+                name,
+                icon,
+                folder_id,
+            } => (name, icon.as_deref().map(icon_id).transpose()?, *folder_id),
             _ => unreachable!("creation variant checked above"),
         };
-        let created = create(&mut tx, tenant, actor, name(input)?, icon).await?;
+        let created = create(&mut tx, tenant, actor, name(input)?, icon, folder_id).await?;
         tx.commit().await?;
         return Ok(Some(created));
     }
@@ -431,7 +446,9 @@ async fn create(
     actor: Option<Uuid>,
     name: &str,
     icon: Option<&str>,
+    folder_id: Option<Uuid>,
 ) -> Result<Schema> {
+    require_folder(tx, tenant, folder_id).await?;
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM internal_tables WHERE tenant_id = $1")
             .bind(tenant)
@@ -441,11 +458,13 @@ async fn create(
         return Err(Error::Limit("a tenant can have at most 50 internal tables"));
     }
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO internal_tables (tenant_id, name, icon) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO internal_tables (tenant_id, name, icon, folder_id)
+         VALUES ($1, $2, $3, $4) RETURNING id",
     )
     .bind(tenant)
     .bind(name)
     .bind(icon)
+    .bind(folder_id)
     .fetch_one(&mut **tx)
     .await?;
     let schema = load(tx, tenant, id, Lock::Read).await?;
@@ -473,7 +492,7 @@ async fn create(
         actor,
         "table.create",
         Some(id),
-        &serde_json::Value::Null,
+        &folder_id.map_or(serde_json::Value::Null, |id| json!({"folder_id": id})),
     )
     .await?;
     Ok(schema)

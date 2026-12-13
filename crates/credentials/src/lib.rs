@@ -241,6 +241,14 @@ impl SecretFields {
         self.0.extend(other.0);
     }
 
+    pub fn remove(&mut self, name: &str) {
+        self.0.remove(name);
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
     fn insert(&mut self, field: String, value: &str) {
         self.0.insert(field, SecretString::from(value));
     }

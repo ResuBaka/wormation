@@ -36,6 +36,11 @@ createServer(async (request, response) => {
     } else return response.writeHead(400).end()
     return send({ choices: [{ message }], usage: { prompt_tokens: 8, completion_tokens: 4 } })
   }
+  if (request.method === 'GET' && request.url === '/auth-check') {
+    const ok = request.headers.authorization === 'Bearer fixture-valid-token'
+    response.writeHead(ok ? 204 : 401).end()
+    return
+  }
   if (request.method === 'GET' && request.url === '/error-with-body') {
     response.writeHead(404, { 'Content-Type': 'text/plain' }).end('private upstream response body')
     return

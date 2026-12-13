@@ -330,7 +330,13 @@ impl CredentialType {
             || self.id.starts_with("oauth2")
             || matches!(
                 self.id,
-                "smtp"
+                "anthropicApi"
+                    | "openAiApi"
+                    | OPPER_API
+                    | OPENROUTER_API
+                    | "ollama"
+                    | "mcpServer"
+                    | "smtp"
                     | "postgres"
                     | "mysql"
                     | "redis"

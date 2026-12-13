@@ -124,6 +124,105 @@ impl Resolver<'_> {
         ))
     }
 
+    pub async fn resolve_draft(
+        &self,
+        credential_id: Option<Uuid>,
+        kind: String,
+        public_override: wormation_credentials::PublicMeta,
+        sealed_override: SecretFields,
+        external_override: wormation_credentials::ExternalFields,
+    ) -> Result<Resolved, ResolveError> {
+        let mut credential = match credential_id {
+            Some(id) => {
+                let address = Address {
+                    tenant: self.tenant,
+                    credential: id,
+                };
+                let encrypted = credentials::sealed(self.pool, address)
+                    .await
+                    .map_err(|_| ResolveError::Load)?
+                    .ok_or(ResolveError::NotFound)?;
+                if encrypted.metadata.kind != kind {
+                    return Err(ResolveError::Invalid);
+                }
+                let mut secrets = SecretFields::default();
+                if encrypted.metadata.has_sealed_fields {
+                    let key = self.key.ok_or(ResolveError::Unavailable)?;
+                    if encrypted.metadata.key_id != key.public().id() {
+                        return Err(ResolveError::KeyMismatch);
+                    }
+                    secrets = key
+                        .open_fields(address, &encrypted.sealed_fields.0)
+                        .map_err(|_| ResolveError::Invalid)?;
+                }
+                if sealed_override.get("clientSecret").is_some()
+                    || external_override.contains_key("clientSecret")
+                {
+                    secrets.remove("accessToken");
+                    secrets.remove("expiresAt");
+                }
+                let mut effective_external = encrypted.metadata.external_fields.0;
+                for field in sealed_override.keys() {
+                    effective_external.remove(field);
+                }
+                for field in external_override.keys() {
+                    secrets.remove(field);
+                }
+                effective_external.extend(external_override);
+                if !effective_external.is_empty() {
+                    secrets.extend(
+                        self.services
+                            .external
+                            .resolve(address.tenant, &effective_external)
+                            .await?,
+                    );
+                }
+                secrets.extend(sealed_override);
+                let mut public = encrypted.metadata.public_meta.0;
+                public.extend(public_override);
+                Resolved {
+                    kind: encrypted.metadata.kind,
+                    public,
+                    secrets,
+                }
+            }
+            None => {
+                let mut secrets = SecretFields::default();
+                if !external_override.is_empty() {
+                    secrets.extend(
+                        self.services
+                            .external
+                            .resolve(self.tenant, &external_override)
+                            .await?,
+                    );
+                }
+                secrets.extend(sealed_override);
+                Resolved {
+                    kind,
+                    public: public_override,
+                    secrets,
+                }
+            }
+        };
+        if oauth::token_is_valid_for(&credential.secrets, Duration::seconds(30)) {
+            return Ok(credential);
+        }
+        let grant = match credential.kind.as_str() {
+            oauth::CLIENT_CREDENTIALS => oauth::Grant::ClientCredentials,
+            oauth::AUTHORIZATION_CODE => match credential.secrets.get("refreshToken") {
+                Some(refresh) => oauth::Grant::Refresh(refresh),
+                None if oauth::token_is_valid_for(&credential.secrets, Duration::zero()) => {
+                    return Ok(credential);
+                }
+                None => return Err(oauth::Error::NotAuthorized.into()),
+            },
+            _ => return Ok(credential),
+        };
+        let tokens = self.services.exchange(&credential, grant).await?;
+        credential.secrets.extend(tokens);
+        Ok(credential)
+    }
+
     pub async fn persist(
         &self,
         key: &OpenKey,

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Test credential connections directly inside the **New credential** and **Edit credential** dialogs before saving, including pre-save SFTP host key fingerprint discovery and connection tests for AI provider and MCP Server credentials.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added

@@ -66,6 +66,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.CredentialService/UpdateCredential"
         | "/wormation.v1.CredentialService/DeleteCredential"
         | "/wormation.v1.CredentialService/TestCredential"
+        | "/wormation.v1.CredentialService/TestDraftCredential"
         | "/wormation.v1.CredentialService/BeginOAuth"
         | "/wormation.v1.AssistantService/SaveAssistantSettings" => session && scoped(Scope::Admin),
         "/wormation.v1.FlowService/ListenForWebhook"
@@ -491,5 +492,27 @@ mod tests {
             paths.iter().all(|path| !permitted(path, &principal)),
             "delegated token"
         );
+    }
+
+    #[test]
+    fn draft_credential_test_requires_an_admin_session() {
+        let path = "/wormation.v1.CredentialService/TestDraftCredential";
+        let mut principal = Principal {
+            user_id: Some(Uuid::new_v4()),
+            tenant_id: Uuid::new_v4(),
+            email: "admin@example.test".into(),
+            display_name: "Admin".into(),
+            api_token: None,
+            role: Role::Editor,
+            super_admin: false,
+        };
+        assert!(!permitted(path, &principal));
+        principal.role = Role::Admin;
+        assert!(permitted(path, &principal));
+        principal.api_token = Some(ApiToken {
+            id: Uuid::new_v4(),
+            scopes: [Scope::Admin].into(),
+        });
+        assert!(!permitted(path, &principal));
     }
 }

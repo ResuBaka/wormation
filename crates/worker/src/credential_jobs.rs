@@ -50,9 +50,32 @@ async fn execute(
     network: &HttpOptions,
     http: &reqwest::Client,
 ) -> Result<(), String> {
+    if job.kind == "draft_test" {
+        let draft = job
+            .draft_meta
+            .as_ref()
+            .ok_or("draft credential metadata missing")?;
+        let sealed = key
+            .open_fields(job.payload(), &job.sealed_payload.0)
+            .map_err(|err| err.to_string())?;
+        let credential = resolver
+            .resolve_draft(
+                job.credential_id,
+                draft.0.kind.clone(),
+                draft.0.public_meta.clone(),
+                sealed,
+                draft.0.external_fields.clone(),
+            )
+            .await
+            .map_err(|err| err.to_string())?;
+        return run_connection_test(resolver, job, network, http, &credential).await;
+    }
+
+    let address = job.credential().ok_or("credential reference missing")?;
+
     if job.kind == "oauth_exchange" {
         let (version, credential) = resolver
-            .load(job.credential())
+            .load(address)
             .await
             .map_err(|err| err.to_string())?;
         if credential.kind != oauth::AUTHORIZATION_CODE {
@@ -83,7 +106,7 @@ async fn execute(
             .map_err(|err| err.to_string())?;
         let public = key.public();
         let sealed = public
-            .seal_fields(job.credential(), &tokens)
+            .seal_fields(address, &tokens)
             .map_err(|err| err.to_string())?;
         return credential_jobs::finish_oauth(resolver.pool, job, version, &public.id(), &sealed)
             .await
@@ -92,7 +115,7 @@ async fn execute(
 
     if job.kind == "mcp_tools" {
         let (version, credential) = resolver
-            .load(job.credential())
+            .load(address)
             .await
             .map_err(|_| "could not resolve MCP credential")?;
         if Some(version) != job.credential_version {
@@ -105,7 +128,7 @@ async fn execute(
     }
     if let Some(request) = &job.database_catalog_request {
         let (version, credential) = resolver
-            .load(job.credential())
+            .load(address)
             .await
             .map_err(|err| err.to_string())?;
         if Some(version) != job.credential_version {
@@ -118,7 +141,7 @@ async fn execute(
     }
 
     let credential = resolver
-        .resolve(job.credential_id)
+        .resolve(address.credential)
         .await
         .map_err(|err| err.to_string())?;
     if job.kind == "models" {
@@ -135,7 +158,17 @@ async fn execute(
             .await
             .map_err(|_| "could not record available models".into());
     }
-    if let Some(result) = wormation_integrations::test_credential(&credential).await {
+    run_connection_test(resolver, job, network, http, &credential).await
+}
+
+async fn run_connection_test(
+    resolver: &Resolver<'_>,
+    job: &Job,
+    network: &HttpOptions,
+    http: &reqwest::Client,
+    credential: &Resolved,
+) -> Result<(), String> {
+    if let Some(result) = wormation_integrations::test_credential(credential).await {
         return match result.map_err(|error| credential.secrets.redact(&error))? {
             ConnectionTest::Passed => credential_jobs::finish(resolver.pool, job, None).await,
             ConnectionTest::UntrustedSftpHostKey(fingerprint) => {
@@ -145,7 +178,31 @@ async fn execute(
         }
         .map_err(|_| "could not record connection test".into());
     }
-    test_http(network, http, &credential).await?;
+    if wormation_ai::CHAT_CREDENTIALS.contains(&credential.kind.as_str()) {
+        let client = wormation_ai::Client::from_credential(http.clone(), credential)
+            .map_err(|error| credential.secrets.redact(&error.to_string()))?;
+        if !network.allows(client.base_url()) {
+            return Err(
+                "the provider endpoint is blocked by the worker's HTTP network policy".into(),
+            );
+        }
+        client
+            .models(None)
+            .await
+            .map_err(|error| credential.secrets.redact(&error.to_string()))?;
+        return credential_jobs::finish(resolver.pool, job, None)
+            .await
+            .map_err(|_| "could not record connection test".into());
+    }
+    if credential.kind == "mcpServer" {
+        wormation_nodes::discover_mcp_tools(network, credential)
+            .await
+            .map_err(|error| credential.secrets.redact(&error))?;
+        return credential_jobs::finish(resolver.pool, job, None)
+            .await
+            .map_err(|_| "could not record connection test".into());
+    }
+    test_http(network, http, credential).await?;
     credential_jobs::finish(resolver.pool, job, None)
         .await
         .map_err(|_| "could not record connection test".into())
@@ -471,5 +528,303 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn draft_credential_tests_execute_and_scrub_payload(pool: PgPool) {
+        let app = Router::new()
+            .route(
+                "/check",
+                get(|request: Request| async move {
+                    let authorized = request
+                        .headers()
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .is_some_and(|v| v == "Bearer draft-secret" || v == "Bearer saved-secret");
+                    if authorized {
+                        StatusCode::NO_CONTENT
+                    } else {
+                        StatusCode::UNAUTHORIZED
+                    }
+                }),
+            )
+            .route(
+                "/token",
+                post(|| async {
+                    Json(json!({
+                        "access_token": "draft-secret",
+                        "token_type": "Bearer",
+                        "expires_in": 3600
+                    }))
+                }),
+            )
+            .route(
+                "/v1/models",
+                get(|request: Request| async move {
+                    if request
+                        .headers()
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        == Some("Bearer ai-secret-key")
+                    {
+                        (StatusCode::OK, Json(json!({"data": [{"id": "gpt-test"}]})))
+                    } else {
+                        (StatusCode::UNAUTHORIZED, Json(json!({"error": "bad key"})))
+                    }
+                }),
+            )
+            .route(
+                "/mcp",
+                post(|request: Request| async move {
+                    if request
+                        .headers()
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        != Some("Bearer mcp-secret")
+                    {
+                        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "denied"})));
+                    }
+                    let bytes = axum::body::to_bytes(request.into_body(), 1024 * 64)
+                        .await
+                        .unwrap();
+                    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                    let mut result = match body["method"].as_str().unwrap() {
+                        "server/discover" => json!({
+                            "supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}
+                        }),
+                        "tools/list" => json!({"tools":[]}),
+                        _ => json!({}),
+                    };
+                    result["resultType"] = json!("complete");
+                    result["ttlMs"] = json!(0);
+                    result["cacheScope"] = json!("private");
+                    (
+                        StatusCode::OK,
+                        Json(json!({"jsonrpc":"2.0","id":body["id"],"result":result})),
+                    )
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let tenant = DEFAULT_TENANT_ID;
+        let user = users::create(
+            &pool,
+            tenant,
+            "draft-worker@example.invalid",
+            "Draft",
+            "unused",
+        )
+        .await
+        .unwrap();
+        let key = OpenKey::generate();
+        let public = key.public();
+        let network = HttpOptions::default();
+        let services = Services::new(network.clone(), Default::default());
+        let http = network.authenticated_client();
+        let resolver = Resolver {
+            pool: &pool,
+            tenant,
+            key: Some(&key),
+            services: &services,
+        };
+
+        // 1. Unsaved HTTP Bearer pass and payload scrub.
+        let id = Uuid::new_v4();
+        let payload = public
+            .seal_fields(
+                Address {
+                    tenant,
+                    credential: id,
+                },
+                &SecretFields::from_strings([("token".into(), "draft-secret".into())].into()),
+            )
+            .unwrap();
+        credential_jobs::draft_test(
+            &pool,
+            tenant,
+            None,
+            id,
+            &credential_jobs::DraftTestMeta {
+                kind: "httpBearer".into(),
+                public_meta: [
+                    ("origin".into(), origin.clone()),
+                    ("testPath".into(), "/check".into()),
+                ]
+                .into(),
+                external_fields: Default::default(),
+            },
+            &payload,
+        )
+        .await
+        .unwrap();
+        let job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+        execute(&key, &resolver, &job, &network, &http)
+            .await
+            .unwrap();
+        let (sealed_after, meta_after): (serde_json::Value, Option<serde_json::Value>) =
+            sqlx::query_as("SELECT sealed_payload, draft_meta FROM credential_jobs WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(sealed_after, json!({}));
+        assert!(meta_after.is_none());
+        assert!(credentials::list(&pool, tenant).await.unwrap().is_empty());
+
+        // 2. Unsaved OAuth 2 Client Credentials draft test (in-memory exchange).
+        let oauth_id = Uuid::new_v4();
+        let oauth_payload = public
+            .seal_fields(
+                Address {
+                    tenant,
+                    credential: oauth_id,
+                },
+                &SecretFields::from_strings(
+                    [("clientSecret".into(), "client-secret".into())].into(),
+                ),
+            )
+            .unwrap();
+        credential_jobs::draft_test(
+            &pool,
+            tenant,
+            None,
+            oauth_id,
+            &credential_jobs::DraftTestMeta {
+                kind: oauth::CLIENT_CREDENTIALS.into(),
+                public_meta: [
+                    ("origin".into(), origin.clone()),
+                    ("clientId".into(), "cid".into()),
+                    ("tokenUrl".into(), format!("{origin}/token")),
+                    ("testPath".into(), "/check".into()),
+                ]
+                .into(),
+                external_fields: Default::default(),
+            },
+            &oauth_payload,
+        )
+        .await
+        .unwrap();
+        let oauth_job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+        execute(&key, &resolver, &oauth_job, &network, &http)
+            .await
+            .unwrap();
+
+        // 3. Edit draft test overlays testPath without mutating the saved credential.
+        let saved_addr = Address {
+            tenant,
+            credential: Uuid::new_v4(),
+        };
+        let saved_secrets =
+            SecretFields::from_strings([("token".into(), "saved-secret".into())].into());
+        credentials::create(
+            &pool,
+            credentials::Create {
+                address: saved_addr,
+                owner: user.id,
+                name: "Saved",
+                kind: "httpBearer",
+                key_id: &public.id(),
+                sealed_fields: &public.seal_fields(saved_addr, &saved_secrets).unwrap(),
+                public_meta: &[("origin".into(), origin.clone())].into(),
+                inbound_verifier: None,
+            },
+        )
+        .await
+        .unwrap();
+        let edit_id = Uuid::new_v4();
+        credential_jobs::draft_test(
+            &pool,
+            tenant,
+            Some(saved_addr.credential),
+            edit_id,
+            &credential_jobs::DraftTestMeta {
+                kind: "httpBearer".into(),
+                public_meta: [("testPath".into(), "/check".into())].into(),
+                external_fields: Default::default(),
+            },
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        let edit_job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+        execute(&key, &resolver, &edit_job, &network, &http)
+            .await
+            .unwrap();
+        let reloaded = credentials::get(&pool, saved_addr).await.unwrap().unwrap();
+        assert!(!reloaded.public_meta.0.contains_key("testPath"));
+
+        // 4. AI provider (openAiApi) draft test passes with valid key and fails cleanly with bad key.
+        for (api_key, should_pass) in [("ai-secret-key", true), ("wrong-ai-key", false)] {
+            let ai_id = Uuid::new_v4();
+            let ai_payload = public
+                .seal_fields(
+                    Address {
+                        tenant,
+                        credential: ai_id,
+                    },
+                    &SecretFields::from_strings([("apiKey".into(), api_key.into())].into()),
+                )
+                .unwrap();
+            credential_jobs::draft_test(
+                &pool,
+                tenant,
+                None,
+                ai_id,
+                &credential_jobs::DraftTestMeta {
+                    kind: "openAiApi".into(),
+                    public_meta: [("baseUrl".into(), format!("{origin}/v1"))].into(),
+                    external_fields: Default::default(),
+                },
+                &ai_payload,
+            )
+            .await
+            .unwrap();
+            let ai_job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+            let res = execute(&key, &resolver, &ai_job, &network, &http).await;
+            if should_pass {
+                res.unwrap();
+            } else {
+                let err = res.unwrap_err();
+                assert!(!err.contains(api_key));
+                credential_jobs::finish(&pool, &ai_job, Some(&err))
+                    .await
+                    .unwrap();
+            }
+        }
+
+        // 5. MCP server draft test passes.
+        let mcp_id = Uuid::new_v4();
+        let mcp_payload = public
+            .seal_fields(
+                Address {
+                    tenant,
+                    credential: mcp_id,
+                },
+                &SecretFields::from_strings([("token".into(), "mcp-secret".into())].into()),
+            )
+            .unwrap();
+        credential_jobs::draft_test(
+            &pool,
+            tenant,
+            None,
+            mcp_id,
+            &credential_jobs::DraftTestMeta {
+                kind: "mcpServer".into(),
+                public_meta: [("baseUrl".into(), format!("{origin}/mcp"))].into(),
+                external_fields: Default::default(),
+            },
+            &mcp_payload,
+        )
+        .await
+        .unwrap();
+        let mcp_job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+        execute(&key, &resolver, &mcp_job, &network, &http)
+            .await
+            .unwrap();
+
+        server.abort();
     }
 }

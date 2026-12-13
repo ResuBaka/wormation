@@ -2,15 +2,22 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use wormation_ai::ModelPurpose;
-use wormation_credentials::{Address, SealedFields};
+use wormation_credentials::{Address, ExternalFields, PublicMeta, SealedFields};
 
 use crate::{PgPool, Result, Uuid};
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct DraftTestMeta {
+    pub kind: String,
+    pub public_meta: PublicMeta,
+    pub external_fields: ExternalFields,
+}
 
 #[derive(sqlx::FromRow)]
 pub struct Job {
     pub id: Uuid,
     pub tenant_id: Uuid,
-    pub credential_id: Uuid,
+    pub credential_id: Option<Uuid>,
     pub kind: String,
     pub attempts: i32,
     pub redirect_uri: Option<String>,
@@ -18,14 +25,15 @@ pub struct Job {
     model_list_embeddings: Option<bool>,
     pub database_catalog_request: Option<Json<DatabaseCatalogRequest>>,
     pub credential_version: Option<DateTime<Utc>>,
+    pub draft_meta: Option<Json<DraftTestMeta>>,
 }
 
 impl Job {
-    pub fn credential(&self) -> Address {
-        Address {
+    pub fn credential(&self) -> Option<Address> {
+        self.credential_id.map(|credential| Address {
             tenant: self.tenant_id,
-            credential: self.credential_id,
-        }
+            credential,
+        })
     }
 
     pub fn payload(&self) -> Address {
@@ -142,6 +150,29 @@ pub async fn test(pool: &PgPool, address: Address, id: Uuid) -> Result<()> {
     queue(pool, address, id, "test", None).await
 }
 
+pub async fn draft_test(
+    pool: &PgPool,
+    tenant: Uuid,
+    credential_id: Option<Uuid>,
+    id: Uuid,
+    draft_meta: &DraftTestMeta,
+    sealed_payload: &SealedFields,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO credential_jobs
+             (tenant_id, credential_id, id, kind, status, draft_meta, sealed_payload, expires_at)
+         VALUES ($1, $2, $3, 'draft_test', 'queued', $4, $5, now() + interval '2 minutes')",
+    )
+    .bind(tenant)
+    .bind(credential_id)
+    .bind(id)
+    .bind(Json(draft_meta))
+    .bind(Json(sealed_payload))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Pin the key from this credential's test and queue the retry in one statement.
 /// A second approval cannot replace the pin, including when tests race.
 pub async fn approve_sftp_host_key(
@@ -161,7 +192,7 @@ pub async fn approve_sftp_host_key(
                 AND EXISTS (
                     SELECT 1 FROM credential_jobs j
                      WHERE j.tenant_id = $1 AND j.credential_id = $2 AND j.id = $3
-                       AND j.kind = 'test' AND j.status = 'failed' AND j.expires_at > now()
+                       AND j.kind IN ('test', 'draft_test') AND j.status = 'failed' AND j.expires_at > now()
                        AND j.sftp_host_key_fingerprint = $4
                 )
               RETURNING c.tenant_id, c.id
@@ -259,8 +290,16 @@ pub async fn callback(
 
 pub async fn status(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<Option<Status>> {
     Ok(sqlx::query_as(
-        "SELECT CASE WHEN status = 'awaiting_callback' AND expires_at <= now() THEN 'failed' ELSE status END AS status,
-                 CASE WHEN status = 'awaiting_callback' AND expires_at <= now() THEN 'authorization expired' ELSE error END AS error,
+        "SELECT CASE
+                     WHEN status = 'awaiting_callback' AND expires_at <= now() THEN 'failed'
+                     WHEN kind = 'draft_test' AND status = 'queued' AND expires_at <= now() THEN 'failed'
+                     ELSE status
+                 END AS status,
+                 CASE
+                     WHEN status = 'awaiting_callback' AND expires_at <= now() THEN 'authorization expired'
+                     WHEN kind = 'draft_test' AND status = 'queued' AND expires_at <= now() THEN 'connection test expired'
+                     ELSE error
+                 END AS error,
                   models, sftp_host_key_fingerprint
           FROM credential_jobs WHERE tenant_id = $1 AND id = $2 AND kind NOT IN ('database_catalog','mcp_tools')",
     ).bind(tenant).bind(id).fetch_optional(pool).await?)
@@ -269,7 +308,7 @@ pub async fn status(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<Option<Stat
 pub async fn claim(pool: &PgPool) -> Result<Option<Job>> {
     sqlx::query(
         "UPDATE credential_jobs SET status = 'failed', error = 'credential worker stopped before completing the operation',
-             sealed_payload = '{}', finished_at = now()
+             sealed_payload = '{}', draft_meta = NULL, finished_at = now()
          WHERE status = 'running' AND started_at < now() - interval '90 seconds' AND attempts >= 3",
     ).execute(pool).await?;
     Ok(sqlx::query_as(
@@ -277,11 +316,11 @@ pub async fn claim(pool: &PgPool) -> Result<Option<Job>> {
          WHERE id = (
              SELECT id FROM credential_jobs
               WHERE (status = 'queued' OR (status = 'running' AND started_at < now() - interval '90 seconds' AND attempts < 3))
-                AND (kind NOT IN ('database_catalog','mcp_tools') OR expires_at > now())
+                AND (kind NOT IN ('database_catalog','mcp_tools','draft_test') OR expires_at > now())
              ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1
          )
           RETURNING id, tenant_id, credential_id, kind, attempts, redirect_uri, sealed_payload,
-                     model_list_embeddings, database_catalog_request, credential_version",
+                     model_list_embeddings, database_catalog_request, credential_version, draft_meta",
     ).fetch_optional(pool).await?)
 }
 
@@ -295,7 +334,7 @@ pub async fn finish_mcp_tools(pool: &PgPool, job: &Job, tools: &[serde_json::Val
 pub async fn finish(pool: &PgPool, job: &Job, error: Option<&str>) -> Result<()> {
     sqlx::query(
         "UPDATE credential_jobs SET status = CASE WHEN $4::text IS NULL THEN 'succeeded' ELSE 'failed' END,
-             error = $4, sealed_payload = '{}', finished_at = now()
+             error = $4, sealed_payload = '{}', draft_meta = NULL, finished_at = now()
          WHERE tenant_id = $1 AND id = $2 AND attempts = $3 AND status = 'running'",
     ).bind(job.tenant_id).bind(job.id).bind(job.attempts).bind(error).execute(pool).await?;
     Ok(())
@@ -309,9 +348,9 @@ pub async fn finish_sftp_host_key_discovery(
     sqlx::query(
         "UPDATE credential_jobs
             SET status = 'failed', error = 'SFTP server host key is untrusted; verify its fingerprint',
-                sftp_host_key_fingerprint = $4, finished_at = now(),
-                expires_at = now() + interval '10 minutes'
-          WHERE tenant_id = $1 AND id = $2 AND attempts = $3 AND status = 'running' AND kind = 'test'",
+                sftp_host_key_fingerprint = $4, sealed_payload = '{}', draft_meta = NULL,
+                finished_at = now(), expires_at = now() + interval '10 minutes'
+          WHERE tenant_id = $1 AND id = $2 AND attempts = $3 AND status = 'running' AND kind IN ('test', 'draft_test')",
     )
     .bind(job.tenant_id)
     .bind(job.id)
@@ -366,7 +405,7 @@ pub async fn prune(pool: &PgPool) -> Result<()> {
         "DELETE FROM credential_jobs j USING (
              SELECT tenant_id, id FROM credential_jobs
               WHERE (status = 'awaiting_callback' AND expires_at < now() - interval '1 hour')
-                  OR (kind IN ('database_catalog','mcp_tools') AND expires_at < now())
+                  OR (kind IN ('database_catalog','mcp_tools','draft_test') AND expires_at < now())
                 OR finished_at < now() - interval '1 day'
              ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED
          ) old WHERE j.tenant_id = old.tenant_id AND j.id = old.id",

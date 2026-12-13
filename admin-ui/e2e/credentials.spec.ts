@@ -212,3 +212,54 @@ test('browse credential folders, follow saved flow references, and read Credenti
     await context.close()
   }
 })
+
+test('test connections before saving and while editing a credential', async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('Expected the Playwright base URL')
+  await signIn(page)
+  const fixtureOrigin = 'http://127.0.0.1:18382'
+  await page.getByRole('button', { name: 'New credential' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New credential' })
+  await dialog.getByLabel('Name').fill('Draft tested API')
+  await dialog.getByRole('combobox', { name: 'Type' }).click()
+  await page.getByRole('option', { name: 'HTTP Bearer', exact: true }).click()
+  await dialog.getByLabel('Allowed origin').fill(fixtureOrigin)
+  await dialog.getByLabel('Bearer token', { exact: true }).fill('wrong-token')
+  await dialog.getByLabel('Test endpoint path (optional)').fill('/auth-check')
+
+  await dialog.getByRole('button', { name: 'Test connection' }).click()
+  await expect(dialog.getByRole('status')).toContainText('Connection test failed')
+  await expect(dialog.getByRole('status')).toContainText('401')
+
+  // Editing a field clears the previous test result.
+  await dialog.getByLabel('Bearer token', { exact: true }).fill('fixture-valid-token')
+  await expect(dialog.getByRole('status')).toHaveCount(0)
+
+  await dialog.getByRole('button', { name: 'Test connection' }).click()
+  await expect(dialog.getByRole('status')).toContainText('Connection test passed')
+
+  // Save only after the pre-save connection test passed.
+  await dialog.getByRole('button', { name: 'Save credential' }).click()
+  await expect(dialog).toBeHidden()
+
+  const table = page.getByRole('table')
+  const group = table.getByRole('button', { name: 'HTTP Bearer', exact: true })
+  if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
+  const row = table.getByRole('row').filter({ hasText: 'Draft tested API' })
+  await expect(row).toBeVisible()
+
+  // Edit without saving: test a bad replacement secret, cancel, then verify saved secret still passes.
+  await row.getByRole('button', { name: 'Actions for credential Draft tested API' }).click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  const editDialog = page.getByRole('dialog', { name: 'Edit credential' })
+  await editDialog.getByLabel('Bearer token', { exact: true }).fill('still-wrong')
+  await editDialog.getByRole('button', { name: 'Test connection' }).click()
+  await expect(editDialog.getByRole('status')).toContainText('Connection test failed')
+  await editDialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(editDialog).toBeHidden()
+
+  await row.getByRole('button', { name: 'Actions for credential Draft tested API' }).click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await editDialog.getByRole('button', { name: 'Test connection' }).click()
+  await expect(editDialog.getByRole('status')).toContainText('Connection test passed')
+  await editDialog.getByRole('button', { name: 'Cancel' }).click()
+})

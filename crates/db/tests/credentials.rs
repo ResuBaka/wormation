@@ -365,7 +365,7 @@ async fn ai_model_jobs_preserve_purpose_and_tenant_scope(pool: PgPool) {
             let job = credential_jobs::claim(&pool).await.unwrap().unwrap();
             assert_eq!(job.id, id);
             assert_eq!(job.tenant_id, address.tenant);
-            assert_eq!(job.credential_id, address.credential);
+            assert_eq!(job.credential_id, Some(address.credential));
             assert_eq!(job.model_purpose(), purpose);
             credential_jobs::finish_models(&pool, &job, &["vendor/model".into()])
                 .await

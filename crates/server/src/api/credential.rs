@@ -339,28 +339,7 @@ impl CredentialService for CredentialApi {
             }));
         }
         let verifier = inbound_verifier(kind, &secrets, &public_meta).await?;
-        for field in [
-            "origin",
-            "baseUrl",
-            "authorizationUrl",
-            "tokenUrl",
-            "clientId",
-            "scope",
-            "host",
-            "port",
-            "database",
-            "tls",
-            "bucket",
-            "fingerprint",
-        ] {
-            if let Some(new) = public_meta.get(field)
-                && new != current.public_meta.0.get(field).map_or("", String::as_str)
-            {
-                return Err(Status::invalid_argument(
-                    "create a new credential to change its destination",
-                ));
-            }
-        }
+        check_fixed_fields(&public_meta, &current.public_meta.0)?;
         // An SFTP test may have pinned a key since we read the credential.
         public_meta.remove("fingerprint");
         let sealed_fields = key
@@ -481,6 +460,91 @@ impl CredentialService for CredentialApi {
             .await
             .map_err(db_err)?;
         Ok(Response::new(pb::TestCredentialResponse {
+            job_id: id.to_string(),
+        }))
+    }
+
+    async fn test_draft_credential(
+        &self,
+        req: Request<pb::TestDraftCredentialRequest>,
+    ) -> Result<Response<pb::TestDraftCredentialResponse>, Status> {
+        let principal = auth::principal(&req)?;
+        let tenant = principal.tenant_id;
+        let input = req.into_inner();
+        let kind = descriptor::by_id(&input.r#type)
+            .ok_or_else(|| Status::invalid_argument("unknown credential type"))?;
+        if !kind.testable() {
+            return Err(Status::failed_precondition(
+                "this credential type has no connection test",
+            ));
+        }
+        let pool = &self.state.pool;
+        let current = match input.credential_id.as_deref() {
+            Some(id) => {
+                let address = Address {
+                    tenant,
+                    credential: parse_id(id)?,
+                };
+                let existing = credentials::get(pool, address)
+                    .await
+                    .map_err(db_err)?
+                    .ok_or_else(|| Status::not_found("credential not found"))?;
+                if existing.kind != kind.id {
+                    return Err(Status::invalid_argument(
+                        "credential type cannot be changed",
+                    ));
+                }
+                self.check_key(&existing)?;
+                Some(existing)
+            }
+            None => {
+                if kind.id == oauth::AUTHORIZATION_CODE {
+                    return Err(Status::failed_precondition(
+                        "authorize this credential before testing its connection",
+                    ));
+                }
+                None
+            }
+        };
+        let key = self.key()?;
+        let references = input.external_fields.into_iter().collect();
+        let (mut public_meta, secrets) = kind
+            .split_with_external(
+                input.fields.into_iter().collect(),
+                current.is_none(),
+                &references,
+            )
+            .map_err(invalid_field)?;
+        if let Some(existing) = &current {
+            check_fixed_fields(&public_meta, &existing.public_meta.0)?;
+            public_meta.remove("fingerprint");
+        }
+        let id = Uuid::new_v4();
+        let payload = key
+            .seal_fields(
+                Address {
+                    tenant,
+                    credential: id,
+                },
+                &secrets,
+            )
+            .map_err(|_| Status::internal("credential encryption failed"))?;
+        let draft_meta = credential_jobs::DraftTestMeta {
+            kind: kind.id.into(),
+            public_meta,
+            external_fields: references,
+        };
+        credential_jobs::draft_test(
+            pool,
+            tenant,
+            current.as_ref().map(|existing| existing.id),
+            id,
+            &draft_meta,
+            &payload,
+        )
+        .await
+        .map_err(db_err)?;
+        Ok(Response::new(pb::TestDraftCredentialResponse {
             job_id: id.to_string(),
         }))
     }
@@ -748,6 +812,35 @@ fn invalid_field(err: Error) -> Status {
     Status::invalid_argument(err.to_string())
 }
 
+fn check_fixed_fields(
+    incoming: &credentials::PublicMeta,
+    current: &credentials::PublicMeta,
+) -> Result<(), Status> {
+    for field in [
+        "origin",
+        "baseUrl",
+        "authorizationUrl",
+        "tokenUrl",
+        "clientId",
+        "scope",
+        "host",
+        "port",
+        "database",
+        "tls",
+        "bucket",
+        "fingerprint",
+    ] {
+        if let Some(new) = incoming.get(field)
+            && new != current.get(field).map_or("", String::as_str)
+        {
+            return Err(Status::invalid_argument(
+                "create a new credential to change its destination",
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn require_flow_usage(principal: &auth::Principal) -> Result<(), Status> {
     if principal.allows(Scope::FlowsRead) && principal.allows(Scope::FlowsWrite) {
         Ok(())
@@ -965,6 +1058,192 @@ mod tests {
             .job_id;
         let job = credential_jobs::claim(&pool).await.unwrap().unwrap();
         assert_eq!(job.id.to_string(), id);
-        assert_eq!(job.credential_id, address.credential);
+        assert_eq!(job.credential_id, Some(address.credential));
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn draft_credential_test_validates_scope_and_enqueues_job(pool: PgPool) {
+        let tenant_id = DEFAULT_TENANT_ID;
+        let user = users::create(&pool, tenant_id, "draft@example.invalid", "Draft", "unused")
+            .await
+            .unwrap();
+        let key = OpenKey::generate();
+        let api = CredentialApi::new(AppState {
+            pool: pool.clone(),
+            registry: wormation_nodes::Registry::with_builtins(&Default::default()),
+            plugins: Default::default(),
+            events: wormation_app::events::RunEvents::start(pool.clone()),
+            login_limiter: Arc::new(wormation_auth::RateLimiter::new(
+                10,
+                Duration::from_secs(60),
+            )),
+            credential_key: Some(Arc::new(key.public())),
+            oauth_redirect: None,
+            oidc: None,
+            public_url: None,
+            webhook_max_body_bytes: 1024,
+            editor_trace_detail: false,
+            webhook_auth_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+            github_signing_keys: Default::default(),
+            node_preview_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+        });
+        let req = |body: pb::TestDraftCredentialRequest, tenant: Uuid| {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(auth::Principal {
+                user_id: Some(user.id),
+                tenant_id: tenant,
+                email: user.email.clone(),
+                display_name: user.display_name.clone(),
+                api_token: None,
+                role: wormation_auth::Role::Admin,
+                super_admin: false,
+            });
+            req
+        };
+
+        // Unsaved OAuth authorization-code credential must be authorized first.
+        let oauth_err = api
+            .test_draft_credential(req(
+                pb::TestDraftCredentialRequest {
+                    r#type: oauth::AUTHORIZATION_CODE.into(),
+                    fields: HashMap::new(),
+                    external_fields: HashMap::new(),
+                    credential_id: None,
+                },
+                tenant_id,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(oauth_err.code(), tonic::Code::FailedPrecondition);
+
+        // Non-testable type is rejected.
+        let webhook_err = api
+            .test_draft_credential(req(
+                pb::TestDraftCredentialRequest {
+                    r#type: "webhookBearer".into(),
+                    fields: HashMap::from([("token".into(), "a-long-webhook-secret".into())]),
+                    external_fields: HashMap::new(),
+                    credential_id: None,
+                },
+                tenant_id,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(webhook_err.code(), tonic::Code::FailedPrecondition);
+
+        // Valid unsaved HTTP Bearer draft test queues a draft_test job without creating a credential.
+        let job_id = api
+            .test_draft_credential(req(
+                pb::TestDraftCredentialRequest {
+                    r#type: "httpBearer".into(),
+                    fields: HashMap::from([
+                        ("origin".into(), "https://api.example.invalid".into()),
+                        ("token".into(), "unsaved-secret-token".into()),
+                        ("testPath".into(), "/v1/me".into()),
+                    ]),
+                    external_fields: HashMap::new(),
+                    credential_id: None,
+                },
+                tenant_id,
+            ))
+            .await
+            .unwrap()
+            .into_inner()
+            .job_id;
+        assert!(
+            credentials::list(&pool, tenant_id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+        assert_eq!(job.id.to_string(), job_id);
+        assert_eq!(job.kind, "draft_test");
+        assert_eq!(job.credential_id, None);
+        let opened = key
+            .open_fields(job.payload(), &job.sealed_payload.0)
+            .unwrap();
+        assert_eq!(opened.get("token"), Some("unsaved-secret-token"));
+        credential_jobs::finish(&pool, &job, None).await.unwrap();
+
+        // Create a saved credential and verify edit draft test checks destination and tenant.
+        let address = Address {
+            tenant: tenant_id,
+            credential: Uuid::new_v4(),
+        };
+        let secrets =
+            SecretFields::from_strings(BTreeMap::from([("token".into(), "saved-secret".into())]));
+        credentials::create(
+            &pool,
+            credentials::Create {
+                address,
+                owner: user.id,
+                name: "Saved HTTP",
+                kind: "httpBearer",
+                key_id: &key.public().id(),
+                sealed_fields: &key.public().seal_fields(address, &secrets).unwrap(),
+                public_meta: &BTreeMap::from([(
+                    "origin".into(),
+                    "https://api.example.invalid".into(),
+                )]),
+                inbound_verifier: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        let dest_err = api
+            .test_draft_credential(req(
+                pb::TestDraftCredentialRequest {
+                    r#type: "httpBearer".into(),
+                    fields: HashMap::from([(
+                        "origin".into(),
+                        "https://other.example.invalid".into(),
+                    )]),
+                    external_fields: HashMap::new(),
+                    credential_id: Some(address.credential.to_string()),
+                },
+                tenant_id,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(dest_err.code(), tonic::Code::InvalidArgument);
+
+        let foreign_err = api
+            .test_draft_credential(req(
+                pb::TestDraftCredentialRequest {
+                    r#type: "httpBearer".into(),
+                    fields: HashMap::from([("testPath".into(), "/check".into())]),
+                    external_fields: HashMap::new(),
+                    credential_id: Some(address.credential.to_string()),
+                },
+                Uuid::new_v4(),
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(foreign_err.code(), tonic::Code::NotFound);
+
+        let edit_job_id = api
+            .test_draft_credential(req(
+                pb::TestDraftCredentialRequest {
+                    r#type: "httpBearer".into(),
+                    fields: HashMap::from([("testPath".into(), "/check".into())]),
+                    external_fields: HashMap::new(),
+                    credential_id: Some(address.credential.to_string()),
+                },
+                tenant_id,
+            ))
+            .await
+            .unwrap()
+            .into_inner()
+            .job_id;
+        let edit_job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+        assert_eq!(edit_job.id.to_string(), edit_job_id);
+        assert_eq!(edit_job.credential_id, Some(address.credential));
+        assert_eq!(
+            edit_job.draft_meta.as_ref().unwrap().0.public_meta["testPath"],
+            "/check"
+        );
     }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { ArrowRight, Cable, Database, Trash2, Undo2 } from '@lucide/vue'
 import { errorMessage, flowClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -86,6 +86,8 @@ watchEffect(cleanup => {
 const filter = ref('All')
 const pasted = ref('')
 const targetRevision = ref(0)
+const editingTargets = ref(false)
+const showTargetSetup = computed(() => editingTargets.value || !fields.value.target.length)
 const rows = ref<unknown[]>([])
 const results = ref<unknown[]>([])
 const message = ref('')
@@ -138,6 +140,7 @@ function start() {
     if (!Array.isArray(sources) && rule.from && !fields.value.source.some(f => key(f.path) === key(rule.from ?? []))) fields.value.source.push({ path: rule.from, type: 'unknown' })
   }
   selected.value = refresh.value = undefined
+  editingTargets.value = false
   focused.value = ''
   search.value = { source: '', target: '' }
   filter.value = 'All'
@@ -171,6 +174,7 @@ function connect(target: Field) {
   selected.value = undefined
 }
 function addTarget(field: Field) {
+  editingTargets.value = true
   fields.value.target.push(field)
   filter.value = 'All'
   search.value.target = ''
@@ -184,6 +188,14 @@ function useSchema(side: Side, next: Field[]) {
     filter.value = 'All'
     search.value.target = ''
     targetRevision.value++
+    editingTargets.value = false
+    void nextTick(() => {
+      const pane = board.value?.querySelector<HTMLElement>('[aria-label="Target fields"]')
+      if (!pane) return
+      pane.scrollTop = 0
+      pane.focus({ preventScroll: true })
+      pane.scrollIntoView?.({ block: 'nearest' })
+    })
   }
 }
 function importTargets(next: Field[]) {
@@ -446,11 +458,23 @@ function chooseTable(side: Side, event: Event) {
         <section
           v-for="side in sides"
           :key="side"
+          :aria-label="side === 'target' ? 'Target fields' : 'Source fields'"
+          :tabindex="side === 'target' ? -1 : undefined"
           :class="{ 'lg:order-3': side === 'target' }"
         >
-          <h3>{{ side === 'source' ? 'Source' : 'Target' }} · {{ fields[side].length }}</h3>
+          <div class="flex items-center justify-between gap-2">
+            <h3>{{ side === 'source' ? 'Source' : 'Target' }} · {{ fields[side].length }}</h3>
+            <button
+              v-if="side === 'target' && fields.target.length"
+              class="text-xs font-medium text-primary hover:underline"
+              :aria-expanded="showTargetSetup"
+              @click="editingTargets = !editingTargets"
+            >
+              {{ editingTargets ? 'Hide setup' : 'Add or load fields' }}
+            </button>
+          </div>
           <details
-            v-if="side === 'target' && !destinations.length"
+            v-if="side === 'target' && showTargetSetup && !destinations.length"
             :open="!fields.target.length || !!missingSetup"
             class="rounded-md bg-muted/60 p-2 text-xs leading-relaxed"
           >
@@ -470,13 +494,13 @@ function chooseTable(side: Side, event: Event) {
             </p>
           </details>
           <p
-            v-else-if="side === 'target'"
+            v-else-if="side === 'target' && showTargetSetup"
             class="text-xs text-muted-foreground"
           >
             Load columns from a connected database node or define your own fields below.
           </p>
           <select
-            v-if="context?.tables.some(t => t.direction === side)"
+            v-if="(side === 'source' || showTargetSetup) && context?.tables.some(t => t.direction === side)"
             :aria-label="`${side} table`"
             @change="chooseTable(side, $event)"
           >
@@ -493,7 +517,7 @@ function chooseTable(side: Side, event: Event) {
           </select>
           <TargetFields
             v-if="side === 'target'"
-            v-show="refresh?.side !== 'target'"
+            v-show="showTargetSetup && refresh?.side !== 'target'"
             :key="targetRevision"
             :fields="fields.target"
             :selected="selected"
@@ -539,7 +563,7 @@ function chooseTable(side: Side, event: Event) {
             </Button>
           </details>
           <p
-            v-if="side === 'target' && fields.target.length"
+            v-if="side === 'target' && fields.target.length && showTargetSetup"
             class="border-t pt-2 text-xs text-muted-foreground"
           >
             {{ selected ? `Choose a field for ${label(selected.path)}.` : 'Select a source, then a target below, or use Auto-map.' }}

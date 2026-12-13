@@ -9,7 +9,14 @@ import { expressionInputPage } from '../dataMapping'
 import MappingEditor from './MappingEditor.vue'
 import { aiCandidates, discover, key, mappingContext, matchFields, type Table } from './mapping'
 
-vi.mock('@/api/client', () => ({ flowClient: { previewMapping: vi.fn(), suggestMapping: vi.fn() }, errorMessage: String }))
+vi.mock('@/api/client', () => ({
+  flowClient: { previewMapping: vi.fn(), suggestMapping: vi.fn() },
+  credentialClient: {
+    beginDatabaseCatalog: async () => ({ jobId: 'columns' }),
+    getDatabaseCatalog: async () => ({ status: 'succeeded', names: ['customer_id', 'address'], columns: [] }),
+  },
+  errorMessage: String,
+}))
 enableAutoUnmount(afterEach)
 const sources = discover([{ email: 'private', customer_id: '007', surname: 'L.' }])
 const targets = discover([{ email: '', customerId: '', familyName: '' }])
@@ -27,6 +34,7 @@ test('exact paths win, normalized matches are reviewable and ambiguous or genera
 
 function editor(tables: Table[] = [], unconfiguredOutputs: string[] = []) {
   const wrapper = mount(MappingEditor, {
+    attachTo: document.body,
     props: { nodeId: 'map', runId: 'r', config: { version: 1, rules: [], targets } },
     global: {
       provide: {
@@ -86,6 +94,7 @@ test('schema refresh needs confirmation and exposes broken connections', async (
   await click('Edit field mapping')
   await wrapper.get('[data-end=\'source["email"]\'] button').trigger('click')
   await wrapper.get('[data-end=\'target["email"]\'] button').trigger('click')
+  await click('Add or load fields')
   await click('From example')
   await wrapper.get('#target-example').setValue('{"address":""}')
   await click('Review replacement')
@@ -121,11 +130,33 @@ test('explains database discovery and supports a typed target without JSON or a 
 test('shows the operation to fix or the connected table picker', async () => {
   const incomplete = editor([], ['Destination DB'])
   await incomplete.click('Edit field mapping')
+  await incomplete.click('Add or load fields')
   expect(incomplete.wrapper.text()).toContain('Set Destination DB to Insert row or Upsert row')
   const ready = editor([{ id: 'out', name: 'Write', config: { relation: 'customers' }, direction: 'target' }])
   await ready.click('Edit field mapping')
+  await ready.click('Add or load fields')
   expect(ready.wrapper.get('[aria-label="target table"]').text()).toContain('customers')
   expect(ready.wrapper.text()).not.toContain('connect the Map Fields output')
+})
+
+test('using a table schema returns to the first target column with setup collapsed', async () => {
+  const { wrapper, click } = editor([{ id: 'out', name: 'Write', direction: 'target',
+    config: { credential: 'db', namespace: 'public', relation: 'customers' } }])
+  await click('Edit field mapping')
+  const pane = wrapper.get('[aria-label="Target fields"]')
+  await pane.get('[aria-label="Search target"]').setValue('email')
+  await click('Add or load fields')
+  pane.element.scrollTop = 200
+  await pane.get('[aria-label="target table"]').setValue('out')
+  await flushPromises()
+  await click('Use schema')
+  await flushPromises()
+  expect(pane.element.scrollTop).toBe(0)
+  expect(pane.get('[data-end]').text()).toContain('customer_id')
+  expect(pane.find('[aria-label="target table"]').exists()).toBe(false)
+  expect(pane.get('[aria-label="Target data type"]').isVisible()).toBe(false)
+  await click('Add or load fields')
+  expect(pane.get('[aria-label="target table"]').text()).toContain('customers')
 })
 
 test('example JSON shows detected paths and keeps example values out of the mapping', async () => {

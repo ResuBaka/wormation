@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
-- Define Map Fields targets by name and data type, preview fields from example JSON, and see how to connect a database for column discovery.
+- Define Map Fields targets by name and data type, preview fields from example JSON, and see how to connect a database for column discovery. Applying a target schema now brings the first columns into view.
 - The XML **Values** output of **Format Parser** and **Parse XML** keeps source prefixes such as `xhtml:link`, includes explicit `xmlns` declarations, and puts attributes directly on element objects unless they share a key with a child. Update mappings that use braced namespace keys, stripped prefixes, or `@attributes` for fields without a collision.
 
 ### Fixed

@@ -71,6 +71,7 @@ export default {
       id: 'map-fields',
       steps: [
         'For database columns, connect the output of Map Fields directly to a PostgreSQL, MySQL or MariaDB node. Set that node to Insert row or Upsert row and select a table. Reopen Edit field mapping, choose Load target columns from a table and review the columns before choosing Use schema.',
+        'Use schema brings the first target columns into view. Choose Add or load fields beside Target to refresh the table or add more fields.',
         'Without a database, choose Add field under Target. Enter the output name and choose its data type. Select a source first to add and connect in one step. Keep source type preserves values such as “007”.',
         'Alternatively, choose From example and paste a JSON record shaped like the output you want. Review the detected fields. Only names and types are used, not example values.',
         'Choose Auto-map to match names locally. Review types and tick the connections to keep. To connect a field manually, drag it to its target or select the source and then the target with Enter.',

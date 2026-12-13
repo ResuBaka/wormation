@@ -25,6 +25,12 @@ const showStub = (port: string) => !!quickAdd?.enabled.value && !quickAdd.connec
 const type = computed(() => flows.typeMap.get(props.data.type))
 const name = computed(() => props.data.name || type.value?.displayName || props.data.type)
 const isNote = computed(() => props.data.type === 'core.note')
+const conversion = computed(() => {
+  const { format, targetFormat } = props.data.config
+  if (props.data.type !== 'core.parseDocument' || typeof format !== 'string') return ''
+  const target = typeof targetFormat === 'string' && targetFormat !== 'value' ? `${targetFormat.toUpperCase()} text` : 'Value'
+  return `${format.toUpperCase()} → ${target}`
+})
 // The icon color shows the node's category, the glyph shows its identity.
 const accent = computed(() => type.value ? categoryStyle(type.value.category).accent : undefined)
 const inputs = computed(() => inputPorts(type.value, props.data.config))
@@ -192,7 +198,7 @@ watch(
         class="node-id"
         :title="id"
       >
-        {{ id }}
+        {{ conversion || id }}
       </div>
       <div
         v-if="data.disabled"

@@ -1101,6 +1101,34 @@ impl FlowService for FlowApi {
         Ok(Response::new(super::expressions::catalog()))
     }
 
+    async fn preview_document(
+        &self,
+        req: Request<pb::PreviewDocumentRequest>,
+    ) -> Result<Response<pb::PreviewDocumentResponse>, Status> {
+        auth::tenant(&req)?;
+        let input = req.into_inner();
+        let mut config = serde_json::json!({"format":input.format});
+        for (key, value) in [
+            ("outputFormat", input.output_format),
+            ("targetFormat", input.target_format),
+            ("targetXmlShape", input.target_xml_shape),
+        ] {
+            if !value.is_empty() {
+                config[key] = value.into();
+            }
+        }
+        let result = wormation_app::document_preview::preview(config, input.text)
+            .await
+            .map_err(Status::invalid_argument)?;
+        Ok(Response::new(pb::PreviewDocumentResponse {
+            data_json: result["data"]["text"].as_str().unwrap_or_default().into(),
+            data_truncated: result["data"]["truncated"] == true,
+            output_json: result["output"]["text"].as_str().unwrap_or_default().into(),
+            output_truncated: result["output"]["truncated"] == true,
+            error: result["error"].as_str().unwrap_or_default().into(),
+        }))
+    }
+
     async fn preview_expression(
         &self,
         req: Request<pb::PreviewExpressionRequest>,

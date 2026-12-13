@@ -44,6 +44,7 @@ service FlowService {
   rpc CancelTriggerSample(CancelTriggerSampleRequest) returns (CancelTriggerSampleResponse);
   rpc ListExpressionFunctions(ListExpressionFunctionsRequest) returns (ListExpressionFunctionsResponse);
   rpc PreviewExpression(PreviewExpressionRequest) returns (PreviewExpressionResponse);
+  rpc PreviewDocument(PreviewDocumentRequest) returns (PreviewDocumentResponse);
 }
 
 message ListPublishedFleetRequest {
@@ -188,6 +189,22 @@ message ExpressionInputSample {
   string source_node_id = 1;
   string source_port = 2;
   uint32 offset = 3;
+}
+
+message PreviewDocumentRequest {
+  string format = 1;
+  string output_format = 2;
+  string target_format = 3;
+  string target_xml_shape = 4;
+  string text = 5;
+}
+
+message PreviewDocumentResponse {
+  string data_json = 1;
+  bool data_truncated = 2;
+  string output_json = 3;
+  bool output_truncated = 4;
+  string error = 5;
 }
 
 message PreviewExpressionRequest {

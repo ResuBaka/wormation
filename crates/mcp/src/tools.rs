@@ -633,6 +633,35 @@ impl Page {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct DocumentPreview {
+    /// Format Parser settings: format, outputFormat, targetFormat and targetXmlShape.
+    config: Value,
+    /// Resolved source text (not a template).
+    text: String,
+}
+
+impl DocumentPreview {
+    async fn run(self) -> Tool {
+        let mut value = wormation_app::document_preview::preview(self.config, self.text)
+            .await
+            .map_err(|error| ErrorData::invalid_params(error, None))?;
+        // MCP's total response budget includes both panes and JSON escaping.
+        while value.to_string().len() > RESPONSE_LIMIT {
+            let pane = ["data", "output"]
+                .into_iter()
+                .max_by_key(|key| value[*key]["text"].as_str().map_or(0, str::len))
+                .unwrap();
+            let Some(text) = value[pane]["text"].as_str().filter(|s| !s.is_empty()) else {
+                break;
+            };
+            value[pane] =
+                json!({"text": &text[..text.floor_char_boundary(text.len()/2)], "truncated":true});
+        }
+        output(value)
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct NodeType {
     /// The node type ID returned by list_node_types, for example core.set.
     r#type: String,
@@ -2335,6 +2364,19 @@ impl Mcp {
     }
 
     #[tool(
+        description = "Preview Format Parser data and optional document output without running a flow. Display JSON is capped at 64 KiB per pane.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn preview_document(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<DocumentPreview>,
+    ) -> Tool {
+        tenant(&parts, Scope::FlowsRead)?;
+        input.run().await
+    }
+
+    #[tool(
         description = "Validate a draft graph, including node types, ports, trigger configuration, and credential reference syntax, without saving it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -3064,5 +3106,34 @@ impl Mcp {
             "next_node_offset": (node_end < definition.nodes.len()).then_some(node_end),
             "next_edge_offset": (edge_end < definition.edges.len()).then_some(edge_end),
         })
+    }
+}
+
+#[cfg(test)]
+mod document_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn preview_preserves_strings_and_bounds_combined_response() {
+        let preview = |text: String| DocumentPreview {
+            config: json!({"format":"yaml","targetFormat":"json"}),
+            text,
+        };
+        let result = preview("id: \"007\"".into())
+            .run()
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        let item: Value = serde_json::from_str(result["output"]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(item["text"], r#"{"id":"007"}"#);
+        let large = preview(format!("name: {}", "é".repeat(30000)))
+            .run()
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(large["data"]["truncated"], true);
+        assert!(large.to_string().len() <= RESPONSE_LIMIT);
     }
 }

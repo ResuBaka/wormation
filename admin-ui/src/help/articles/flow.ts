@@ -67,6 +67,16 @@ export default {
       }],
     },
     {
+      title: 'Convert a document',
+      id: 'convert-document',
+      steps: [
+        'Open Format Parser → Source → Data → Output. Choose the source format and set Text to the document or an expression such as {{ $json.body }}.',
+        'Select an input item or paste a temporary sample. Choose Preview to inspect typed values. Click a field name to copy its path.',
+        'Keep Structured value to work with fields, or choose a text format and preview again. Show next item reveals the envelope: read {{ $json.text }} downstream.',
+        'If the output shape is incompatible, map the structured data before Write Document. Apply settings saves the configuration, never the temporary sample.',
+      ],
+    },
+    {
       title: 'Filter rows in an Internal Table node',
       id: 'internal-table-filters',
       steps: [

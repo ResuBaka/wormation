@@ -24,6 +24,8 @@ import { conversationSessionKey } from './workflowChat'
 
 const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptField.vue'))
 const AgentLibrary = defineAsyncComponent(() => import('./fields/AgentLibrary.vue'))
+const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vue'))
+const documentOpen = ref(false)
 const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean }>()
 const emit = defineEmits<{ 'update:config': [Config] }>()
 
@@ -59,6 +61,11 @@ const canSetChatMemory = computed(() => {
 })
 
 function set(name: string, v: unknown) {
+  if (props.nodeType?.type === 'core.parseDocument' && name === 'targetFormat' && v === 'xml'
+    && props.config.format === 'xml' && !props.config.targetXmlShape) {
+    change({ targetFormat: v, targetXmlShape: props.config.outputFormat ?? 'values' })
+    return
+  }
   emit('update:config', { ...props.config, [name]: v })
 }
 
@@ -148,6 +155,21 @@ function applyJson() {
         @update:model-value="emit('update:config', $event)"
       />
       <template v-else-if="!showJson">
+        <Button
+          v-if="nodeType?.type === 'core.parseDocument'"
+          variant="outline"
+          @click="documentOpen = true"
+        >
+          Source → Data → Output
+        </Button>
+        <DocumentFlow
+          v-if="documentOpen && nodeType?.type === 'core.parseDocument'"
+          :config="config"
+          :node-id="nodeId"
+          :run-id="runId"
+          @close="documentOpen = false"
+          @apply="change"
+        />
         <p
           v-if="visible.length === 0"
           class="muted"

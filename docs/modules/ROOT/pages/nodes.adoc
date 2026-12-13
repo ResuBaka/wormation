@@ -578,8 +578,17 @@ the node's normal per-item error policy.
 Select a *Source format* and set *Text* to a document or map a string such as `{{ $json.body }}` from an upstream item.
 To pass a document containing literal expression delimiters such as `{{ name }}`, map it from an item so the document itself is read verbatim.
 For HTTP responses, set HTTP Request's *Response format* to *Text*.
-Each successful input emits the parsed value itself as one item, in input order. An array stays one item.
+The default *Structured value* emits the parsed value itself as one item, in input order. An array stays one item.
 Use `{{ $json }}` for the whole value or map a field directly, for example `{{ $json.order }}`.
+
+Choose a text output to convert in one step and read `{{ $json.text }}` downstream.
+The `targetFormat` setting is `value` (default), `json`, `yaml`, `xml`, `html` or `css`.
+The same shape checks and limits as *Write Document* apply. For XML choose `values` or `tree`
+independently for parsing (`outputFormat`) and writing (`targetXmlShape`).
+Use *Source → Data → Output* to preview an input item or temporary pasted document.
+*Show next item* reveals the text envelope. The preview displays up to 64 KiB per pane.
+MCP `preview_document` accepts resolved `text` and parser `config` with flow read access.
+If the target cannot represent the parsed shape, map the data before a separate *Write Document* step.
 
 [cols="1,3"]
 |===

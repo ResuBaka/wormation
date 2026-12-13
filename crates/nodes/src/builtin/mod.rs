@@ -17,7 +17,7 @@ pub(crate) mod http_auth;
 mod internal_table;
 mod lorem_ipsum;
 mod merge;
-mod parsers;
+pub(crate) mod parsers;
 mod screen_text;
 mod set;
 mod shell;

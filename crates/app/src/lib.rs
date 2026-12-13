@@ -2,6 +2,7 @@ pub mod agent_library;
 pub mod bundles;
 pub mod credential_inventory;
 pub mod database_catalog;
+pub mod document_preview;
 pub mod environments;
 pub mod events;
 pub mod flow_directory;

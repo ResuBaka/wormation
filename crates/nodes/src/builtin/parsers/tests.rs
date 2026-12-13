@@ -23,6 +23,41 @@ fn json_preserves_values_and_rejects_trailing_data() {
     assert!(parse("{\"private\": }").unwrap_err().contains("line 1"));
 }
 
+#[tokio::test]
+async fn conversion_matches_writer_and_preserves_data_on_preview_error() {
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let node = registry.get("core.parseDocument").unwrap();
+    for (source, target, text) in [
+        ("yaml", "json", "id: \"007\"\nactive: true"),
+        ("json", "yaml", r#"{"id":"007"}"#),
+        ("xml", "xml", r#"<root id="1">before<b/>after</root>"#),
+        ("html", "json", "<p>Hello</p>"),
+        ("css", "yaml", "p { color: red; }"),
+    ] {
+        let config = json!({"format":source,"targetFormat":target,"text":text,"outputFormat":"tree","targetXmlShape":"tree"});
+        let value = parse_document(&registry, source, "tree", text).await;
+        let expected = write_document(&registry, target, "tree", value).await;
+        let result = node.execute(ctx(&config, vec![json!({})])).await.unwrap();
+        assert_eq!(port(result, MAIN), vec![json!({"text":expected})]);
+        let preview = super::preview_document(&config, text).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(preview["output"]["text"].as_str().unwrap()).unwrap(),
+            json!({"text":expected})
+        );
+    }
+    let preview = super::preview_document(
+        &json!({"format":"css","targetFormat":"html"}),
+        "p { color: red; }",
+    )
+    .unwrap();
+    assert!(preview["data"]["text"].is_string());
+    assert!(preview["error"].as_str().unwrap().contains("HTML"));
+    assert!(
+        node.check_config(&json!({"format":"json","targetFormat":"invalid"}))
+            .is_err()
+    );
+}
+
 #[test]
 fn yaml_uses_the_core_schema_and_rejects_unrepresentable_documents() {
     let parsed = yaml::parse(

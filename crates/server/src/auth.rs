@@ -123,6 +123,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/ListExpressionFunctions"
         | "/wormation.v1.VersionService/ListVersions"
         | "/wormation.v1.VersionService/CompareVersions"
+        | "/wormation.v1.FlowService/PreviewDocument"
         | "/wormation.v1.FlowService/PreviewExpression" => scoped(Scope::FlowsRead),
         "/wormation.v1.FlowService/ListPublishedFleet" => {
             scoped(Scope::FlowsRead) && scoped(Scope::RunsRead)

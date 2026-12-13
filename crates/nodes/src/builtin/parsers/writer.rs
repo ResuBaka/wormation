@@ -23,7 +23,7 @@ const SHAPE_ERROR: &str = "input does not match the target document shape";
 pub(super) struct WriteDocument;
 
 #[derive(Clone, Copy)]
-struct Writer {
+pub(super) struct Writer {
     format: Format,
     tree: bool,
 }
@@ -37,6 +37,24 @@ pub(in crate::builtin) fn write_json(value: &Value) -> ParseResult<String> {
 }
 
 impl Writer {
+    pub(super) fn target(config: &Value) -> Result<Option<Self>, &'static str> {
+        let Some(target) = config.get("targetFormat") else {
+            return Ok(None);
+        };
+        if target == "value" {
+            return Ok(None);
+        }
+        let format = Format::from_config(&json!({"format":target}), "select a Target format")?;
+        let tree = format == Format::Xml && xml_tree(config, "targetXmlShape")?;
+        Ok(Some(Self { format, tree }))
+    }
+
+    pub(super) fn convert(self, value: &Value) -> ParseResult<Value> {
+        self.write(value)
+            .map(|text| object([("text", Value::String(text))]))
+            .map_err(|error| format!("write {}: {error}", self.format.label()))
+    }
+
     fn from_config(config: &Value) -> Result<Self, &'static str> {
         let format = Format::from_config(config, "select a Target format")?;
         let tree = format == Format::Xml && xml_tree(config, "inputFormat")?;

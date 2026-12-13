@@ -183,7 +183,25 @@ impl Node for ParserNode {
             None => {
                 fields.insert(0, format_field("Source format"));
                 fields.push(schema::show_if(xml_field(), "format", &["xml"]));
-                "Parse JSON, YAML, XML, HTML, or CSS text into a JSON value.".into()
+                fields.push(schema::select(
+                    "targetFormat",
+                    "Output",
+                    &[
+                        ("value", "Structured value"),
+                        ("json", "JSON text"),
+                        ("yaml", "YAML text"),
+                        ("xml", "XML text"),
+                        ("html", "HTML text"),
+                        ("css", "CSS text"),
+                    ],
+                    "value",
+                ));
+                fields.push(schema::show_if(
+                    xml_shape_field("targetXmlShape", "XML writer shape"),
+                    "targetFormat",
+                    &["xml"],
+                ));
+                "Parse or convert JSON, YAML, XML, HTML or CSS into a structured value or document text.".into()
             }
         };
         let mut schema = schema::form(fields);
@@ -197,6 +215,9 @@ impl Node for ParserNode {
 
     fn check_config(&self, config: &Value) -> Result<(), String> {
         self.format(config)?.parser(config)?;
+        if self.format.is_none() {
+            writer::Writer::target(config)?;
+        }
         Ok(())
     }
 
@@ -209,6 +230,11 @@ impl Node for ParserNode {
         let format = self.format(ctx.config).map_err(config_error)?;
         let parse = format.parser(ctx.config).map_err(config_error)?;
         let legacy = self.format.is_some();
+        let writer = if legacy {
+            None
+        } else {
+            writer::Writer::target(ctx.config).map_err(config_error)?
+        };
         execute_items(
             ctx,
             format,
@@ -232,6 +258,8 @@ impl Node for ParserNode {
                 let value = parse(text.strip_prefix('\u{feff}').unwrap_or(&text))?;
                 let item = if legacy {
                     object([("parsed", value)])
+                } else if let Some(writer) = writer {
+                    writer.convert(&value)?
                 } else {
                     value
                 };
@@ -240,6 +268,31 @@ impl Node for ParserNode {
         )
         .await
     }
+}
+
+pub fn preview_document(config: &Value, text: &str) -> Result<Value, String> {
+    check_text_size(text)?;
+    let format = Format::from_config(config, "select a Source format")?;
+    let parse = format.parser(config)?;
+    let writer = writer::Writer::target(config)?;
+    let data = parse(text.strip_prefix('\u{feff}').unwrap_or(text))
+        .map_err(|error| format!("parse {}: {error}", format.label()))?;
+    fn display(value: &Value) -> Result<Value, String> {
+        let mut text = serde_json::to_string(value).map_err(|_| "cannot display document")?;
+        let truncated = text.len() > 65536;
+        if truncated {
+            text.truncate(text.floor_char_boundary(65536));
+        }
+        Ok(json!({"text":text,"truncated":truncated}))
+    }
+    let mut result = json!({"data":display(&data)?});
+    if let Some(writer) = writer {
+        match writer.convert(&data) {
+            Ok(item) => result["output"] = display(&item)?,
+            Err(error) => result["error"] = Value::String(error),
+        }
+    }
+    Ok(result)
 }
 
 impl ParserNode {

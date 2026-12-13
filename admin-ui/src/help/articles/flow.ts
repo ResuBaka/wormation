@@ -70,7 +70,9 @@ export default {
       title: 'Map records between tables',
       id: 'map-fields',
       steps: [
-        'Connect Select Rows → Map Fields → Upsert. Open Edit field mapping. Use Refresh from table on each side and review the columns before choosing Use schema. You can also paste sample JSON or define fields manually.',
+        'For database columns, connect the output of Map Fields directly to a PostgreSQL, MySQL or MariaDB node. Set that node to Insert row or Upsert row and select a table. Reopen Edit field mapping, choose Load target columns from a table and review the columns before choosing Use schema.',
+        'Without a database, choose Add field under Target. Enter the output name and choose its data type. Select a source first to add and connect in one step. Keep source type preserves values such as “007”.',
+        'Alternatively, choose From example and paste a JSON record shaped like the output you want. Review the detected fields. Only names and types are used, not example values.',
         'Choose Auto-map to match names locally. Review types and tick the connections to keep. To connect a field manually, drag it to its target or select the source and then the target with Enter.',
         'To join two names, connect the first name, select the second source field and choose Join with selected field on the rule. Use Missing and null values to omit missing columns that have database defaults.',
         'With the flow assistant enabled, Suggest with AI shows the names and types first. Send schema contacts the provider. Select suggestions and apply them to the draft, or discard them.',

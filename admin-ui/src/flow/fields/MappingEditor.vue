@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
-import { ArrowRight, Trash2, Undo2 } from '@lucide/vue'
+import { ArrowRight, Cable, Database, Trash2, Undo2 } from '@lucide/vue'
 import { errorMessage, flowClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { editorAssistant } from '../assistant'
 import { expressionInputPage } from '../dataMapping'
 import type { Config } from '../schema'
-import { aiCandidates, casts, discover, isField, isRule, key, label, mappingContext, matchFields, tableFields, type Candidate, type Field, type Rule } from './mapping'
+import { aiCandidates, casts, discover, isField, isRule, key, label, mappingContext, matchFields, tableFields, targetRuleDefaults, type Candidate, type Field, type Rule } from './mapping'
+import TargetFields from './TargetFields.vue'
 
 const props = defineProps<{ nodeId: string; config: Config; runId?: string }>()
 const emit = defineEmits<{ apply: [Config] }>()
 const context = inject(mappingContext)
+const destinations = computed(() => context?.value.tables.filter(t => t.direction === 'target') ?? [])
+const missingSetup = computed(() => context?.value.unconfiguredOutputs?.join(', '))
 const assistant = inject(editorAssistant)
 const page = inject(expressionInputPage)
 const samples = computed(() => page?.value?.nodeId === props.nodeId && page.value.runId === props.runId ? page.value.items.slice(0, 10) : [])
@@ -20,7 +23,7 @@ const sides = ['source', 'target'] as const
 type Side = typeof sides[number]
 const fields = ref<Record<Side, Field[]>>({ source: [], target: [] })
 const search = ref({ source: '', target: '' })
-const names = ref({ source: '', target: '' })
+const sourceName = ref('')
 const rules = ref<Rule[]>([])
 const history = ref<Rule[][]>([])
 const selected = ref<Field>()
@@ -82,7 +85,7 @@ watchEffect(cleanup => {
 }, { flush: 'post' })
 const filter = ref('All')
 const pasted = ref('')
-const targetExample = ref('')
+const targetRevision = ref(0)
 const rows = ref<unknown[]>([])
 const results = ref<unknown[]>([])
 const message = ref('')
@@ -113,7 +116,7 @@ watch(open, value => {
   if (!value) {
     reset()
     rows.value = []
-    pasted.value = targetExample.value = ''
+    pasted.value = sourceName.value = ''
   }
 })
 onBeforeUnmount(reset)
@@ -163,19 +166,39 @@ function connect(target: Field) {
   if (!selected.value || target.generated) return
   if (rules.value.length >= 128) { message.value = 'A mapping supports at most 128 rules.'; return }
   if (targetRule(target)) { message.value = 'Remove the existing connection before replacing it.'; return }
-  update([...rules.value, { from: selected.value.path, to: target.path }])
+  update([...rules.value, { from: selected.value.path, ...targetRuleDefaults(target) }])
   focused.value = key(target.path)
   selected.value = undefined
 }
-function add(side: Side) {
-  const value = names.value[side].trim()
+function addTarget(field: Field) {
+  fields.value.target.push(field)
+  filter.value = 'All'
+  search.value.target = ''
+  if (selected.value) connect(field)
+}
+function useSchema(side: Side, next: Field[]) {
+  fields.value[side] = next
+  selected.value = undefined
+  refresh.value = undefined
+  if (side === 'target') {
+    filter.value = 'All'
+    search.value.target = ''
+    targetRevision.value++
+  }
+}
+function importTargets(next: Field[]) {
+  if (fields.value.target.length) review('target', next)
+  else useSchema('target', next)
+}
+function addSource() {
+  const value = sourceName.value.trim()
   if (!value) return
   try {
     const path: unknown = value.startsWith('[') ? JSON.parse(value) : [value]
     const field = { path, type: 'unknown' }
-    if (!isField(field) || fields.value[side].some(f => key(f.path) === key(field.path))) throw new Error()
-    fields.value[side].push(field)
-    names.value[side] = ''
+    if (!isField(field) || fields.value.source.some(f => key(f.path) === key(field.path))) throw new Error()
+    fields.value.source.push(field)
+    sourceName.value = ''
   } catch { message.value = 'Enter a unique field name or a JSON array of path segments.' }
 }
 function review(side: Side, next: Field[]) {
@@ -199,13 +222,13 @@ function load(side: Side, id: string) {
     if (!signal.aborted) review(side, next)
   })
 }
-function example(side: Side) {
+function sourceExample() {
   try {
-    const input: unknown = JSON.parse(side === 'source' ? pasted.value : targetExample.value)
+    const input: unknown = JSON.parse(pasted.value)
     const values: unknown[] = Array.isArray(input) ? input : [input]
     if (!values.length || values.length > 10 || !discover(values).length) throw new Error()
-    if (side === 'source') rows.value = values
-    review(side, discover(values))
+    rows.value = values
+    review('source', discover(values))
   } catch { message.value = 'Paste a JSON object or 1–10 sample records.' }
 }
 function show(side: Side) {
@@ -288,6 +311,12 @@ function chooseTable(side: Side, event: Event) {
     Edit field mapping
   </Button>
   <p
+    v-if="!destinations.length && !open"
+    class="text-xs text-muted-foreground"
+  >
+    To load destination columns, connect the Map Fields output to a database node set to Insert row or Upsert row.
+  </p>
+  <p
     v-if="!open && message"
     role="alert"
   >
@@ -361,7 +390,7 @@ function chooseTable(side: Side, event: Event) {
       >
         Review {{ refresh.side }} changes. Existing rules will be kept.
         <pre>{{ refresh.changes.join('\n') || 'No schema changes' }}</pre>
-        <Button @click="fields[refresh.side] = refresh.next; selected = undefined; refresh = undefined">
+        <Button @click="useSchema(refresh.side, refresh.next)">
           Use schema
         </Button>
         <Button
@@ -420,13 +449,39 @@ function chooseTable(side: Side, event: Event) {
           :class="{ 'lg:order-3': side === 'target' }"
         >
           <h3>{{ side === 'source' ? 'Source' : 'Target' }} · {{ fields[side].length }}</h3>
+          <details
+            v-if="side === 'target' && !destinations.length"
+            :open="!fields.target.length || !!missingSetup"
+            class="rounded-md bg-muted/60 p-2 text-xs leading-relaxed"
+          >
+            <summary class="font-medium text-foreground">
+              How to load database columns
+            </summary>
+            <div class="my-1.5 flex items-center gap-1.5 font-medium">
+              <Cable class="size-4 text-primary" /> Map Fields
+              <ArrowRight class="size-3 text-muted-foreground" />
+              <Database class="size-4 text-primary" /> Database
+            </div>
+            <p v-if="missingSetup">
+              Set <strong>{{ missingSetup }}</strong> to <strong>Insert row</strong> or <strong>Upsert row</strong> and choose a table. Reopen this editor to load its columns.
+            </p>
+            <p v-else>
+              To load columns, connect the <strong>Map Fields output</strong> to a PostgreSQL, MySQL or MariaDB node on the canvas. Choose <strong>Insert row</strong> or <strong>Upsert row</strong>, select a table, then reopen this editor.
+            </p>
+          </details>
+          <p
+            v-else-if="side === 'target'"
+            class="text-xs text-muted-foreground"
+          >
+            Load columns from a connected database node or define your own fields below.
+          </p>
           <select
             v-if="context?.tables.some(t => t.direction === side)"
             :aria-label="`${side} table`"
             @change="chooseTable(side, $event)"
           >
             <option value="">
-              Refresh from table…
+              {{ side === 'target' ? 'Load target columns from a table…' : 'Refresh from table…' }}
             </option>
             <option
               v-for="t in context.tables.filter(t => t.direction === side)"
@@ -436,40 +491,46 @@ function chooseTable(side: Side, event: Event) {
               {{ t.name }} · {{ t.config.relation }}
             </option>
           </select>
-          <details :open="fields[side].length === 0">
+          <TargetFields
+            v-if="side === 'target'"
+            v-show="refresh?.side !== 'target'"
+            :key="targetRevision"
+            :fields="fields.target"
+            :selected="selected"
+            @add="addTarget"
+            @review="importTargets"
+          />
+          <details
+            v-else
+            :open="fields.source.length === 0"
+          >
             <summary>Define fields or paste JSON</summary>
             <div class="flex gap-1">
               <input
-                v-model="names[side]"
+                v-model="sourceName"
                 :aria-label="`New ${side} field`"
                 placeholder="Field name or [&quot;a&quot;,&quot;b&quot;]"
-                @keydown.enter.prevent="add(side)"
+                @keydown.enter.prevent="addSource"
               >
               <Button
                 size="sm"
-                @click="add(side)"
+                @click="addSource"
               >
                 Add
               </Button>
             </div>
             <textarea
-              v-if="side === 'source'"
               v-model="pasted"
               placeholder="Temporary sample records"
             />
-            <textarea
-              v-else
-              v-model="targetExample"
-              placeholder="Example target object"
-            />
             <Button
               size="sm"
-              @click="example(side)"
+              @click="sourceExample"
             >
               Read JSON
             </Button>
             <Button
-              v-if="side === 'source' && samples.length"
+              v-if="samples.length"
               size="sm"
               variant="outline"
               @click="rows = samples; review(side, discover(samples))"
@@ -477,14 +538,21 @@ function chooseTable(side: Side, event: Event) {
               Use input page
             </Button>
           </details>
+          <p
+            v-if="side === 'target' && fields.target.length"
+            class="border-t pt-2 text-xs text-muted-foreground"
+          >
+            {{ selected ? `Choose a field for ${label(selected.path)}.` : 'Select a source, then a target below, or use Auto-map.' }}
+          </p>
           <input
+            v-if="side === 'source' || fields.target.length"
             v-model="search[side]"
             type="search"
             :aria-label="`Search ${side}`"
             placeholder="Search fields"
           >
           <select
-            v-if="side === 'target'"
+            v-if="side === 'target' && fields.target.length"
             v-model="filter"
             aria-label="Filter target fields"
           >
@@ -513,18 +581,19 @@ function chooseTable(side: Side, event: Event) {
               @focus="side === 'target' && (focused = key(field.path))"
             >
               <span>{{ label(field.path) }}{{ field.required ? ' *' : '' }}</span>
-              <small>{{ field.type }} {{ field.generated ? 'Generated' : field.hasDefault ? 'DB default' : '' }}
+              <small>{{ field.conversion === 'copy' ? 'Source type' : field.type }} {{ field.generated ? 'Generated' : field.hasDefault ? 'DB default' : '' }}
                 {{ side === 'target' ? (targetRule(field) ? '✓' : matched.issues.get(key(field.path))) : '' }}</small>
             </button>
             <button
               v-if="side === 'target' && !targetRule(field) && !field.generated"
               :aria-label="`Literal for ${label(field.path)}`"
-              @click="update([...rules, { to: field.path, literal: '' }])"
+              @click="update([...rules, { ...targetRuleDefaults(field), literal: '' }])"
             >
               + value
             </button>
             <button
               :aria-label="`Remove ${side} ${label(field.path)}`"
+              :disabled="refresh?.side === side"
               @click="fields[side] = fields[side].filter(f => f !== field); selected = undefined"
             >
               <Trash2 class="size-3" />

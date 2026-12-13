@@ -7,7 +7,7 @@ import { PreviewMappingResponseSchema, SuggestMappingResponseSchema } from '@/ge
 import { editorAssistant } from '../assistant'
 import { expressionInputPage } from '../dataMapping'
 import MappingEditor from './MappingEditor.vue'
-import { aiCandidates, discover, key, mappingContext, matchFields } from './mapping'
+import { aiCandidates, discover, key, mappingContext, matchFields, type Table } from './mapping'
 
 vi.mock('@/api/client', () => ({ flowClient: { previewMapping: vi.fn(), suggestMapping: vi.fn() }, errorMessage: String }))
 enableAutoUnmount(afterEach)
@@ -25,13 +25,13 @@ test('exact paths win, normalized matches are reviewable and ambiguous or genera
   expect(() => aiCandidates([{ target: 12, source: 0, transform: 'copy', reason: '' }], sources, targets)).toThrow()
 })
 
-function editor() {
+function editor(tables: Table[] = [], unconfiguredOutputs: string[] = []) {
   const wrapper = mount(MappingEditor, {
     props: { nodeId: 'map', runId: 'r', config: { version: 1, rules: [], targets } },
     global: {
       provide: {
         [expressionInputPage]: computed(() => ({ nodeId: 'map', runId: 'r', items: [{ email: 'private', customer_id: '007', surname: 'L.' }] })),
-        [mappingContext]: computed(() => ({ flowId: 'flow', tables: [] })),
+        [mappingContext]: computed(() => ({ flowId: 'flow', tables, unconfiguredOutputs })),
         [editorAssistant]: computed(() => () => {}),
       },
       renderStubDefaultSlot: true,
@@ -86,16 +86,64 @@ test('schema refresh needs confirmation and exposes broken connections', async (
   await click('Edit field mapping')
   await wrapper.get('[data-end=\'source["email"]\'] button').trigger('click')
   await wrapper.get('[data-end=\'target["email"]\'] button').trigger('click')
-  await wrapper.get('textarea[placeholder="Example target object"]').setValue('{"address":""}')
-  const target = wrapper.get('textarea[placeholder="Example target object"]').element.closest('details')
-  target?.querySelectorAll('button').forEach(button => {
-    if (button.textContent?.trim() === 'Read JSON') button.click()
-  })
-  await flushPromises()
+  await click('From example')
+  await wrapper.get('#target-example').setValue('{"address":""}')
+  await click('Review replacement')
   expect(wrapper.text()).toContain('− email')
   expect(wrapper.text()).not.toContain('Broken connection')
   await click('Use schema')
   expect(wrapper.text()).toContain('Broken connection')
   await click('Apply mapping')
   expect(wrapper.emitted('apply')).toBeUndefined()
+})
+
+test('explains database discovery and supports a typed target without JSON or a connected node', async () => {
+  const { wrapper, click } = editor()
+  await wrapper.setProps({ config: { version: 1, rules: [] } })
+  expect(wrapper.text()).toContain('connect the Map Fields output')
+  await click('Edit field mapping')
+  expect(wrapper.text()).toContain('PostgreSQL, MySQL or MariaDB')
+  expect(wrapper.find('#target-example').exists()).toBe(false)
+  await wrapper.get('[data-end=\'source["customer_id"]\'] button').trigger('click')
+  await wrapper.get('input[placeholder="e.g. customerId"]').setValue('contactId')
+  await wrapper.get('select[aria-label="Target data type"]').setValue('string')
+  await click('Add and connect')
+  expect(wrapper.get('[aria-label="Conversion"]').element).toHaveProperty('value', 'string')
+  vi.mocked(flowClient.previewMapping).mockResolvedValueOnce(create(PreviewMappingResponseSchema, { resultsJson: '[]' }))
+  await click('Apply mapping')
+  await flushPromises()
+  expect(wrapper.emitted('apply')?.[0]?.[0]).toMatchObject({
+    targets: [{ path: ['contactId'], type: 'string' }],
+    rules: [{ from: ['customer_id'], to: ['contactId'], type: 'string' }],
+  })
+})
+
+test('shows the operation to fix or the connected table picker', async () => {
+  const incomplete = editor([], ['Destination DB'])
+  await incomplete.click('Edit field mapping')
+  expect(incomplete.wrapper.text()).toContain('Set Destination DB to Insert row or Upsert row')
+  const ready = editor([{ id: 'out', name: 'Write', config: { relation: 'customers' }, direction: 'target' }])
+  await ready.click('Edit field mapping')
+  expect(ready.wrapper.get('[aria-label="target table"]').text()).toContain('customers')
+  expect(ready.wrapper.text()).not.toContain('connect the Map Fields output')
+})
+
+test('example JSON shows detected paths and keeps example values out of the mapping', async () => {
+  const { wrapper, click } = editor()
+  await wrapper.setProps({ config: { version: 1, rules: [] } })
+  await click('Edit field mapping')
+  await click('From example')
+  await wrapper.get('#target-example').setValue('{"contact":')
+  expect(wrapper.text()).toContain('Invalid JSON')
+  await wrapper.get('#target-example').setValue('{"contact":{"address":"sample@example.test"}}')
+  expect(wrapper.text()).toContain('contact.address')
+  await click('Use detected fields')
+  await wrapper.get('[data-end=\'source["email"]\'] button').trigger('click')
+  await wrapper.get('[data-end=\'target["contact","address"]\'] button').trigger('click')
+  vi.mocked(flowClient.previewMapping).mockResolvedValueOnce(create(PreviewMappingResponseSchema, { resultsJson: '[]' }))
+  await click('Apply mapping')
+  await flushPromises()
+  const config = wrapper.emitted('apply')?.[0]?.[0]
+  expect(config).toMatchObject({ rules: [{ from: ['email'], to: ['contact', 'address'] }] })
+  expect(JSON.stringify(config)).not.toContain('sample@example.test')
 })

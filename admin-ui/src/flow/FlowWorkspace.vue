@@ -104,17 +104,22 @@ const nodeWarnings = useNodeDiagnostics(nodes)
 const edges = ref<Edge<EdgeData>[]>([])
 provide(mappingContext, computed(() => {
   const tables: Table[] = []
+  const unconfiguredOutputs: string[] = []
+  const downstream = new Set(edges.value.filter(edge => edge.source === selectedId.value).map(edge => edge.target))
+  const upstream = new Set(edges.value.filter(edge => edge.target === selectedId.value).map(edge => edge.source))
   for (const node of nodes.value) {
     if (!['integration.mysql', 'integration.mariadb', 'integration.postgres'].includes(node.data.type)) continue
     const config = node.data.config
-    const direction = config.operation === 'select' ? 'source' : 'target'
-    if (direction === 'target' && config.operation !== 'insert' && config.operation !== 'upsert') continue
-    if (!edges.value.some(edge => direction === 'source'
-      ? edge.source === node.id && edge.target === selectedId.value
-      : edge.target === node.id && edge.source === selectedId.value)) continue
-    tables.push({ id: node.id, name: node.data.name || node.id, config, direction })
+    const name = node.data.name || node.id
+    if (upstream.has(node.id) && config.operation === 'select') {
+      tables.push({ id: node.id, name, config, direction: 'source' })
+    }
+    if (!downstream.has(node.id)) continue
+    if (config.operation === 'insert' || config.operation === 'upsert') {
+      tables.push({ id: node.id, name, config, direction: 'target' })
+    } else unconfiguredOutputs.push(name)
   }
-  return { flowId: props.id, tables }
+  return { flowId: props.id, tables, unconfiguredOutputs }
 }))
 const breakpoints = shallowRef(new Set<string>())
 const honorBreakpoints = ref(false)

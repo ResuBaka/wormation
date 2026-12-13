@@ -3,18 +3,22 @@ import { credentialClient } from '@/api/client'
 import type { Config } from '../schema'
 import { fieldSegment } from '../dataMapping'
 
-export type Field = { path: string[]; type: string; required?: boolean; generated?: boolean; hasDefault?: boolean; nullable?: boolean }
+export type Field = { path: string[]; type: string; conversion?: string; required?: boolean; generated?: boolean; hasDefault?: boolean; nullable?: boolean }
 export type Table = { id: string; name: string; config: Config; direction: 'source' | 'target' }
-export const mappingContext: InjectionKey<Readonly<Ref<{ flowId: string; tables: Table[] }>>> = Symbol('mapping')
+export const mappingContext: InjectionKey<Readonly<Ref<{ flowId: string; tables: Table[]; unconfiguredOutputs: string[] }>>> = Symbol('mapping')
 export type Rule = { to: string[]; from?: string[]; expr?: string; literal?: unknown; type?: string; missing?: string; null?: string; fallback?: unknown }
 export type Candidate = { rule: Rule; reason: string; selected: boolean }
 export const casts = ['copy', 'string', 'integer', 'decimal-string', 'boolean']
+export function targetRuleDefaults(field: Field): Rule {
+  return field.conversion ? { to: field.path, type: field.conversion } : { to: field.path }
+}
 export const key = (path: string[]) => JSON.stringify(path)
 export const label = (path: string[]) => path.map(fieldSegment).join('').replace(/^\./, '')
 export const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const path = (v: unknown): v is string[] => Array.isArray(v) && !!v.length && v.every(p => typeof p === 'string' && !!p)
 export function isField(v: unknown): v is Field {
   return record(v) && path(v.path) && typeof v.type === 'string'
+    && (v.conversion === undefined || (typeof v.conversion === 'string' && casts.includes(v.conversion)))
     && ['generated', 'required', 'hasDefault', 'nullable'].every(k => v[k] === undefined || typeof v[k] === 'boolean')
 }
 export function isRule(v: unknown): v is Rule {
@@ -63,9 +67,9 @@ export function matchFields(sources: Field[], targets: Field[], rules: Rule[]) {
     if (matches.length > 1) { issues.set(id, 'Ambiguous'); continue }
     const source = matches[0]
     if (!source) continue
-    const compatible = family(source.type) === family(target.type) && target.type !== 'unknown'
+    const compatible = target.conversion === 'copy' || (family(source.type) === family(target.type) && target.type !== 'unknown')
     if (!compatible) issues.set(id, 'Check types')
-    candidates.push({ rule: { from: source.path, to: target.path }, selected: compatible,
+    candidates.push({ rule: { from: source.path, ...targetRuleDefaults(target) }, selected: compatible,
       reason: `${exact.length ? 'Exact path' : 'Normalized name'} · ${source.type} → ${target.type}` })
   }
   return { candidates, issues }
@@ -84,7 +88,7 @@ export function aiCandidates(input: unknown, sources: Field[], targets: Field[])
     const target = targets[item.target]
     if (!source || !target || target.generated) throw new Error('Invalid field suggestion')
     seen.add(item.target)
-    return { selected: false, reason: item.reason, rule: { from: source.path, to: target.path, type: item.transform } }
+    return { selected: false, reason: item.reason, rule: { from: source.path, to: target.path, type: target.conversion ?? item.transform } }
   })
 }
 

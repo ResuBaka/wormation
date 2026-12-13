@@ -579,10 +579,18 @@ the node's normal per-item error policy.
 == Map Fields
 
 Use *Edit field mapping* between Select Rows and Insert or Upsert, or between two ordinary nodes.
-Use *Refresh from table* to inspect adjacent MySQL, MariaDB or PostgreSQL tables through the credential catalog.
+Connect the output of *Map Fields* directly to a MySQL, MariaDB or PostgreSQL node.
+Set that node to *Insert row* or *Upsert row* and select a table.
+Reopen the mapping editor and choose *Load target columns from a table*.
+Use *Refresh from table* on the source side to inspect an upstream *Select Rows* table.
 This reads column metadata, not rows. Review the differences and choose *Use schema*.
 Generated columns are skipped. A star marks a required column without a default.
-You can also define fields manually or infer paths from temporary JSON examples.
+No database connection is required to define your own target.
+Choose *Add field*, enter the output name and select a data type. This sets the initial conversion
+for new rules. Select a source first to *Add and connect* in one step.
+Alternatively choose *From example* and paste an example output record such as
+`{"customerId":"007","active":true}`. Review the inferred names and types.
+Example values are neither saved nor used as defaults.
 
 *Auto-map* prefers an exact path, then a unique name ignoring case, spaces, underscores and hyphens.
 Review ambiguous names and type mismatches. Drag a connection or select source then target.

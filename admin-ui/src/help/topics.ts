@@ -6,6 +6,11 @@ export interface GuideFigure {
   caption: string
 }
 
+export const cliReference = {
+  label: 'Read the wormationctl reference',
+  href: 'https://github.com/wormation/wormation/blob/main/docs/modules/ROOT/pages/wormationctl.adoc',
+}
+
 export interface GuideArticle {
   intro: string
   sections: readonly {
@@ -14,6 +19,7 @@ export interface GuideArticle {
     paragraphs?: readonly string[]
     steps?: readonly string[]
     figures?: readonly GuideFigure[]
+    links?: readonly { label: string; href: string }[]
   }[]
 }
 

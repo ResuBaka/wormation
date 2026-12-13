@@ -1,0 +1,171 @@
+= Admin and developer CLI
+
+Use `wormationctl` to check a Wormation installation, find workflows and their
+failed steps, and manage tenants and memberships. It connects to the same
+gRPC-Web API as the Admin UI and does not need database access.
+
+== Install and connect
+
+From the Wormation checkout on Linux or macOS:
+
+[source,shell]
+----
+cargo install --locked --path crates/cli
+wormationctl --help
+export WORMATION_URL=https://automation.example.com
+wormationctl system doctor
+----
+
+Use the public Admin UI origin. `--url` overrides `WORMATION_URL`.
+Use an origin without a path, userinfo, query, or fragment.
+HTTPS verifies the server certificate. Plain HTTP is supported for local
+development on loopback, for example `http://127.0.0.1:8080`. The CLI
+connects directly and does not follow redirects.
+
+`system doctor` checks whether `FlowService` is reachable over public
+gRPC-Web. To check backend liveness and PostgreSQL readiness, explicitly
+provide a backend origin that routes `/healthz` and `/readyz`:
+
+[source,shell]
+----
+wormationctl system doctor --probe-url http://127.0.0.1:8080 --output json
+----
+
+The stock Admin UI proxy does not route those HTTP endpoints. Leave out
+`--probe-url` to report them as `not_checked`. A successful gRPC health
+check does not establish database or worker readiness. Probes send no
+authorization header. Check results use the fields `grpc_web`, `liveness`,
+and `readiness`, each with `status` (`passed`, `failed`, or `not_checked`)
+and `reason` (null unless failed). Requested probes are reported even when
+one fails.
+
+== Find a flow and inspect executions
+
+In the Admin UI, create a personal or service API token in the intended
+tenant and provide it through `WORMATION_API_TOKEN`. Use `flows:read` for
+flow search, `runs:read` for execution commands, and both scopes for
+published flow health. Store the token in your CI or terminal secret
+manager. A token operates only in its own tenant; `--expect-tenant UUID`
+asserts that context before the command accesses resources.
+
+[source,shell]
+----
+wormationctl whoami --output json
+wormationctl flow find 'order intake'
+wormationctl flow health --limit 8
+wormationctl run list --flow "$FLOW_ID" --status failed --limit 20 --output json
+wormationctl run inspect "$RUN_ID"
+wormationctl run inspect "$RUN_ID" --show-errors
+----
+
+`flow find` matches a trimmed query of at least two characters and at most
+160 UTF-8 bytes. It returns up to 20 results. If `has_more` is true, narrow
+your query. `flow health` returns 1–12 entries (default 8); pass `next_after`
+through `--after` to continue.
+
+`run list` returns 1–100 entries (default 20). Without explicit bounds it
+uses the last 24 hours. Supply `--from` and `--to` together as RFC 3339
+timestamps for a range of up to 31 days; the end is exclusive. Available
+status filters are `queued`, `running`, `waiting`, `succeeded`, `failed`,
+and `cancelled`. `--source` accepts sources such as `manual`, `webhook`, and
+`cron`. Use `--cursor` with the returned `next_cursor`, keeping your
+filters and any explicit bounds. Omitted bounds retain the window from the
+first page when you continue.
+
+`run inspect` shows failed node IDs and names when the API makes them
+available. Package member details may be withheld. `--show-errors`
+includes error text that can contain runtime data. An inspected failed
+execution is a successful retrieval, and flow health issues are results
+rather than command errors.
+
+== Manage tenants and users
+
+These commands prompt for a local password on a terminal. They use a
+separate session for the invocation and attempt to log out afterward.
+They require `--login-email` and respect the installation and tenant roles
+and local login policies. Use the Admin UI if your account signs in only
+with SSO.
+
+[source,shell]
+----
+wormationctl tenant list --login-email admin@example.com
+wormationctl tenant list --all --login-email admin@example.com
+wormationctl tenant create fulfillment --name Fulfillment --login-email admin@example.com
+wormationctl user list --tenant "$TENANT_ID" --login-email owner@example.com
+wormationctl user invite editor@example.com --tenant "$TENANT_ID" \
+  --role editor --login-email owner@example.com
+wormationctl user set-role "$USER_ID" --tenant "$TENANT_ID" \
+  --role operator --login-email owner@example.com
+wormationctl user remove "$USER_ID" --tenant "$TENANT_ID" \
+  --yes --login-email owner@example.com
+----
+
+`tenant list` defaults to your memberships. `--all` and `tenant create`
+require installation administrator access. The creator becomes the new
+tenant's owner. Use a lowercase slug of 1–63 ASCII letters, digits, or
+hyphens, with no leading or trailing hyphen. The display name is trimmed
+and must be 1–120 UTF-8 bytes.
+
+`user` commands require an explicit tenant UUID and switch the temporary
+session when necessary. Invitations support `viewer`, `operator`, `editor`,
+and `admin` (only an owner may invite an admin). Give the seven-day
+invitation link to its intended recipient. It is the only copy returned by
+the command, and reissuing an invitation invalidates the previous link.
+Use the public Admin UI origin for the link to be redeemable. `set-role`
+also accepts `owner`, subject to server permissions. Removing a member
+revokes their sessions and personal API tokens for that tenant; their account
+and other memberships remain available.
+
+== Output for scripts
+
+Use `--output json` for machine-readable stdout. Diagnostics go to stderr.
+List results have empty arrays and continuations have `null` at the end.
+These are the result fields:
+
+[cols="1,3",options="header"]
+|===
+|Command |JSON fields
+|`whoami` |`tenant_id`, `user_id`, `email`, `display_name`, `role`, `installation_admin`. A service token can have `user_id: null`.
+|`flow find` |`flows` (each with `id`, `name`, and `folder_path`, an array of names from the root), `has_more`.
+|`flow health` |`flows` (each with `id`, `name`, `active`, `version`, `last_run_status`, `trigger_issues`, `dependency_issues`), `next_after`.
+|`run list` |`from`, `to`, `next_cursor`, `executions` (each with `id`, `flow_id`, `flow_name`, `status`, `source`, `created_at`, `elapsed_seconds`, `trigger_node_id`, `trigger_node_name`, `trigger_node_type`, `retry`).
+|`run inspect` |`id`, `flow_id`, `status`, `created_at`, `started_at`, `finished_at`, `attempts`, `node_details_available`, `failed_nodes` (each with `id`, `name`, `started_at`, `finished_at`, `attempts`). Run and node `error` fields appear only if requested and nonempty.
+|`tenant list` |`tenants` (each with `id`, `slug`, `name`, `role`; `--all` also adds `can_switch`).
+|`tenant create` |`id`, `slug`, `name`, `role`.
+|`user list` |`tenant_id`, `members` (each with `id`, `display_name`, `email`, `role`).
+|`user invite` |`tenant_id`, `email`, `role`, `invitation_url`.
+|`user set-role`, `user remove` |`tenant_id`, `user_id`, `role` (null when removed), `removed`.
+|===
+
+For example, an empty page of executions is still a success:
+
+[source,json]
+----
+{
+  "from": "2026-12-12T09:00:00+00:00",
+  "to": "2026-12-13T09:00:00+00:00",
+  "executions": [],
+  "next_cursor": null
+}
+----
+
+== Exit codes and troubleshooting
+
+[cols="1,4",options=header]
+|===
+|Code |Meaning
+|`0` |The command succeeded, including empty results.
+|`1` |A request or requested probe failed, or a resource is unavailable.
+|`2` |Arguments or local configuration are invalid.
+|`3` |Authentication failed, a permission is missing, or the tenant assertion failed.
+|===
+
+The default network deadline is 10 seconds, configurable in seconds with
+`--timeout`. It excludes password entry and the separate, bounded logout
+attempt. A logout diagnostic does not change the result of the operation;
+removing your own membership can already have revoked that session.
+The CLI does not retry requests. If tenant creation times out, use
+`tenant list --all` to check the slug before trying again. An unexpected
+gRPC-Web response usually indicates that the selected origin does not proxy
+the Wormation API. If gRPC-Web succeeds and an explicit readiness probe
+fails, check the backend's PostgreSQL connection.

@@ -175,6 +175,19 @@ function closeFocus(event: Event) {
                     {{ step }}
                   </li>
                 </ol>
+                <p
+                  v-for="link in block.links"
+                  :key="link.href"
+                >
+                  <a
+                    :href="link.href"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="rounded-sm text-primary-text underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    {{ link.label }} <span class="sr-only">(opens in a new tab)</span>
+                  </a>
+                </p>
                 <figure
                   v-for="figure in block.figures"
                   :key="figure.file"

@@ -1,4 +1,4 @@
-import type { GuideArticle } from '../topics'
+import { cliReference, type GuideArticle } from '../topics'
 
 export default {
   intro: 'Find recent workflow runs and open them to see what happened. This page is available to operators and higher roles.',
@@ -26,5 +26,6 @@ export default {
         caption: 'The error banner shows why the run failed. Show node opens the affected step.',
       }],
     },
+    { title: 'Investigate from a terminal', paragraphs: ['Use wormationctl run list --status failed to find failures, then pass an execution ID to wormationctl run inspect.'], links: [cliReference] },
   ],
 } satisfies GuideArticle

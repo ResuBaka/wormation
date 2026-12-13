@@ -8771,6 +8771,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "wormation-cli"
+version = "0.8.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "chrono",
+ "clap",
+ "http 1.6.0",
+ "http-body-util",
+ "prost",
+ "reqwest",
+ "rpassword",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tonic",
+ "tonic-health",
+ "tonic-web",
+ "tower-service",
+ "url",
+ "uuid",
+ "wormation-api-proto",
+ "zeroize",
+]
+
+[[package]]
 name = "wormation-code-plugin"
 version = "0.8.0"
 dependencies = [

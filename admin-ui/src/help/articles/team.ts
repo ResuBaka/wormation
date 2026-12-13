@@ -1,4 +1,4 @@
-import type { GuideArticle } from '../topics'
+import { cliReference, type GuideArticle } from '../topics'
 
 export default {
   intro: 'Tenant administrators can manage who can access the active tenant and what each member can do.',
@@ -16,5 +16,6 @@ export default {
         'Review the members and their roles. Use the available controls to change someone’s access or remove membership. Changing the tenant’s sign-in policy requires the owner role.',
       ],
     },
+    { title: 'Manage members from a terminal', paragraphs: ['Use the wormationctl user commands with an explicit tenant UUID and your local sign-in email.'], links: [cliReference] },
   ],
 } satisfies GuideArticle

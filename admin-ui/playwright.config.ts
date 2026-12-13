@@ -14,6 +14,8 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: '../target/browser-smoke',
   reporter: 'list',
+  // The smoke stack shares one database. Tenant creation changes its partitions.
+  workers: 1,
   use: {
     ...devices['Desktop Chrome'],
     baseURL: app,

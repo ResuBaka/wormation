@@ -55,7 +55,7 @@ test('import JSON and export only selected flows as a bundle', async ({ page }) 
 })
 
 test('move only selected flows to a folder and back to Unfiled', async ({ page }) => {
-  await page.goto('/flows')
+  await page.goto('/flows?view=folders')
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
   await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -71,7 +71,7 @@ test('move only selected flows to a folder and back to Unfiled', async ({ page }
     await page.getByRole('textbox', { name: 'Flow name' }).fill(name)
     await page.getByRole('button', { name: 'Save draft*', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
-    await page.goto('/flows')
+    await page.goto('/flows?view=folders')
   }
 
   await page.getByRole('searchbox').fill('Bulk move')

@@ -38,6 +38,7 @@ export type Field = {
   namespaceLabel?: string
   placeholder?: string
   expression?: boolean
+  mapArrayPath?: boolean
   runtimeType?: RuntimeParameterType
   options?: { value: string; label: string }[]
   generators?: FakerGenerator[]

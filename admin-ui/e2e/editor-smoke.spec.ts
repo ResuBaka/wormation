@@ -96,6 +96,95 @@ test('build, run, stop and inspect an unsaved workflow', async ({ page }) => {
   await inspectOutput(page)
 })
 
+test('dragging a sitemap array into Split Out sets its plain path', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
+  await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByRole('button', { name: 'New flow', exact: true }).click()
+  await addAfter(page, 'Start', 'Format Parser')
+  await page.getByRole('button', { name: 'Edit as JSON', exact: true }).click()
+  await page.getByLabel('Node configuration JSON').fill(JSON.stringify({
+    format: 'xml',
+    outputFormat: 'values',
+    text: '<urlset><url><loc>/one</loc></url><url><loc>/two</loc></url></urlset>',
+  }))
+  await page.getByRole('button', { name: 'Back to form', exact: true }).click()
+  await addAfter(page, 'Format Parser', 'Split Out')
+
+  await page.getByRole('button', { name: 'Load input', exact: true }).click()
+  const input = page.getByRole('region', { name: 'Input', exact: true })
+  const array = input.getByTitle('Insert, drag or copy $json.urlset.url', { exact: true })
+  const mode = page.getByRole('group', { name: 'Array field value mode' })
+  await mode.getByRole('button', { name: 'Expression', exact: true }).click()
+  const editor = page.locator('.cm-content[aria-label="Array field"]')
+  await editor.fill('{{ $json.urlset.url }}')
+  await array.dragTo(editor)
+  await expect(mode.getByRole('button', { name: 'Plain', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+  const path = page.getByLabel('Array field', { exact: true })
+  await expect(path).toHaveValue('urlset.url')
+  await path.fill('')
+  await path.focus()
+  await array.click()
+  await expect(path).toHaveValue('urlset.url')
+
+  await page.getByLabel('Output field (defaults to the array field)', { exact: true }).fill('url')
+  await page.getByRole('button', { name: 'Test this node', exact: true }).click()
+  const output = page.getByRole('tabpanel', { name: 'Output', exact: true })
+  await expect(output.getByText('main (2 items)', { exact: true })).toBeVisible()
+  await expect(output.getByRole('cell', { name: '{"loc":"/one"}', exact: true })).toBeVisible()
+  await expect(output.getByRole('cell', { name: '{"loc":"/two"}', exact: true })).toBeVisible()
+})
+
+test('highlights large JSON output while scrolling', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/')
+  await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
+  await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByRole('button', { name: 'New flow', exact: true }).click()
+  await addAfter(page, 'Start', 'Limit')
+
+  const rows = Array.from({ length: 5_000 }, (_, index) => ({
+    loc: `https://example.test/a-long-page-name/${index}`,
+    'xhtml:link': { rel: 'alternate', hreflang: 'en', href: `https://example.test/en/a-long-page-name/${index}` },
+  }))
+  const item = { urlset: { url: [...rows, { marker: 'end-of-output' }] } }
+  const runInput = page.getByRole('dialog', { name: 'Run input' })
+  await page.getByRole('button', { name: 'Run input', exact: true }).click()
+  await runInput.getByLabel('Run input JSON').fill(JSON.stringify(item))
+  await runInput.getByRole('button', { name: 'Execute', exact: true }).click()
+  const limit = node(page, 'Limit')
+  await expect(limit.getByRole('img', { name: 'succeeded' })).toBeVisible()
+  await limit.locator('.node-tile').click()
+  await page.getByRole('tab', { name: 'Output', exact: true }).click()
+
+  const output = page.getByRole('tabpanel', { name: 'Output', exact: true })
+  await expect(output.locator('.json-key').getByText('"url"', { exact: true })).toBeVisible()
+  await output.getByRole('button', { name: 'JSON', exact: true }).click()
+  const json = output.getByLabel('JSON data', { exact: true })
+  const key = json.locator('span').getByText('"urlset"', { exact: true })
+  const value = json.locator('span').getByText('"https://example.test/a-long-page-name/0"', { exact: true })
+  await expect(key).toBeVisible()
+  await expect(value).toBeVisible()
+  const keyColor = await key.evaluate((el) => getComputedStyle(el).color)
+  await expect(value).not.toHaveCSS('color', keyColor)
+
+  await output.getByRole('textbox', { name: 'Search data' }).fill('end-of-output')
+  await expect(key).toBeVisible()
+  await expect(json.getByText('"end-of-output"', { exact: true })).toHaveCount(0)
+  await output.getByRole('button', { name: 'Copy current page' }).click()
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible()
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied.length).toBeGreaterThan(512 * 1024)
+  expect(JSON.parse(copied)).toEqual([item])
+
+  await output.locator('.cm-scroller').evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await expect(json.locator('span').getByText('"marker"', { exact: true })).toHaveCSS('color', keyColor)
+  await expect(json.locator('span').getByText('"end-of-output"', { exact: true })).toBeVisible()
+})
+
 test('select a recorded execution and pause at breakpoints with Execute', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')

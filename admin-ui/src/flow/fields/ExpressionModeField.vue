@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, inject, ref, useTemplateRef } from 'vue
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { DATA_FIELD, insertTemplate, mappingTarget, allowMapping } from '../dataMapping'
+import { DATA_ARRAY_PATH, DATA_FIELD, insertTemplate, mappingTarget, allowMapping } from '../dataMapping'
 import type { RuntimeParameterType } from '../schema'
 import { fixedSource, fixedValue, isExpression, MAX_EXPRESSION_BYTES } from './expressionValue'
 import ExpressionButton from './ExpressionButton.vue'
@@ -13,8 +13,9 @@ import type ExpressionEditorComponent from './ExpressionEditor.vue'
 const ExpressionEditor = defineAsyncComponent(() => import('./ExpressionEditor.vue'))
 const props = defineProps<{
   inputId: string; label: string; nodeId: string; runId?: string; placeholder?: string
-  runtimeType?: RuntimeParameterType; readonly?: boolean
+  runtimeType?: RuntimeParameterType; readonly?: boolean; mapArrayPath?: boolean
 }>()
+const emit = defineEmits<{ 'map-array-path': [path: string] }>()
 const model = defineModel<unknown>()
 const binding = defineModel<string>('binding')
 const expression = ref(false)
@@ -46,6 +47,7 @@ const inExpression = computed(() => expression.value
   || (props.runtimeType ? binding.value !== undefined : isExpression(model.value)))
 const resultHint = computed(() => {
   if (!props.runtimeType) return ''
+  if (props.mapArrayPath) return 'Return a dotted field path as a string.'
   if (props.runtimeType === 'select') return 'Return an available option.'
   if (props.runtimeType === 'json') return 'Return a JSON value.'
   const article = props.runtimeType === 'array' || props.runtimeType === 'object' ? 'an' : 'a'
@@ -106,7 +108,28 @@ function map(value: string, input?: EventTarget | null) {
 
 function focus(event?: FocusEvent) {
   if (props.readonly) return
-  target?.((value) => map(value, event?.target))
+  target?.((value, arrayPath) => props.mapArrayPath
+    ? mapPath(arrayPath)
+    : map(value, event?.target))
+}
+
+function mapPath(path: string | undefined) {
+  if (props.readonly || !container.value?.isConnected) return false
+  if (!path) {
+    error.value = 'Choose an array from Input with a dotted field path.'
+    return true
+  }
+  error.value = ''
+  expression.value = false
+  emit('map-array-path', path)
+  return true
+}
+
+function dropPath(event: DragEvent) {
+  if (!props.mapArrayPath || !event.dataTransfer?.types.includes(DATA_FIELD)) return
+  event.preventDefault()
+  event.stopPropagation()
+  mapPath(event.dataTransfer.getData(DATA_ARRAY_PATH))
 }
 
 function drop(event: DragEvent) {
@@ -122,6 +145,8 @@ function drop(event: DragEvent) {
   <div
     ref="container"
     class="grid min-w-0 gap-1"
+    @dragover.capture="allowMapping($event, !!mapArrayPath && !readonly)"
+    @drop.capture="dropPath"
   >
     <div
       v-if="!readonly"
@@ -215,6 +240,12 @@ function drop(event: DragEvent) {
           @update:model-value="plain"
         />
       </slot>
+      <p
+        v-if="mapArrayPath && !readonly"
+        class="text-xs text-muted-foreground"
+      >
+        Enter a dotted path such as <code>parent.items</code>, or drop an array from Input.
+      </p>
     </div>
     <p
       v-if="error"

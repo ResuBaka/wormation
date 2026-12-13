@@ -70,7 +70,11 @@ impl Node for SplitOut {
             "Turn the values of an array field into separate items.",
             "ungroup",
             schema::form(vec![
-                text("field", "Array field", ""),
+                schema::with(
+                    text("field", "Array field", ""),
+                    "mapArrayPath",
+                    json!(true),
+                ),
                 text(
                     "outputField",
                     "Output field (defaults to the array field)",

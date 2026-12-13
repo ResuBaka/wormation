@@ -88,6 +88,16 @@ export default {
       ],
     },
     {
+      title: 'Read an XML sitemap',
+      id: 'parse-xml-sitemap',
+      steps: [
+        'Connect HTTP Request to Format Parser. Choose XML and Values, then set Text to the expression {{ $json.body }}.',
+        'Inspect Output for urlset and its xmlns declarations. Repeated url elements become an array. Inside a url, one xhtml:link is an object and repeated links are an array in document order. If there are no links, the key is absent.',
+        'Connect Split Out and choose Load input. Drag url from Input → Fields into Array field, or enter urlset.url in Plain mode. Set Output field to url to read the location of each emitted item as $json.url.loc.',
+        'Read rel, hreflang, and href directly on each link. Use bracket notation for names with a colon, such as ["xhtml:link"]. If you need to write the XML back with its attributes and element order, select DOM tree in both Format Parser and Write Document.',
+      ],
+    },
+    {
       title: 'Filter rows in an Internal Table node',
       id: 'internal-table-filters',
       steps: [
@@ -357,6 +367,7 @@ export default {
         'For your first test, connect Start to a Limit node and set Maximum items to 1.',
         'Use Run input to enter a sample JSON item such as {"order":"A-104","status":"ready"}, then choose Execute. This runs the current canvas, including unsaved edits.',
         'When execution finishes, select Limit on the canvas and open Output. Use the Input pane or tab to see what reached the node.',
+        'In Output, choose JSON for a syntax-highlighted view of the current page, including large items. Search this page finds matches even in values you have not scrolled to. Copy current page copies the matching items in full.',
       ],
       figures: [{
         file: 'flow-output.png',

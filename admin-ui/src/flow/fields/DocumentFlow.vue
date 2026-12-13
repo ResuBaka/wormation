@@ -2,6 +2,7 @@
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowRight, Copy, Play } from '@lucide/vue'
 import { errorMessage, flowClient } from '@/api/client'
+import JsonView from '@/components/JsonView.vue'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -233,7 +234,10 @@ async function copy(value: string) {
             <p v-if="result.dataTruncated">
               Truncated to 64 KiB
             </p>
-            <pre v-if="raw || !paths.length">{{ result.dataJson }}</pre>
+            <JsonView
+              v-if="raw || !paths.length"
+              :text="result.dataJson"
+            />
             <template v-else>
               <input
                 v-model="query"
@@ -314,7 +318,11 @@ async function copy(value: string) {
             <p v-if="truncated">
               Next item truncated to 64 KiB
             </p>
-            <pre>{{ output }}</pre>
+            <JsonView
+              v-if="!result.outputJson || envelope || result.outputTruncated || targetFormat === 'json'"
+              :text="output"
+            />
+            <pre v-else>{{ output }}</pre>
             <Button
               v-if="!truncated"
               variant="outline"

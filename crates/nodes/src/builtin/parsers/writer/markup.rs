@@ -135,37 +135,69 @@ fn adjacent_text(children: &[Value], index: usize) -> bool {
     index > 0 && children[index - 1]["type"] == "text" && children[index]["type"] == "text"
 }
 
-pub(super) fn write_xml_values(value: &Value, output: &mut Output) -> ParseResult<()> {
+pub(super) fn write_xml_values(
+    value: &Value,
+    legacy: bool,
+    output: &mut Output,
+) -> ParseResult<()> {
     let root = value
         .as_object()
         .filter(|fields| fields.len() == 1)
         .ok_or(SHAPE_ERROR)?;
     let (key, value) = root.iter().next().expect("single root");
-    xml_value(XmlName::from_key(key)?, value, None, output)
+    xml_value(key, value, None, legacy, output)
 }
 
 fn xml_value(
-    name: XmlName<'_>,
+    key: &str,
     value: &Value,
     default_ns: Option<&str>,
+    legacy: bool,
     out: &mut Output,
 ) -> ParseResult<()> {
-    let child_ns = name.start_element(default_ns, out)?;
+    let name = XmlName::from_key(key)?;
+    let child_ns = if legacy {
+        name.start_element(default_ns, out)?
+    } else {
+        validate_qname(key)?;
+        out.push("<")?;
+        out.push(key)?;
+        None
+    };
     match value {
         Value::String(text) => {
             out.push(">")?;
             escape_xml(text, false, out)?;
         }
         Value::Object(fields) => {
-            if let Some(attrs) = fields.get("@attributes") {
-                for (index, (key, value)) in
-                    attrs.as_object().ok_or(SHAPE_ERROR)?.iter().enumerate()
-                {
-                    XmlName::from_key(key)?.write_attribute(
-                        index,
-                        value.as_str().ok_or(SHAPE_ERROR)?,
-                        out,
-                    )?;
+            let attrs = fields
+                .get("@attributes")
+                .map(|value| {
+                    value
+                        .as_object()
+                        .filter(|attrs| !attrs.is_empty())
+                        .ok_or(SHAPE_ERROR)
+                })
+                .transpose()?;
+            if let Some(attrs) = attrs {
+                for (index, (key, value)) in attrs.iter().enumerate() {
+                    let value = value.as_str().ok_or(SHAPE_ERROR)?;
+                    if legacy {
+                        XmlName::from_key(key)?.write_attribute(index, value, out)?;
+                    } else {
+                        write_lexical_attribute(key, value, out)?;
+                    }
+                }
+            }
+            let is_declaration = |key: &str, value: &Value| {
+                !legacy
+                    && (key == "xmlns" || key.starts_with("xmlns:"))
+                    && value.is_string()
+                    && !attrs.is_some_and(|attrs| attrs.contains_key(key))
+            };
+            for (key, value) in fields {
+                if is_declaration(key, value) {
+                    write_lexical_attribute(key, value.as_str().ok_or(SHAPE_ERROR)?, out)?;
                 }
             }
             out.push(">")?;
@@ -173,23 +205,44 @@ fn xml_value(
                 escape_xml(text.as_str().ok_or(SHAPE_ERROR)?, false, out)?;
             }
             for (key, value) in fields {
-                if matches!(key.as_str(), "@attributes" | "#text") {
+                if matches!(key.as_str(), "@attributes" | "#text") || is_declaration(key, value) {
                     continue;
                 }
-                let child = XmlName::from_key(key)?;
                 match value {
                     Value::Array(values) => {
                         for value in values {
-                            xml_value(child, value, child_ns, out)?;
+                            xml_value(key, value, child_ns, legacy, out)?;
                         }
                     }
-                    value => xml_value(child, value, child_ns, out)?,
+                    value => xml_value(key, value, child_ns, legacy, out)?,
                 }
             }
         }
         _ => return Err(SHAPE_ERROR.into()),
     }
     name.end_element(out)
+}
+
+fn validate_qname(name: &str) -> ParseResult<()> {
+    if let Some((prefix, local)) = name.split_once(':') {
+        validate_name(prefix, true)?;
+        validate_name(local, true)
+    } else {
+        validate_name(name, true)
+    }
+}
+
+fn write_lexical_attribute(name: &str, value: &str, out: &mut Output) -> ParseResult<()> {
+    validate_qname(name)?;
+    out.push(" ")?;
+    write_attribute_value(name, value, out)
+}
+
+fn write_attribute_value(name: &str, value: &str, out: &mut Output) -> ParseResult<()> {
+    out.push(name)?;
+    out.push("=\"")?;
+    escape_xml(value, true, out)?;
+    out.push("\"")
 }
 
 #[derive(Clone, Copy)]
@@ -260,10 +313,7 @@ impl<'a> XmlName<'a> {
             }
             None => {}
         }
-        out.push(self.local)?;
-        out.push("=\"")?;
-        escape_xml(value, true, out)?;
-        out.push("\"")
+        write_attribute_value(self.local, value, out)
     }
 }
 

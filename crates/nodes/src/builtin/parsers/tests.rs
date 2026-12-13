@@ -138,44 +138,76 @@ fn xml_keeps_namespaces_and_mixed_content() {
     assert!(xml::parse_values("<?xml\tversion=\"1.0\"?><r/>").is_ok());
 }
 
-#[test]
-fn xml_values_use_local_names_without_the_namespace_uri() {
-    let parsed = xml::parse_values(
-        r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-             <url><loc>https://example.dev/</loc><xhtml:link rel="alternate" hreflang="de" href="https://example.dev/de"/></url>
-             <url><loc>https://example.dev/blog</loc></url>
-           </urlset>"#,
-    )
-    .unwrap();
+#[tokio::test]
+async fn format_parser_keeps_sitemap_namespaces_and_inline_link_attributes() {
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let parser = registry.get("core.parseDocument").unwrap();
+    let config = json!({"format": "xml", "outputFormat": "values", "text": "{{ $json.body }}"});
+    let body = r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+        <url><loc>https://example.dev/</loc>
+          <xhtml:link rel="alternate" hreflang="en" href="https://example.dev/"/>
+          <xhtml:link rel="alternate" hreflang="de" href="https://example.dev/de"/>
+        </url>
+        <url><loc>https://example.dev/blog</loc>
+          <xhtml:link rel="alternate" hreflang="de" href="https://example.dev/de/blog"/>
+        </url>
+        <url><loc>https://example.dev/contact</loc></url>
+    </urlset>"#;
+    let result = parser
+        .execute(ctx(&config, vec![json!({"body": body})]))
+        .await
+        .unwrap();
     assert_eq!(
-        parsed,
-        json!({
-            "urlset": {"url": [
-                {
-                    "loc": "https://example.dev/",
-                    "link": {"@attributes": {"rel": "alternate", "hreflang": "de", "href": "https://example.dev/de"}}
-                },
-                {"loc": "https://example.dev/blog"}
-            ]}
-        })
+        port(result, MAIN),
+        vec![json!({
+            "urlset": {
+                "xmlns": "http://www.sitemaps.org/schemas/sitemap/0.9",
+                "xmlns:xhtml": "http://www.w3.org/1999/xhtml",
+                "url": [
+                    {
+                        "loc": "https://example.dev/",
+                        "xhtml:link": [
+                            {"rel": "alternate", "hreflang": "en", "href": "https://example.dev/"},
+                            {"rel": "alternate", "hreflang": "de", "href": "https://example.dev/de"}
+                        ]
+                    },
+                    {
+                        "loc": "https://example.dev/blog",
+                        "xhtml:link": {"rel": "alternate", "hreflang": "de", "href": "https://example.dev/de/blog"}
+                    },
+                    {"loc": "https://example.dev/contact"}
+                ]
+            }
+        })]
     );
 }
 
 #[test]
-fn xml_values_group_by_namespace_and_preserve_decoded_text() {
+fn xml_values_keep_source_prefixes_declarations_and_decoded_values() {
     let parsed = xml::parse_values(
-        r#"<r xmlns="urn:root" xmlns:a="urn:a" xmlns:b="urn:b" xmlns:c="urn:a"
-              id="001" a:id="002">start &amp; <a:x>true</a:x><b:x/><c:x><![CDATA[ <raw> ]]></c:x> end&#33;</r>"#,
+        "<a:r xmlns='urn:root' xmlns:a='urn:a&amp;b' xmlns:c='urn:a&amp;b' \
+          xmlns:xml='http://www.w3.org/XML/1998/namespace' id='001' a:id='002' xml:lang='en' \
+          value='first\r\nsecond&#x9;third' a:x='attribute'>start &amp; \
+          <a:x>true</a:x><a:x xmlns:a='urn:other'/><c:x><![CDATA[ <raw> ]]></c:x>\
+          <x xmlns=''/><id>child</id> end&#33;</a:r>",
     )
     .unwrap();
-    // A name shared across namespaces keeps its namespace, alone or on its own.
     assert_eq!(
         parsed,
         json!({
-            "r": {
-                "@attributes": {"id": "001", "{urn:a}id": "002"},
-                "{urn:a}x": ["true", " <raw> "],
-                "{urn:b}x": "",
+            "a:r": {
+                "xmlns": "urn:root",
+                "xmlns:a": "urn:a&b",
+                "xmlns:c": "urn:a&b",
+                "xmlns:xml": "http://www.w3.org/XML/1998/namespace",
+                "a:id": "002",
+                "xml:lang": "en",
+                "value": "first second\tthird",
+                "@attributes": {"id": "001", "a:x": "attribute"},
+                "id": "child",
+                "a:x": ["true", {"xmlns:a": "urn:other"}],
+                "c:x": " <raw> ",
+                "x": {"xmlns": ""},
                 "#text": "start &  end!"
             }
         })
@@ -187,27 +219,15 @@ fn repeated_xml_namespaces_are_bounded_during_conversion() {
     let namespace = "x".repeat(65_536);
     let text = format!("<r xmlns=\"urn:{namespace}\">{}</r>", "<a/>".repeat(256));
     assert!(text.len() < MAX_TEXT_BYTES);
-    // Values omit a namespace that no sibling name shares.
+    // Values keep a namespace declaration on its owner without repeating it on children.
     assert_eq!(
         xml::parse_values(&text).unwrap(),
-        json!({"r": {"a": vec![""; 256]}})
+        json!({"r": {"xmlns": format!("urn:{namespace}"), "a": vec![""; 256]}})
     );
     assert!(
         xml::parse_tree(&text)
             .unwrap_err()
             .contains("expanded markup text exceeds 16 MiB")
-    );
-
-    // A namespace kept to tell shared names apart still counts, once per key.
-    let names = (0..200)
-        .map(|index| format!("<n{index}/><b:n{index}/>"))
-        .collect::<String>();
-    let text = format!("<r xmlns=\"urn:{namespace}\" xmlns:b=\"urn:other{namespace}\">{names}</r>");
-    assert!(text.len() < MAX_TEXT_BYTES);
-    let error = xml::parse_values(&text).unwrap_err();
-    assert!(
-        error.contains("expanded markup text exceeds 16 MiB"),
-        "{error}"
     );
 }
 
@@ -396,9 +416,9 @@ async fn registered_xml_parser_defaults_to_mappable_values_and_can_return_the_do
     assert_eq!(
         items,
         vec![json!({"parsed": {"order": {
-            "@attributes": {"id": "042"},
+            "id": "042",
             "item": [{"name": "Pen", "quantity": "2"}, {"name": "Paper", "quantity": "5"}],
-            "total": {"@attributes": {"currency": "EUR"}, "#text": "12.00"},
+            "total": {"currency": "EUR", "#text": "12.00"},
             "notes": ""
         }}})]
     );
@@ -575,6 +595,61 @@ async fn document_nodes_round_trip_all_formats_and_legacy_parser_ids() {
             .check_config(&json!({"format":"json","outputFormat":"irrelevant"}))
             .is_ok()
     );
+}
+
+#[tokio::test]
+async fn xml_writer_accepts_qualified_names_and_explicit_attributes() {
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let input = json!({"u:order": {
+        "xmlns:u": "urn:unit",
+        "xmlns": "namespace metadata",
+        "id": "child",
+        "@attributes": {"xmlns": "urn:orders", "id": "42", "u:code": "001"},
+        "u:item": "Pen",
+    }});
+    let written = write_document(&registry, "xml", "values", input).await;
+    assert!(written.contains(r#" id="42""#), "{written}");
+    assert!(written.contains(r#" u:code="001""#), "{written}");
+    assert_eq!(
+        parse_document(&registry, "xml", "values", &written).await,
+        json!({"u:order": {
+            "xmlns:u": "urn:unit",
+            "xmlns": "namespace metadata",
+            "id": "child",
+            "@attributes": {"xmlns": "urn:orders", "id": "42"},
+            "u:code": "001",
+            "u:item": "Pen",
+        }})
+    );
+}
+
+#[tokio::test]
+async fn xml_writer_accepts_previous_values_shapes() {
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    for (input, shorten_keys) in [
+        (
+            json!({"{urn:orders}order": {
+                "{urn:orders}item": "Pen",
+                "{}other": "Paper",
+                "@attributes": {"{urn:unit}id": "42"}
+            }}),
+            false,
+        ),
+        (
+            json!({"order": {
+                "item": "Pen",
+                "{urn:unit}item": "Paper",
+                "@attributes": {"id": "42", "{urn:unit}id": "43"}
+            }}),
+            true,
+        ),
+    ] {
+        let written = write_document(&registry, "xml", "values", input.clone()).await;
+        assert_eq!(
+            xml::parse_legacy_values(&written, shorten_keys).unwrap(),
+            input
+        );
+    }
 }
 
 #[tokio::test]

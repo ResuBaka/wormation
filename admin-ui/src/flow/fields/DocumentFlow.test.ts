@@ -55,3 +55,17 @@ test('late previews cannot replace edited data and HTML remains inert', async ()
   expect(wrapper.text()).toContain('<img src=x>')
   expect(wrapper.find('img').exists()).toBe(false)
 })
+
+test('highlights structured preview data and JSON output', async () => {
+  const { wrapper, click } = open()
+  await wrapper.get('[aria-label="Preview source"]').setValue('-1')
+  await wrapper.get('textarea').setValue('<r/>')
+  const dataJson = '{"urlset":{"xmlns":"urn:sitemap"}}'
+  vi.mocked(flowClient.previewDocument).mockResolvedValueOnce(create(PreviewDocumentResponseSchema, { dataJson }))
+  await click('Preview')
+  await flushPromises()
+  expect(wrapper.findAll('.json-key').map(key => key.text())).toEqual(['"urlset"', '"xmlns"'])
+
+  await wrapper.get('input[type="checkbox"]').setValue(true)
+  expect(wrapper.findAll('.json-key').map(key => key.text())).toEqual(['"urlset"', '"xmlns"', '"urlset"', '"xmlns"'])
+})

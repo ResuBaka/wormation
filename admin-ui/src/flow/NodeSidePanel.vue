@@ -26,7 +26,7 @@ import { duration, formatTime, totalItems } from './runview'
 import { editorAssistant } from './assistant'
 import { categoryStyle } from './nodeCategories'
 import { type Config, ERROR, outputPorts } from './schema'
-import { expressionInputPage, expressionNodes, expressionRunFields, mappingTarget, type DataField, type InputPage } from './dataMapping'
+import { expressionInputPage, expressionNodes, expressionRunFields, mappingTarget, type DataField, type InputPage, type InsertMapping } from './dataMapping'
 
 const props = defineProps<{
   nodeId: string
@@ -106,7 +106,7 @@ defineExpose({ openOutput, openInput, openRecordedData, focusError })
 const assistant = inject(editorAssistant)
 const showMapping = ref(true)
 const inputPage = shallowRef<InputPage>()
-const insertField = shallowRef<(expression: string) => boolean>()
+const insertField = shallowRef<InsertMapping>()
 provide(mappingTarget, (insert) => { insertField.value = insert })
 provide(expressionInputPage, computed(() => {
   const page = inputPage.value

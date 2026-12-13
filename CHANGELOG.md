@@ -20,7 +20,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
-- The XML **Values** output of **Format Parser** and **Parse XML** keys elements and attributes by local name instead of with the namespace URI in braces, so a sitemap's root is `urlset` instead of `{http://www.sitemaps.org/schemas/sitemap/0.9}urlset`. A key keeps the namespace URI only when one element has children or attributes with the same local name in different namespaces. Update expressions that use braced namespace keys, or select **DOM tree** to keep reading every namespace.
+- The XML **Values** output of **Format Parser** and **Parse XML** keeps source prefixes such as `xhtml:link`, includes explicit `xmlns` declarations, and puts attributes directly on element objects unless they share a key with a child. Update mappings that use braced namespace keys, stripped prefixes, or `@attributes` for fields without a collision.
+
+### Fixed
+
+- Dragging an array from **Input → Fields** into **Split Out** sets its plain field path.
+- Highlight JSON in Format Parser previews and keep syntax highlighting in node data views for large results, including parsed sitemaps.
 
 ## [0.10.0] - 2026-12-13
 

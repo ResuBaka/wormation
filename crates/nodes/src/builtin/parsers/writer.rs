@@ -66,6 +66,7 @@ impl Writer {
         // CSS rules have a similar shape. Bound traversal before serializing.
         InputBudget::default().check(value, 0)?;
         let mut output = Output::default();
+        let legacy_xml = self.format == Format::Xml && !self.tree && has_expanded_xml_names(value);
         let parse: ParseFn = match self.format {
             Format::Json => {
                 output.json(value)?;
@@ -80,7 +81,7 @@ impl Writer {
                 super::xml::parse_tree
             }
             Format::Xml => {
-                markup::write_xml_values(value, &mut output)?;
+                markup::write_xml_values(value, legacy_xml, &mut output)?;
                 super::xml::parse_values
             }
             Format::Html => {
@@ -93,6 +94,16 @@ impl Writer {
             }
         };
         let text = output.finish()?;
+        if legacy_xml {
+            for shorten_keys in [false, true] {
+                if super::xml::parse_legacy_values(&text, shorten_keys)
+                    .is_ok_and(|parsed| parsed == *value)
+                {
+                    return Ok(text);
+                }
+            }
+            return Err("target document cannot preserve the supplied structure or values".into());
+        }
         if self.format == Format::Html && text.len() + HTML_DOCTYPE.len() <= MAX_TEXT_BYTES {
             // Prefer a standards-mode HTML document. Keep quirks-mode output
             // when needed to reproduce a recovered HTML tree.
@@ -103,10 +114,52 @@ impl Writer {
         }
         let parsed =
             parse(&text).map_err(|error| format!("generated document cannot be read: {error}"))?;
-        if parsed != *value {
+        if parsed != *value
+            && !(self.format == Format::Xml && !self.tree && {
+                let mut expected = value.clone();
+                flatten_xml_attributes(&mut expected);
+                parsed == expected
+            })
+        {
             return Err("target document cannot preserve the supplied structure or values".into());
         }
         Ok(text)
+    }
+}
+
+fn has_expanded_xml_names(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields
+            .iter()
+            .any(|(key, value)| key.starts_with('{') || has_expanded_xml_names(value)),
+        Value::Array(values) => values.iter().any(has_expanded_xml_names),
+        _ => false,
+    }
+}
+
+// Explicit writer attributes stay grouped in the parser only on a collision.
+fn flatten_xml_attributes(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            for child in fields.values_mut() {
+                flatten_xml_attributes(child);
+            }
+            if let Some(Value::Object(attrs)) = fields.remove("@attributes") {
+                let mut collisions = serde_json::Map::new();
+                for (key, value) in attrs {
+                    if fields.contains_key(&key) {
+                        collisions.insert(key, value);
+                    } else {
+                        fields.insert(key, value);
+                    }
+                }
+                if !collisions.is_empty() {
+                    fields.insert("@attributes".into(), Value::Object(collisions));
+                }
+            }
+        }
+        Value::Array(values) => values.iter_mut().for_each(flatten_xml_attributes),
+        _ => {}
     }
 }
 

@@ -56,6 +56,17 @@ describe('editor commands', () => {
     ])
   })
 
+  it('only offers plain paths for arrays that can be addressed with dotted segments', () => {
+    const fields = dataFields([{ url: [{ 'xhtml:link': [], 'key.with.dots': [], loc: '/one' }] }])
+    expect(fields.map(({ path, arrayPath }) => [path, arrayPath])).toEqual([
+      ['$json.url', 'url'],
+      ['$json.url[0]', undefined],
+      ['$json.url[0]["xhtml:link"]', 'url.0.xhtml:link'],
+      ['$json.url[0]["key.with.dots"]', undefined],
+      ['$json.url[0].loc', undefined],
+    ])
+  })
+
   it('previews the first occurrence of each field on the page without changing its path or type', () => {
     const items = [
       { customer: { active: false, note: '' }, orders: [0] },
@@ -70,7 +81,11 @@ describe('editor commands', () => {
       ['$json.orders[0]', 'number', '0'],
       ['$json.customer.id', 'null', 'null'],
     ])
-    expect(dataFields(items)).toEqual(fields.map(({ path, label, depth, type }) => ({ path, label, depth, type })))
+    expect(dataFields(items)).toEqual(fields.map((field) => {
+      const plain = { ...field }
+      delete plain.preview
+      return plain
+    }))
   })
 
   it('bounds quoted previews without cutting an escape sequence or Unicode character', () => {

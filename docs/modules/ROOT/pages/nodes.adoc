@@ -668,28 +668,41 @@ For new workflows, searching the node picker for a format such as `Parse XML` fi
 
 *Values* is the default (`outputFormat: "values"`).
 Elements without attributes or child elements become strings, including `""` for empty elements.
-Repeating siblings with the same name become an array in document order; a single child keeps its original value.
-Attributes are grouped under `@attributes`. When an element also has attributes or child elements, its direct text goes under `#text`.
+Elements and attributes use their original names, including prefixes such as `xhtml:link`. An unprefixed element keeps its unprefixed name even in a default namespace.
+Repeating siblings with the same key become an array in document order; a single child keeps its original value.
+Attributes and explicit namespace declarations such as `xmlns` and `xmlns:xhtml` appear directly on the element that declares them.
+If a child has the same key as an attribute, the child keeps that key and the attribute goes under `@attributes`.
+When an element also has attributes or child elements, its direct text goes under `#text`.
 Indentation-only text around child elements is omitted, and the placement of text between elements is only retained in the DOM tree.
 Text and attribute values stay strings, so identifiers such as `042` keep their leading zeroes.
-Elements and attributes are keyed by local name without their namespace, so `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` becomes `urlset`.
-When the children or the attributes of one element use the same local name in different namespaces, those keys keep the namespace URI in braces, for example `+{urn:example}item+`, so that they stay separate.
-Namespace declarations themselves are omitted.
-Use *DOM tree* to read the namespace of every element.
 
-For example, `<order id="042"><item>Pen</item><item>Paper</item></order>` yields:
+For example, a sitemap with two `url` elements and one alternate link yields:
 
 [source,json]
 ----
 {
-  "order": {
-    "@attributes": {"id": "042"},
-    "item": ["Pen", "Paper"]
+  "urlset": {
+    "xmlns": "http://www.sitemaps.org/schemas/sitemap/0.9",
+    "xmlns:xhtml": "http://www.w3.org/1999/xhtml",
+    "url": [
+      {
+        "loc": "https://example.dev/",
+        "xhtml:link": {
+          "rel": "alternate",
+          "hreflang": "de",
+          "href": "https://example.dev/de"
+        }
+      },
+      {"loc": "https://example.dev/blog"}
+    ]
   }
 }
 ----
 
-Use *Split Out* on `order.item` to emit each item separately.
+To emit one item per URL, connect *Split Out* and enter `urlset.url` in *Array field* in *Plain* mode.
+You can also load the node's input and drag the `url` array from *Input → Fields* into *Array field* to insert its path.
+Set *Output field* to `url` to read each location as `{{ $json.url.loc }}` downstream.
+In an expression, use bracket notation for a key that contains a colon, for example `{{ $json.urlset.url[0]["xhtml:link"].href }}`.
 
 *DOM tree* (`outputFormat: "tree"`) returns the previous XML output shape:
 an element has `type: "element"`, `name` (local name), `namespace` (URI or `null`),
@@ -704,7 +717,7 @@ If an existing *Format Parser* workflow refers to `{{ $json.parsed }}`, update t
 Each successful item produces `{ "text": "..." }`. Use *UTF-8 Text File* to write a file if the next step expects one.
 
 * JSON and YAML accept structured values, including the parsed shapes of all five formats.
-* XML accepts the values shape or the XML DOM tree. Match *XML input format* on the writer to *Output format* on the parser. In the values shape, only a key with a namespace URI in braces is written in that namespace, so XML written from parser output keeps namespaces only for keys that carry one.
+* XML accepts the values shape or the XML DOM tree. Match *XML input format* on the writer to *Output format* on the parser. For *Values*, the writer uses the given prefixes and namespace declarations. It writes plain string fields as child elements because they can represent either children or attributes. Put fields under `@attributes` to write them as XML attributes. Existing values with namespace URIs in braces are also accepted. Use *DOM tree* to preserve attributes, sibling order, and mixed content automatically.
 * HTML accepts an HTML document tree and CSS accepts a stylesheet rule list, as produced by their respective parsers.
 
 For example, to turn an XML response into YAML, select *XML* in *Format Parser* and *YAML* in *Write Document*.
@@ -717,7 +730,8 @@ To embed CSS in HTML, write the stylesheet as CSS, then map its `text` to the te
 To recover the stylesheet, extract the `style` element's text and parse it as CSS.
 
 The writer checks that the result parses back to the supplied structure. Incompatible values follow the normal item error policy.
-Original formatting, namespace prefixes, comments, and other details the parsers discard are outside the round-trip contract.
+Original formatting, comments, and other details the parsers discard are outside the round-trip contract.
+The XML DOM tree keeps namespace URIs and can write them with different prefixes.
 Generated documents are limited to 1 MiB each and must fit the target parser's depth and entry limits. Successful items are limited to 16 MiB per execution.
 HTML and CSS are emitted as document text; they are not sanitized for publishing.
 

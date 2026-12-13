@@ -110,6 +110,10 @@ function setBinding(name: string, expression?: string) {
   emit('update:config', setParameterExpression(props.config, name, expression))
 }
 
+function setMappedPath(name: string, path: string) {
+  emit('update:config', { ...setParameterExpression(props.config, name), [name]: path })
+}
+
 // Raw JSON view, for anything the form does not cover.
 const showJson = ref(false)
 const jsonText = ref('')
@@ -325,10 +329,12 @@ function applyJson() {
             :label="field.label"
             :model-value="value(field.name)"
             :runtime-type="field.runtimeType"
+            :map-array-path="field.mapArrayPath"
             :binding="parameterExpression(config, field.name)"
             :readonly="readonly"
             @update:model-value="set(field.name, $event)"
             @update:binding="setBinding(field.name, $event)"
+            @map-array-path="setMappedPath(field.name, $event)"
           >
             <template #default="{ value: plainValue, update }">
               <AiModelField

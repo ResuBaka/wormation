@@ -15,8 +15,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { DataSide, type DataSource } from '@/gen/wormation/v1/run_pb'
 
+import RunJsonView from './RunJsonView.vue'
 import { MAIN } from './schema'
-import { dataFields, dragDataField, expressionNodes, type InputPage } from './dataMapping'
+import { dataFields, dragDataField, expressionNodes, type DataField, type InputPage, type InsertMapping } from './dataMapping'
 
 /**
  * Shows one page of a node's input or output. Nothing is loaded until the
@@ -31,7 +32,7 @@ const props = defineProps<{
   isTrigger?: boolean
   mappingOnly?: boolean
   canPin?: boolean
-  insertField?: (expression: string) => boolean
+  insertField?: InsertMapping
 }>()
 const emit = defineEmits<{ pin: [port: string, items: unknown[]]; sample: [page?: InputPage] }>()
 const highlighted = defineModel<number>('highlighted')
@@ -149,6 +150,7 @@ const visibleItems = computed(() => {
   return items.value.map((item, index) => ({ item, index }))
     .filter(({ item }) => !query || JSON.stringify(item).toLowerCase().includes(query))
 })
+const pageJson = computed(() => JSON.stringify(visibleItems.value.map(({ item }) => item), null, 2))
 const previewVisible = computed(() => props.mappingOnly && showValues.value && mappingReady.value)
 const fields = computed(() => dataFields(visibleItems.value.map(({ item }) => item), previewVisible.value))
 
@@ -161,9 +163,9 @@ async function copy(text: string) {
   }
 }
 
-function mapField(path: string) {
-  const expression = `{{ ${path} }}`
-  if (!props.insertField?.(expression)) void copy(expression)
+function mapField(field: DataField) {
+  const expression = `{{ ${field.path} }}`
+  if (!props.insertField?.(expression, field.arrayPath)) void copy(expression)
 }
 
 async function pin() {
@@ -185,24 +187,27 @@ async function pin() {
   }
 }
 
+function isRecord(item: unknown): item is Record<string, unknown> {
+  return item !== null && typeof item === 'object' && !Array.isArray(item)
+}
+
 const columns = computed(() => {
   const cols = new Set<string>()
   for (const item of items.value) {
-    if (item && typeof item === 'object' && !Array.isArray(item)) Object.keys(item).forEach((k) => cols.add(k))
+    if (isRecord(item)) Object.keys(item).forEach((k) => cols.add(k))
   }
   return [...cols].slice(0, 30)
 })
 
-function cell(item: unknown, col: string): string {
-  const v = (item as Record<string, unknown>)?.[col]
-  if (v === undefined) return ''
-  if (v === null) return 'null'
-  if (typeof v === 'object') {
-    const s = JSON.stringify(v)
-    return s.length > 120 ? `${s.slice(0, 117)}…` : s
-  }
-  return String(v)
-}
+const tableRows = computed(() => visibleItems.value.map(({ item, index }) => ({
+  index,
+  cells: columns.value.map((column) => {
+    const value = isRecord(item) && Object.hasOwn(item, column) ? item[column] : undefined
+    const structured = value !== null && typeof value === 'object'
+    const text = structured ? JSON.stringify(value) : value === undefined ? '' : String(value)
+    return { column, text: structured && text.length > 120 ? `${text.slice(0, 117)}…` : text, structured }
+  }),
+})))
 </script>
 
 <template>
@@ -320,7 +325,7 @@ function cell(item: unknown, col: string): string {
           size="icon-sm"
           variant="ghost"
           aria-label="Copy current page"
-          @click="copy(JSON.stringify(visibleItems.map(({ item }) => item), null, 2))"
+          @click="copy(pageJson)"
         >
           <Copy />
         </Button>
@@ -352,7 +357,7 @@ function cell(item: unknown, col: string): string {
             :style="{ paddingLeft: `${field.depth + 0.25}rem` }"
             :title="`Insert, drag or copy ${field.path}`"
             @dragstart="dragDataField($event, field)"
-            @click="mapField(field.path)"
+            @click="mapField(field)"
           >
             <span class="flex items-center justify-between gap-2">
               <span class="truncate">{{ field.label }}</span>
@@ -386,7 +391,7 @@ function cell(item: unknown, col: string): string {
           </thead>
           <tbody>
             <tr
-              v-for="{ item, index } in visibleItems"
+              v-for="{ cells, index } in tableRows"
               :key="index"
               :class="{ 'bg-primary/10': highlighted === offset + index }"
             >
@@ -400,26 +405,32 @@ function cell(item: unknown, col: string): string {
                 </button>
               </td>
               <td
-                v-for="col in columns"
-                :key="col"
+                v-for="{ column, text, structured } in cells"
+                :key="column"
               >
                 <button
                   type="button"
                   class="text-left hover:underline"
-                  :title="`Copy ${col}`"
-                  @click="copy(cell(item, col))"
+                  :title="`Copy ${column}`"
+                  @click="copy(text)"
                 >
-                  {{ cell(item, col) }}
+                  <JsonView
+                    v-if="structured"
+                    :text="text"
+                    inline
+                  />
+                  <template v-else>
+                    {{ text }}
+                  </template>
                 </button>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <JsonView
+      <RunJsonView
         v-else
-        class="json"
-        :value="visibleItems.map(({ item }) => item)"
+        :text="pageJson"
       />
       <ItemPager
         v-if="total > PAGE"
@@ -482,14 +493,5 @@ th {
   position: sticky;
   top: 0;
   background: var(--card);
-}
-.json {
-  margin: 0;
-  max-height: 55vh;
-  overflow: auto;
-  padding: 0.6rem;
-  font-size: 0.78rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
 }
 </style>

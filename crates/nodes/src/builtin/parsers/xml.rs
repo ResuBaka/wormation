@@ -3,7 +3,7 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
-use quick_xml::{Reader, events::Event};
+use quick_xml::{Reader, XmlVersion, events::Event};
 use roxmltree::{Document, Node, NodeType, ParsingOptions};
 use serde_json::{Map, Value, map::Entry};
 
@@ -11,13 +11,22 @@ use super::{Entries, MAX_ENTRIES, MarkupBudget, ParseResult, check_depth};
 
 pub(super) fn parse_values(text: &str) -> ParseResult {
     parse(text, |root, budget| {
+        let (key, value) = qualified_element(root, budget)?;
+        Ok(Value::Object(Map::from_iter([(key, value)])))
+    })
+}
+
+pub(super) fn parse_legacy_values(text: &str, shorten_keys: bool) -> ParseResult {
+    parse(text, |root, budget| {
         let tag = root.tag_name();
         let key = value_key(tag.namespace(), tag.name(), budget)?;
-        let value = element_value(root, budget)?;
-        Ok(Value::Object(local_keys(
-            Map::from_iter([(key, value)]),
-            budget,
-        )?))
+        let value = legacy_element(root, budget, shorten_keys)?;
+        let fields = Map::from_iter([(key, value)]);
+        Ok(Value::Object(if shorten_keys {
+            local_keys(fields)
+        } else {
+            fields
+        }))
     })
 }
 
@@ -112,7 +121,66 @@ fn preflight(text: &str) -> ParseResult<()> {
     }
 }
 
-fn element_value(node: Node<'_, '_>, budget: &mut MarkupBudget) -> ParseResult {
+fn qualified_element(
+    node: Node<'_, '_>,
+    budget: &mut MarkupBudget,
+) -> ParseResult<(String, Value)> {
+    // roxmltree validates namespaces and decodes text, but does not keep the
+    // original prefixes or the declarations on each individual start tag.
+    let source = &node.document().input_text()[node.range()];
+    let mut reader = Reader::from_str(source);
+    let tag = match reader.read_event() {
+        Ok(Event::Start(tag) | Event::Empty(tag)) => tag,
+        _ => return Err("invalid XML start tag".into()),
+    };
+    let name = tag.name();
+    let key = str::from_utf8(name.as_ref()).map_err(|_| "invalid XML element name")?;
+    budget.charge(key.len())?;
+
+    let mut fields = Map::new();
+    let mut text = String::new();
+    for child in node.children() {
+        match child.node_type() {
+            NodeType::Element => {
+                let (key, value) = qualified_element(child, budget)?;
+                insert_child(&mut fields, key, value);
+            }
+            NodeType::Text => append_text(&mut text, child, budget)?,
+            _ => {}
+        }
+    }
+
+    let has_elements = !fields.is_empty();
+    let mut collisions = Map::new();
+    for attribute in tag.attributes().with_checks(false) {
+        let attribute = attribute.map_err(|_| "invalid XML attribute")?;
+        let name =
+            str::from_utf8(attribute.key.as_ref()).map_err(|_| "invalid XML attribute name")?;
+        let value = attribute
+            .normalized_value(XmlVersion::Implicit1_0)
+            .map_err(|_| "invalid XML attribute value")?;
+        budget.charge(name.len() + value.len())?;
+        let value = Value::String(value.into_owned());
+        match fields.entry(name) {
+            Entry::Vacant(entry) => {
+                entry.insert(value);
+            }
+            Entry::Occupied(_) => {
+                collisions.insert(name.to_owned(), value);
+            }
+        }
+    }
+    if !collisions.is_empty() {
+        fields.insert("@attributes".into(), Value::Object(collisions));
+    }
+    Ok((key.to_owned(), finish_element(fields, text, has_elements)))
+}
+
+fn legacy_element(
+    node: Node<'_, '_>,
+    budget: &mut MarkupBudget,
+    shorten_keys: bool,
+) -> ParseResult {
     let mut fields = Map::new();
     let mut text = String::new();
     for child in node.children() {
@@ -120,25 +188,10 @@ fn element_value(node: Node<'_, '_>, budget: &mut MarkupBudget) -> ParseResult {
             NodeType::Element => {
                 let tag = child.tag_name();
                 let key = value_key(tag.namespace(), tag.name(), budget)?;
-                let value = element_value(child, budget)?;
-                match fields.entry(key) {
-                    Entry::Vacant(entry) => {
-                        entry.insert(value);
-                    }
-                    Entry::Occupied(mut entry) => {
-                        let previous = entry.get_mut();
-                        match previous {
-                            Value::Array(values) => values.push(value),
-                            _ => *previous = Value::Array(vec![previous.take(), value]),
-                        }
-                    }
-                }
+                let value = legacy_element(child, budget, shorten_keys)?;
+                insert_child(&mut fields, key, value);
             }
-            NodeType::Text => {
-                let value = child.text().unwrap_or_default();
-                budget.charge(value.len())?;
-                text.push_str(value);
-            }
+            NodeType::Text => append_text(&mut text, child, budget)?,
             _ => {}
         }
     }
@@ -153,30 +206,61 @@ fn element_value(node: Node<'_, '_>, budget: &mut MarkupBudget) -> ParseResult {
                 Ok((key, Value::from(attribute.value())))
             })
             .collect::<ParseResult<Map<_, _>>>()?;
-        fields.insert(
-            "@attributes".into(),
-            Value::Object(local_keys(attributes, budget)?),
-        );
+        let attributes = if shorten_keys {
+            local_keys(attributes)
+        } else {
+            attributes
+        };
+        fields.insert("@attributes".into(), Value::Object(attributes));
     }
+    if shorten_keys {
+        fields = local_keys(fields);
+    }
+    Ok(finish_element(fields, text, has_elements))
+}
+
+fn insert_child(fields: &mut Map<String, Value>, key: String, value: Value) {
+    match fields.entry(key) {
+        Entry::Vacant(entry) => {
+            entry.insert(value);
+        }
+        Entry::Occupied(mut entry) => {
+            let previous = entry.get_mut();
+            match previous {
+                Value::Array(values) => values.push(value),
+                _ => *previous = Value::Array(vec![previous.take(), value]),
+            }
+        }
+    }
+}
+
+fn append_text(
+    text: &mut String,
+    child: Node<'_, '_>,
+    budget: &mut MarkupBudget,
+) -> ParseResult<()> {
+    let value = child.text().unwrap_or_default();
+    budget.charge(value.len())?;
+    text.push_str(value);
+    Ok(())
+}
+
+fn finish_element(mut fields: Map<String, Value>, text: String, has_elements: bool) -> Value {
     if fields.is_empty() {
-        return Ok(Value::String(text));
+        return Value::String(text);
     }
     let indentation = has_elements && text.trim_matches([' ', '\t', '\r', '\n']).is_empty();
     if !text.is_empty() && !indentation {
         fields.insert("#text".into(), Value::String(text));
     }
-    Ok(Value::Object(local_keys(fields, budget)?))
+    Value::Object(fields)
 }
 
-// Values name elements and attributes by their local name. When the children
-// or the attributes of one element share a local name across namespaces, those
-// keys keep the namespace URI in braces, so that distinct names never merge.
-fn local_keys(
-    fields: Map<String, Value>,
-    budget: &mut MarkupBudget,
-) -> ParseResult<Map<String, Value>> {
+// Reproduce the older writer input shape, keeping expanded keys only when
+// removing their namespaces would make distinct keys collide.
+fn local_keys(fields: Map<String, Value>) -> Map<String, Value> {
     if !fields.keys().any(|key| key.starts_with('{')) {
-        return Ok(fields);
+        return fields;
     }
     let mut namespaces = HashMap::<&str, usize>::new();
     for key in fields.keys() {
@@ -190,15 +274,13 @@ fn local_keys(
     let mut keyed = Map::with_capacity(fields.len());
     for (key, value) in fields {
         let local = local_name(&key);
-        let namespace = &key[..key.len() - local.len()];
-        if namespace.is_empty() || shared.contains(local) {
-            budget.charge(namespace.len())?;
+        if local == key || shared.contains(local) {
             keyed.insert(key, value);
         } else {
             keyed.insert(local.to_owned(), value);
         }
     }
-    Ok(keyed)
+    keyed
 }
 
 fn local_name(key: &str) -> &str {
@@ -212,8 +294,7 @@ fn value_key(
     local: &str,
     budget: &mut MarkupBudget,
 ) -> ParseResult<String> {
-    // Only keys that keep their namespace are charged for it later.
-    budget.charge(local.len())?;
+    budget.charge(local.len() + namespace.map_or(0, |uri| uri.len() + 2))?;
     Ok(match namespace {
         Some(namespace) => format!("{{{namespace}}}{local}"),
         None => local.to_owned(),

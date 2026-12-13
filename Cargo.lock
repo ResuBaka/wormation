@@ -8801,6 +8801,7 @@ name = "wormation-code-plugin"
 version = "0.12.0"
 dependencies = [
  "boa_engine",
+ "chrono",
  "serde_json",
  "wormation-expr",
  "wormation-plugin-sdk",

@@ -138,8 +138,9 @@ mod component {
             .iter()
             .map(|arg| arg.to_json(ctx).map(|value| value.unwrap_or(Value::Null)))
             .collect::<JsResult<Vec<_>>>()?;
-        let value = wormation_expr::call_function(&name.to_std_string_escaped(), &args)
-            .map_err(|error| JsNativeError::error().with_message(error.to_string()))?;
+        let value =
+            wormation_expr::call_function(&name.to_std_string_escaped(), &args, chrono::Utc::now())
+                .map_err(|error| JsNativeError::error().with_message(error.to_string()))?;
         JsValue::from_json(&value, ctx)
     }
 

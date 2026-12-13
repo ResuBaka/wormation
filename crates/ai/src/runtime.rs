@@ -11,6 +11,18 @@ pub struct Step {
     pub usage: Option<Usage>,
 }
 
+impl Step {
+    /// Omit opaque continuation data when presenting an agent step to a user.
+    pub fn without_provider_state(mut self) -> Self {
+        if let Message::Assistant { calls, .. } = &mut self.message {
+            for call in calls {
+                call.gemini_thought_signature = None;
+            }
+        }
+        self
+    }
+}
+
 pub enum FlowToolResult {
     Waiting,
     Output(Vec<Value>),

@@ -42,6 +42,8 @@ pub enum Error {
     Transport,
     #[error("AI provider returned HTTP {0}")]
     Http(u16),
+    #[error("AI provider rejected the request (HTTP {0}); {1}")]
+    Rejected(u16, &'static str),
     #[error("AI gateway returned an upstream error: {0}")]
     Upstream(&'static str),
     #[error("AI provider response exceeded {MAX_RESPONSE_BYTES} bytes")]
@@ -59,6 +61,9 @@ pub struct ToolCall {
     pub id: String,
     pub name: String,
     pub arguments: Value,
+    /// Opaque continuation data for Gemini. Only the matching provider replays it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gemini_thought_signature: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

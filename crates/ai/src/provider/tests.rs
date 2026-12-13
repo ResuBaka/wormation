@@ -15,6 +15,8 @@ use wormation_credentials::descriptor;
 use super::*;
 use crate::Tool;
 
+mod direct;
+
 const KEY: &str = "gateway-key-only-for-tests";
 const OPPER_URL: &str = "https://api.opper.ai/v3/compat/";
 const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1/";

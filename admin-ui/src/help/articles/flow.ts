@@ -4,6 +4,15 @@ export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
     {
+      title: 'Use Gemini, DeepSeek, or Mistral directly',
+      id: 'direct-ai-providers',
+      steps: [
+        'Create an OpenAI-compatible API credential with your provider key. Set the base URL to https://generativelanguage.googleapis.com/v1beta/openai/ for Gemini, https://api.deepseek.com for DeepSeek, or https://api.mistral.ai/v1 for Mistral.',
+        'Select the credential on the AI node and use Find models or enter an exact model ID. Check that the model supports structured results for AI Extract or function calling for AI Agent tools.',
+        'With DeepSeek, Wormation requests a JSON object and validates it against your schema. It uses non-thinking mode when calling a model with tools.',
+      ],
+    },
+    {
       title: 'Run one event at a time for each customer or record',
       id: 'keyed-run-admission',
       steps: [

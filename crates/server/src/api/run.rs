@@ -263,7 +263,8 @@ impl RunService for RunApi {
                     item_index: row.item_index,
                     ordinal: row.ordinal,
                     recorded_at: row.recorded_at.to_rfc3339(),
-                    step_json: serde_json::to_string(&row.step.0).unwrap_or_default(),
+                    step_json: serde_json::to_string(&row.step.0.without_provider_state())
+                        .unwrap_or_default(),
                 })
                 .collect(),
             total,

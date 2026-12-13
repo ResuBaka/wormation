@@ -21,6 +21,8 @@ const MAX_MODELS: usize = 200;
 enum Provider {
     Anthropic,
     Compatible,
+    DeepSeek,
+    Gemini,
     Opper,
     OpenRouter,
 }
@@ -78,6 +80,18 @@ impl Client {
                 .map_err(|_| Error::Endpoint)?
                 .push("");
         }
+        let provider = if credential.kind == "openAiApi"
+            && base.scheme() == "https"
+            && base.port().is_none()
+        {
+            match (base.host_str(), base.path()) {
+                (Some("api.deepseek.com"), "/" | "/v1/") => Provider::DeepSeek,
+                (Some("generativelanguage.googleapis.com"), "/v1beta/openai/") => Provider::Gemini,
+                _ => provider,
+            }
+        } else {
+            provider
+        };
         Ok(Self {
             http,
             provider,
@@ -268,14 +282,22 @@ impl ChatModel for Client {
     async fn complete(&self, request: Chat<'_>) -> Result<Completion, Error> {
         let anthropic = self.provider == Provider::Anthropic;
         let mut messages = Vec::with_capacity(request.messages.len() + 1);
-        if !anthropic && !request.system.is_empty() {
+        let deepseek_schema = request
+            .schema
+            .filter(|_| self.provider == Provider::DeepSeek);
+        if let Some(schema) = deepseek_schema {
+            messages.push(json!({"role":"system","content":format!(
+                "{}\n\nReturn one JSON object matching this schema, without Markdown:\n{schema}",
+                request.system
+            )}));
+        } else if !anthropic && !request.system.is_empty() {
             messages.push(json!({"role": "system", "content": request.system}));
         }
         for message in request.messages {
             if anthropic {
                 anthropic_message(&mut messages, message);
             } else {
-                messages.push(compatible_message(message));
+                messages.push(compatible_message(message, self.provider));
             }
         }
         let mut body = json!({
@@ -298,11 +320,18 @@ impl ChatModel for Client {
                     }})
                 }
             }).collect::<Vec<_>>());
+            if self.provider == Provider::DeepSeek {
+                // Thinking mode requires reasoning_content on every assistant
+                // message in a tool conversation, including persisted history.
+                body["thinking"] = json!({"type": "disabled"});
+            }
         }
         if let Some(schema) = request.schema {
             if anthropic {
                 body["output_config"] =
                     json!({"format": {"type": "json_schema", "schema": schema}});
+            } else if deepseek_schema.is_some() {
+                body["response_format"] = json!({"type": "json_object"});
             } else {
                 body["response_format"] = json!({"type": "json_schema", "json_schema": {
                     "name": "result", "schema": schema,
@@ -319,8 +348,19 @@ impl ChatModel for Client {
         } else {
             "chat/completions"
         };
-        let response = self.send(Method::POST, path, Some(body)).await?;
-        let mut completion = parse_completion(response, request.model, anthropic)?;
+        let response = self.send(Method::POST, path, Some(body)).await.map_err(|error| {
+            let Error::Http(status @ (400 | 422)) = error else {
+                return error;
+            };
+            let hint = match (request.schema.is_some(), !request.tools.is_empty()) {
+                (true, true) => "check that the model supports structured output together with tool calls",
+                (true, false) => "check that the model supports structured output and accepts this JSON schema",
+                (false, true) => "check that the model supports function calling and accepts the configured tool schemas",
+                (false, false) => return error,
+            };
+            Error::Rejected(status, hint)
+        })?;
+        let mut completion = parse_completion(response, request.model, self.provider)?;
         self.estimate_cost(&mut completion.usage);
         Ok(completion)
     }
@@ -353,7 +393,7 @@ fn anthropic_message(messages: &mut Vec<Value>, message: &Message) {
     }
 }
 
-fn compatible_message(message: &Message) -> Value {
+fn compatible_message(message: &Message, provider: Provider) -> Value {
     match message {
         Message::User { text } => json!({"role": "user", "content": text}),
         Message::Tool { id, content } => {
@@ -362,21 +402,27 @@ fn compatible_message(message: &Message) -> Value {
         Message::Assistant { text, calls } => {
             let mut message = json!({"role": "assistant", "content": text});
             if !calls.is_empty() {
-                message["tool_calls"] = json!(calls.iter().map(|call| json!({
-                    "type": "function", "id": call.id,
-                    "function": {"name": call.name, "arguments": call.arguments.to_string()},
-                })).collect::<Vec<_>>());
+                message["tool_calls"] = Value::Array(calls.iter().map(|call| {
+                    let mut tool = json!({
+                        "type": "function", "id": call.id,
+                        "function": {"name": call.name, "arguments": call.arguments.to_string()},
+                    });
+                    if provider == Provider::Gemini && let Some(signature) = &call.gemini_thought_signature {
+                        tool["extra_content"] = json!({"google":{"thought_signature":signature}});
+                    }
+                    tool
+                }).collect());
             }
             message
         }
     }
 }
 
-fn parse_completion(response: Value, model: &str, anthropic: bool) -> Result<Completion, Error> {
+fn parse_completion(response: Value, model: &str, provider: Provider) -> Result<Completion, Error> {
     let mut text = String::new();
     let mut calls = Vec::new();
     let usage = &response["usage"];
-    let (input, output) = if anthropic {
+    let (input, output) = if provider == Provider::Anthropic {
         for block in response["content"]
             .as_array()
             .ok_or(Error::Response("content is missing"))?
@@ -387,6 +433,7 @@ fn parse_completion(response: Value, model: &str, anthropic: bool) -> Result<Com
                     id: tool_string(&block["id"])?,
                     name: tool_string(&block["name"])?,
                     arguments: block["input"].clone(),
+                    gemini_thought_signature: None,
                 }),
                 _ => {}
             }
@@ -403,11 +450,20 @@ fn parse_completion(response: Value, model: &str, anthropic: bool) -> Result<Com
                 let arguments = function["arguments"]
                     .as_str()
                     .ok_or(Error::Response("tool arguments are missing"))?;
+                let signature = if provider == Provider::Gemini {
+                    call.pointer("/extra_content/google/thought_signature")
+                        .and_then(Value::as_str)
+                        .filter(|signature| !signature.is_empty())
+                        .map(str::to_owned)
+                } else {
+                    None
+                };
                 calls.push(ToolCall {
                     id: tool_string(&call["id"])?,
                     name: tool_string(&function["name"])?,
                     arguments: serde_json::from_str(arguments)
                         .map_err(|_| Error::Response("tool arguments must be JSON"))?,
+                    gemini_thought_signature: signature,
                 });
             }
         }

@@ -32,6 +32,38 @@ Boolean `additionalProperties`. Unsupported schema keywords are rejected instead
 ignored. A provider and model must support structured JSON responses to use AI Extract.
 For AI Agent tools, choose a model and upstream route that support function calling.
 
+== Connect directly to Gemini, DeepSeek, or Mistral
+
+Create an *OpenAI-compatible API* credential with the provider's API key and
+the base URL below. In the node, use *Find models* or enter the exact model ID.
+Model listing does not guarantee that a model supports every feature.
+
+[cols="1,2,3",options="header"]
+|===
+|Provider |Base URL |Structured results and tools
+|https://ai.google.dev/gemini-api/docs/openai[Google Gemini]
+|`https://generativelanguage.googleapis.com/v1beta/openai/`
+|Choose a model supporting JSON Schema or function calling for the operation
+you need. The agent preserves Gemini's tool-call thought signatures when it
+sends tool results back.
+|https://api-docs.deepseek.com/api/create-chat-completion[DeepSeek]
+|`https://api.deepseek.com`
+|Wormation requests JSON object mode with the schema in the prompt and validates
+the result locally. It uses non-thinking mode for requests with tools so the
+agent can continue after each tool result. In ordinary chat, DeepSeek's default
+thinking mode may ignore the temperature setting.
+|https://docs.mistral.ai/api/endpoint/chat[Mistral]
+|`https://api.mistral.ai/v1`
+|Choose a chat model that supports the feature you need. Schema-based results
+and function calling use the same request format as other compatible models.
+|===
+
+Each connection uses the provider's reported prompt and completion tokens
+when supplied. If a model rejects a tool or schema request, check its
+capabilities and the configured schema. For chat, structured output, and tool
+calling, use text-capable chat models; the same listing can also contain models
+intended for other tasks.
+
 == Check text before a model call
 
 Put *Screen Text* before a model node. In *Screening rules*, enter rules with

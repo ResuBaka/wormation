@@ -14,6 +14,7 @@ targetRules = ["generic-api-key"]
 condition = "AND"
 commits = [
   "09841db6fd996273e97591e04c2ff5e8b2283a16",
+  "45e59b49c9a3617f5cb83a6573257e95a8fa933e",
   "4801627fa2446a42c3eb66a7ec92f3857c555050",
   "9334f803d005074fcbbd4c150fb4183eea356a8e",
   "03d9bccb8e99de685f7eb563f5e85ac33ed6eb5b",
@@ -26,6 +27,7 @@ commits = [
   "a1c73db9efc3466f402b5b9cd5bbadb5ed3e0279",
   "a2be7ec2dfbfe18fc30fdd9d95454ff5493f6828",
   "b13cf4faa1c91d0e6009a2d8d86c3141b0e658c4",
+  "cf778c6145407cfb50d0bf0177eb27a80e0a62ee",
   "b81ff0ec616635ffbc4458fcc479e73474e4d75b",
   "c1060dbe04ed857ba42dbe9c2e2b08de16cf40ed",
   "c36e33b12009a6db9b9a89258b08c3ef3b08ff93",
@@ -36,7 +38,7 @@ commits = [
   "f6215945531cec5d6eea6f7ec0cd204d8fa5125b",
   "f6f9492b129f4c09b94aeecfe4e19817941c5812",
 ]
-paths = ['''^examples/node-smoke-tests/[0-9][0-9]-[^/]+\.json$''']
+paths = ['''^examples/node-smoke-tests/(fixtures/)?[0-9][0-9]-[^/]+\.json$''']
 regexTarget = "line"
 regexes = ['''^\s*"key": "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}",?\s*$''']
 

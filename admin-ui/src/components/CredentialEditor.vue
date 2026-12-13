@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity } from '@lucide/vue'
+import { Activity, Check, Copy, ExternalLink, KeyRound } from '@lucide/vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 
 import { credentialClient, errorMessage } from '@/api/client'
@@ -7,7 +7,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import type { Credential, CredentialType, SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
+import type { Credential, CredentialPreset, CredentialType, SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
+import { nodeIcon } from '@/lib/icons'
 import { statusStyle } from '@/lib/status'
 
 import SimpleSelect from './SimpleSelect.vue'
@@ -16,41 +18,106 @@ type HostKeyApproval = Pick<SftpHostKeyApproval, 'jobId' | 'fingerprint'>
 type TestStatus =
   | { kind: 'running' | 'succeeded'; title: string }
   | { kind: 'failed'; title: string; detail: string }
+type AuthStatus =
+  | { kind: 'running' | 'waiting' | 'succeeded'; title: string }
+  | { kind: 'failed'; title: string; detail: string }
 
-const props = defineProps<{ credential?: Credential; allowedTypes?: readonly string[] }>()
+const CUSTOM_SCOPE = '__custom__'
+
+const props = defineProps<{
+  credential?: Credential
+  allowedTypes?: readonly string[]
+  nodeType?: string
+}>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ saved: [credential: Credential] }>()
+
+const formRef = ref<HTMLFormElement>()
 const types = ref<CredentialType[]>([])
+const presets = ref<CredentialPreset[]>([])
+const oauthRedirectUri = ref('')
+const activeCredential = ref<Credential>()
 const name = ref('')
 const typeId = ref<string>()
+const presetId = ref<string>()
+const scopeChoice = ref<string>(CUSTOM_SCOPE)
 const values = ref<Record<string, string>>({})
 const externalFields = ref<Record<string, string>>({})
 const sources = ref<Record<string, 'sealed' | 'external'>>({})
+const dirty = ref(false)
 const error = ref('')
 const loading = ref(false)
 const saving = ref(false)
+const copiedRedirect = ref(false)
 const testStatus = ref<TestStatus>()
 const hostKeyPrompt = ref<HostKeyApproval>()
+const authStatus = ref<AuthStatus>()
+const providerUrl = ref('')
+const authorizedInSession = ref(false)
 let testController: AbortController | undefined
+let authController: AbortController | undefined
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+
 const fixedFields = new Set([
-  'origin', 'baseUrl', 'authorizationUrl', 'tokenUrl', 'clientId', 'scope',
+  'origin', 'baseUrl', 'authorizationUrl', 'tokenUrl', 'tokenAuthMethod', 'clientId', 'scope',
   'host', 'port', 'database', 'tls', 'bucket', 'fingerprint',
 ])
 const mqttVersions = ['3.1', '3.1.1', '5.0'].map((version) => ({ value: version, label: version }))
+const tokenAuthMethods = [
+  { value: 'post', label: 'POST body (default)' },
+  { value: 'basic', label: 'HTTP Basic header' },
+]
 
 const available = computed(() => types.value.filter((type) => !props.allowedTypes || props.allowedTypes.includes(type.type)))
-const options = computed(() => available.value.map((type) => ({ value: type.type, label: type.displayName })))
+const availablePresets = computed(() => presets.value.filter((preset) =>
+  !props.allowedTypes || props.allowedTypes.includes(preset.credentialType),
+))
 const selected = computed(() => available.value.find((type) => type.type === typeId.value))
-const replacingSecrets = computed(() => props.credential?.encryptionKeyMismatch ?? false)
+const selectedPreset = computed(() => presets.value.find((preset) => preset.id === presetId.value))
+const selectorValue = computed(() => presetId.value ? `preset:${presetId.value}` : typeId.value ? `type:${typeId.value}` : undefined)
+const replacingSecrets = computed(() => activeCredential.value?.encryptionKeyMismatch ?? false)
 const sourceOptions = [
   { value: 'sealed', label: 'Stored in Wormation' },
   { value: 'external', label: 'External secret alias' },
 ]
-const editableFields = computed(() => selected.value?.fields.filter((field) => !replacingSecrets.value || field.secret))
+const editableFields = computed(() => selected.value?.fields.filter((field) => !replacingSecrets.value || field.secret) ?? [])
+const presetFixedFieldNames = computed(() => new Set(Object.keys(selectedPreset.value?.fixedFields ?? {})))
+const hasPresetScopeOptions = computed(() => Boolean(selectedPreset.value?.scopeOptions.length && !activeCredential.value))
+
+const primaryFields = computed(() => {
+  if (!selectedPreset.value || replacingSecrets.value) return editableFields.value
+  return editableFields.value.filter((field) => {
+    if (presetFixedFieldNames.value.has(field.name)) return false
+    if (field.name === 'tokenAuthMethod') return false
+    if (field.name === 'testPath') return false
+    if (field.name === 'scope' && hasPresetScopeOptions.value && scopeChoice.value !== CUSTOM_SCOPE) return false
+    return true
+  })
+})
+
+const advancedFields = computed(() => {
+  if (!selectedPreset.value || replacingSecrets.value) return []
+  const primary = new Set(primaryFields.value.map((field) => field.name))
+  return editableFields.value.filter((field) => {
+    if (primary.has(field.name)) return false
+    if (field.name === 'scope' && hasPresetScopeOptions.value && scopeChoice.value !== CUSTOM_SCOPE) return false
+    return true
+  })
+})
+
+const isOAuthCode = computed(() => typeId.value === 'oauth2AuthorizationCode' && !replacingSecrets.value)
 const testing = computed(() => testStatus.value?.kind === 'running')
+const authorizing = computed(() => authStatus.value?.kind === 'running' || authStatus.value?.kind === 'waiting')
 const testAppearance = computed(() => testStatus.value ? statusStyle(testStatus.value.kind) : undefined)
+const authAppearance = computed(() => authStatus.value ? statusStyle(authStatus.value.kind) : undefined)
 const showTestButton = computed(() => Boolean(selected.value?.testable && !replacingSecrets.value))
-const requiresAuthBeforeTest = computed(() => !props.credential && typeId.value === 'oauth2AuthorizationCode')
+const requiresAuthBeforeTest = computed(() => !activeCredential.value && typeId.value === 'oauth2AuthorizationCode')
+const connectButtonLabel = computed(() => {
+  if (authorizing.value) return 'Connecting…'
+  const label = selectedPreset.value?.displayName
+  if (activeCredential.value) return label ? `Reconnect ${label}` : 'Reconnect'
+  return label ? `Save & Connect ${label}` : 'Save & Authorize'
+})
 
 function resetTest() {
   testController?.abort()
@@ -59,29 +126,75 @@ function resetTest() {
   hostKeyPrompt.value = undefined
 }
 
-onUnmounted(resetTest)
+function resetAuth() {
+  authController?.abort()
+  authController = undefined
+  authStatus.value = undefined
+  providerUrl.value = ''
+}
+
+function cleanupAll() {
+  resetTest()
+  resetAuth()
+  clearTimeout(copyTimer)
+}
+
+onUnmounted(cleanupAll)
+
+function applyPresetDefaults(preset: CredentialPreset) {
+  presetId.value = preset.id
+  typeId.value = preset.credentialType
+  values.value = { ...preset.defaultFields, ...preset.fixedFields }
+  externalFields.value = {}
+  sources.value = {}
+  if (preset.scopeOptions.length) {
+    const initial = preset.defaultFields.scope || preset.scopeOptions[0]?.value || ''
+    scopeChoice.value = preset.scopeOptions.some((opt) => opt.value === initial) ? initial : CUSTOM_SCOPE
+    values.value.scope = initial
+  } else {
+    scopeChoice.value = CUSTOM_SCOPE
+  }
+}
 
 watch(open, async (visible, _, cleanup) => {
-  resetTest()
+  cleanupAll()
+  copiedRedirect.value = false
+  authorizedInSession.value = false
   if (!visible) {
     values.value = {}
+    activeCredential.value = undefined
     return
   }
   const controller = new AbortController()
   cleanup(() => controller.abort())
+  activeCredential.value = props.credential
   name.value = props.credential?.name ?? ''
   typeId.value = props.credential?.type
+  presetId.value = props.credential?.publicMeta.presetId || undefined
   values.value = { ...props.credential?.publicMeta }
   externalFields.value = { ...props.credential?.externalFields }
   sources.value = {}
   for (const field of Object.keys(externalFields.value)) sources.value[field] = 'external'
+  scopeChoice.value = CUSTOM_SCOPE
+  dirty.value = false
   error.value = ''
   loading.value = true
   try {
     const list = await credentialClient.listCredentialTypes({}, { signal: controller.signal })
     if (controller.signal.aborted) return
     types.value = list.types
-    if (!typeId.value && available.value.length === 1) typeId.value = available.value[0]?.type
+    presets.value = list.presets
+    oauthRedirectUri.value = list.oauthRedirectUri
+    if (!activeCredential.value) {
+      const nodePreset = props.nodeType
+        ? availablePresets.value.find((preset) => preset.nodeKinds.includes(props.nodeType!))
+        : undefined
+      if (nodePreset) {
+        applyPresetDefaults(nodePreset)
+      } else if (!typeId.value && available.value.length === 1) {
+        typeId.value = available.value[0]?.type
+      }
+    }
   } catch (err) {
     if (!controller.signal.aborted) error.value = errorMessage(err)
   } finally {
@@ -89,43 +202,120 @@ watch(open, async (visible, _, cleanup) => {
   }
 })
 
-function chooseType(type: string | undefined) {
+function chooseSelection(selection: string | undefined) {
+  if (!selection) return
   resetTest()
-  values.value = {}
-  externalFields.value = {}
-  sources.value = {}
-  typeId.value = type
+  resetAuth()
+  dirty.value = true
+  if (selection.startsWith('preset:')) {
+    const preset = presets.value.find((entry) => entry.id === selection.slice('preset:'.length))
+    if (preset) {
+      applyPresetDefaults(preset)
+      return
+    }
+  }
+  if (selection.startsWith('type:')) {
+    presetId.value = undefined
+    scopeChoice.value = CUSTOM_SCOPE
+    values.value = {}
+    externalFields.value = {}
+    sources.value = {}
+    typeId.value = selection.slice('type:'.length)
+  }
+}
+
+function chooseScopeOption(choice: string | undefined) {
+  if (!choice) return
+  resetTest()
+  dirty.value = true
+  scopeChoice.value = choice
+  if (choice !== CUSTOM_SCOPE) {
+    values.value.scope = choice
+  }
 }
 
 function changeSource(field: string, value?: string) {
   if (value !== 'sealed' && value !== 'external') return
   resetTest()
+  dirty.value = true
   sources.value[field] = value
   values.value[field] = ''
 }
 
 function setFieldValue(field: string, value: string) {
-  if (values.value[field] !== value) resetTest()
+  if (values.value[field] !== value) {
+    resetTest()
+    dirty.value = true
+  }
   values.value[field] = value
 }
 
 function setExternalAlias(field: string, value: string) {
-  if (externalFields.value[field] !== value) resetTest()
+  if (externalFields.value[field] !== value) {
+    resetTest()
+    dirty.value = true
+  }
   externalFields.value[field] = value
 }
 
+async function copyRedirectUri() {
+  if (!oauthRedirectUri.value) return
+  try {
+    await navigator.clipboard.writeText(oauthRedirectUri.value)
+    copiedRedirect.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => { copiedRedirect.value = false }, 2000)
+  } catch {
+    error.value = 'Could not copy the callback URL to the clipboard.'
+  }
+}
+
 function buildDraftPayload() {
-  const fields = Object.fromEntries((editableFields.value ?? []).flatMap((field) => {
-    if (props.credential && fixedFields.has(field.name)) return []
+  const credential = activeCredential.value
+  const fields = Object.fromEntries(editableFields.value.flatMap((field) => {
+    if (credential && fixedFields.has(field.name)) return []
     if (sources.value[field.name] === 'external') return []
     const value = values.value[field.name]
-    if (props.credential && field.name === 'protocolVersion'
-      && (value ?? '3.1.1') === (props.credential.publicMeta[field.name] ?? '3.1.1')) return []
+    if (credential && field.name === 'protocolVersion'
+      && (value ?? '3.1.1') === (credential.publicMeta[field.name] ?? '3.1.1')) return []
     return value === undefined ? [] : [[field.name, value]]
   }))
   const references = Object.fromEntries(Object.entries(externalFields.value)
-    .filter(([field, alias]) => sources.value[field] === 'external' && alias !== props.credential?.externalFields[field]))
+    .filter(([field, alias]) => sources.value[field] === 'external' && alias !== credential?.externalFields[field]))
   return { fields, externalFields: references }
+}
+
+async function persistCredential(): Promise<Credential | undefined> {
+  if (!selected.value || saving.value) return undefined
+  saving.value = true
+  error.value = ''
+  try {
+    const draft = buildDraftPayload()
+    const payload = { name: name.value.trim(), ...draft }
+    const credential = activeCredential.value
+    const response = credential
+      ? await credentialClient.updateCredential(replacingSecrets.value
+        ? { id: credential.id, fields: draft.fields, replaceSecretsAt: credential.updatedAt }
+        : { id: credential.id, ...payload })
+      : await credentialClient.createCredential({
+        type: selected.value.type,
+        presetId: presetId.value,
+        ...payload,
+      })
+    if (!response.credential) throw new Error('The server did not return the saved credential.')
+    activeCredential.value = response.credential
+    for (const field of selected.value.fields) {
+      if (field.secret) values.value[field.name] = ''
+    }
+    dirty.value = false
+    emit('saved', response.credential)
+    return response.credential
+  } catch (err) {
+    error.value = errorMessage(err)
+    return undefined
+  } finally {
+    saving.value = false
+  }
 }
 
 async function testConnection(approval?: HostKeyApproval) {
@@ -137,9 +327,10 @@ async function testConnection(approval?: HostKeyApproval) {
   testStatus.value = { kind: 'running', title: 'Starting connection test…' }
   try {
     let jobId: string
-    if (approval && props.credential) {
+    const credential = activeCredential.value
+    if (approval && credential) {
       jobId = (await credentialClient.testCredential({
-        id: props.credential.id,
+        id: credential.id,
         sftpHostKeyApproval: approval,
       }, options)).jobId
       if (request.signal.aborted) return
@@ -150,7 +341,8 @@ async function testConnection(approval?: HostKeyApproval) {
         type: selected.value.type,
         fields: payload.fields,
         externalFields: payload.externalFields,
-        credentialId: props.credential?.id,
+        credentialId: credential?.id,
+        presetId: credential ? undefined : presetId.value,
       }, options)).jobId
       if (request.signal.aborted) return
     }
@@ -187,10 +379,66 @@ async function testConnection(approval?: HostKeyApproval) {
   }
 }
 
+async function saveAndAuthorize() {
+  if (!selected.value || !isOAuthCode.value || saving.value || !oauthRedirectUri.value) return
+  if (!activeCredential.value || dirty.value) {
+    if (!formRef.value?.reportValidity()) return
+    const saved = await persistCredential()
+    if (!saved) return
+  }
+  const credential = activeCredential.value
+  if (!credential) return
+  resetTest()
+  resetAuth()
+  const request = new AbortController()
+  authController = request
+  const options = { signal: request.signal }
+  authStatus.value = { kind: 'running', title: 'Starting authorization…' }
+  try {
+    const { authorizationUrl, jobId } = await credentialClient.beginOAuth({ id: credential.id }, options)
+    if (request.signal.aborted) return
+    providerUrl.value = authorizationUrl
+    authStatus.value = { kind: 'waiting', title: 'Complete authorization in the provider window.' }
+    window.open(authorizationUrl, 'wormation-oauth', 'popup,width=640,height=740')
+    for await (const { job } of credentialClient.watchCredentialJob({ jobId }, {
+      ...options,
+      timeoutMs: 11 * 60_000,
+    })) {
+      if (request.signal.aborted) return
+      if (!job) continue
+      switch (job.status) {
+        case 'awaiting_callback':
+          authStatus.value = { kind: 'waiting', title: 'Complete authorization in the provider window.' }
+          break
+        case 'succeeded':
+          authStatus.value = { kind: 'succeeded', title: 'Connected' }
+          providerUrl.value = ''
+          authorizedInSession.value = true
+          emit('saved', credential)
+          return
+        case 'failed':
+          authStatus.value = { kind: 'failed', title: 'Authorization failed', detail: job.error }
+          providerUrl.value = ''
+          return
+        default:
+          authStatus.value = { kind: 'running', title: 'Exchanging authorization code…' }
+      }
+    }
+    throw new Error('The connection to the server closed before authorization completed.')
+  } catch (err) {
+    if (!request.signal.aborted) {
+      providerUrl.value = ''
+      authStatus.value = { kind: 'failed', title: 'Authorization failed', detail: errorMessage(err) }
+    }
+  } finally {
+    if (authController === request) authController = undefined
+  }
+}
+
 function trustAndRetest() {
   const prompt = hostKeyPrompt.value
   if (!prompt) return
-  if (props.credential) {
+  if (activeCredential.value) {
     void testConnection(prompt)
     return
   }
@@ -200,36 +448,23 @@ function trustAndRetest() {
 
 async function submit() {
   if (!selected.value || saving.value) return
-  resetTest()
-  saving.value = true
-  error.value = ''
-  try {
-    const draft = buildDraftPayload()
-    const payload = { name: name.value.trim(), ...draft }
-    const credential = props.credential
-    const response = credential
-      ? await credentialClient.updateCredential(replacingSecrets.value
-        ? { id: credential.id, fields: draft.fields, replaceSecretsAt: credential.updatedAt }
-        : { id: credential.id, ...payload })
-      : await credentialClient.createCredential({ type: selected.value.type, ...payload })
-    if (!response.credential) throw new Error('The server did not return the saved credential.')
+  if (activeCredential.value && authorizedInSession.value && !dirty.value) {
     open.value = false
-    emit('saved', response.credential)
-  } catch (err) {
-    error.value = errorMessage(err)
-  } finally {
-    saving.value = false
+    return
   }
+  resetTest()
+  const saved = await persistCredential()
+  if (saved) open.value = false
 }
 </script>
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent>
+    <DialogContent class="sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>{{ replacingSecrets ? 'Re-enter credential secrets' : credential ? 'Edit credential' : 'New credential' }}</DialogTitle>
+        <DialogTitle>{{ replacingSecrets ? 'Re-enter credential secrets' : activeCredential ? 'Edit credential' : 'New credential' }}</DialogTitle>
         <DialogDescription v-if="replacingSecrets">
-          {{ credential?.name }} was saved under a different encryption key. If the original key is unavailable,
+          {{ activeCredential?.name }} was saved under a different encryption key. If the original key is unavailable,
           replace the saved secrets here. Existing flow references and connection settings stay the same.
         </DialogDescription>
         <DialogDescription v-else>
@@ -237,6 +472,7 @@ async function submit() {
         </DialogDescription>
       </DialogHeader>
       <form
+        ref="formRef"
         class="grid max-h-[65vh] gap-3 overflow-y-auto pe-1"
         @submit.prevent="submit"
       >
@@ -264,6 +500,8 @@ async function submit() {
             v-model="name"
             required
             maxlength="200"
+            :placeholder="selectedPreset ? selectedPreset.displayName : undefined"
+            @update:model-value="dirty = true"
           />
         </label>
         <div
@@ -274,16 +512,132 @@ async function submit() {
             for="credential-editor-type"
             class="text-sm font-medium"
           >Type</label>
-          <SimpleSelect
-            id="credential-editor-type"
-            :model-value="typeId"
-            :options="options"
-            :disabled="loading || !!credential"
-            @update:model-value="chooseType"
-          />
+          <Select
+            :model-value="selectorValue"
+            :disabled="loading || !!activeCredential"
+            @update:model-value="chooseSelection($event as string)"
+          >
+            <SelectTrigger
+              id="credential-editor-type"
+              size="sm"
+              class="w-full"
+            >
+              <SelectValue placeholder="Select service or credential type…" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup v-if="availablePresets.length">
+                <SelectLabel>Services</SelectLabel>
+                <SelectItem
+                  v-for="preset in availablePresets"
+                  :key="preset.id"
+                  :value="`preset:${preset.id}`"
+                >
+                  <span class="inline-flex items-center gap-2">
+                    <component
+                      :is="nodeIcon(preset.icon)"
+                      aria-hidden="true"
+                      class="size-4 shrink-0 text-muted-foreground"
+                    />
+                    {{ preset.displayName }}
+                  </span>
+                </SelectItem>
+              </SelectGroup>
+              <SelectSeparator v-if="availablePresets.length && available.length" />
+              <SelectGroup>
+                <SelectLabel>Generic &amp; infrastructure</SelectLabel>
+                <SelectItem
+                  v-for="type in available"
+                  :key="type.type"
+                  :value="`type:${type.type}`"
+                >
+                  {{ type.displayName }}
+                </SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </div>
+
+        <p
+          v-if="selectedPreset?.setupHint && !replacingSecrets"
+          class="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+        >
+          {{ selectedPreset.setupHint }}
+        </p>
+
         <div
-          v-for="field in editableFields"
+          v-if="isOAuthCode"
+          class="grid gap-1.5"
+        >
+          <Alert
+            v-if="!oauthRedirectUri"
+            variant="destructive"
+          >
+            <AlertDescription>
+              OAuth authorization is unavailable because <code>WORMATION_PUBLIC_BASE_URL</code> is not configured on the server.
+            </AlertDescription>
+          </Alert>
+          <template v-else>
+            <label
+              for="credential-oauth-redirect"
+              class="text-sm font-medium"
+            >OAuth callback URL</label>
+            <div class="flex items-center gap-2">
+              <Input
+                id="credential-oauth-redirect"
+                :model-value="oauthRedirectUri"
+                readonly
+                class="font-mono text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                @click="copyRedirectUri"
+              >
+                <Check
+                  v-if="copiedRedirect"
+                  aria-hidden="true"
+                />
+                <Copy
+                  v-else
+                  aria-hidden="true"
+                />
+                {{ copiedRedirect ? 'Copied' : 'Copy' }}
+              </Button>
+            </div>
+            <span class="text-xs text-muted-foreground">
+              Register this redirect URI in your OAuth provider's client settings.
+            </span>
+          </template>
+        </div>
+
+        <div
+          v-if="hasPresetScopeOptions && selectedPreset"
+          class="grid gap-1.5"
+        >
+          <label
+            for="credential-scope-profile"
+            class="text-sm font-medium"
+          >Access / Scopes</label>
+          <SimpleSelect
+            id="credential-scope-profile"
+            :model-value="scopeChoice"
+            :options="[
+              ...selectedPreset.scopeOptions.map((opt) => ({ value: opt.value, label: opt.label })),
+              { value: CUSTOM_SCOPE, label: 'Custom scopes' },
+            ]"
+            @update:model-value="chooseScopeOption"
+          />
+          <span
+            v-if="selectedPreset.scopeOptions.find((opt) => opt.value === scopeChoice)?.description"
+            class="text-xs text-muted-foreground"
+          >
+            {{ selectedPreset.scopeOptions.find((opt) => opt.value === scopeChoice)?.description }}
+          </span>
+        </div>
+
+        <div
+          v-for="field in primaryFields"
           :key="field.name"
           class="grid gap-1 text-sm font-medium"
         >
@@ -315,22 +669,30 @@ async function submit() {
             :options="mqttVersions"
             @update:model-value="setFieldValue(field.name, $event ?? '3.1.1')"
           />
+          <SimpleSelect
+            v-else-if="field.name === 'tokenAuthMethod'"
+            :id="`credential-${field.name}`"
+            :model-value="values[field.name] || 'post'"
+            :options="tokenAuthMethods"
+            :disabled="!!activeCredential"
+            @update:model-value="setFieldValue(field.name, $event ?? 'post')"
+          />
           <Input
             v-else
             :id="`credential-${field.name}`"
             :model-value="values[field.name] ?? ''"
             :type="field.secret ? 'password' : 'text'"
             :autocomplete="field.secret ? 'new-password' : 'off'"
-            :required="!!credential?.externalFields[field.name] || (field.required && (replacingSecrets || !credential || !field.secret))"
-            :disabled="!!credential && fixedFields.has(field.name)"
-            :placeholder="credential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
+            :required="!!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
+            :disabled="!!activeCredential && fixedFields.has(field.name)"
+            :placeholder="activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
             @update:model-value="setFieldValue(field.name, String($event))"
           />
           <span
             v-if="field.name === 'fingerprint' && !values[field.name]"
             class="text-xs font-normal text-muted-foreground"
           >
-            {{ credential ? 'Run Test connection to verify and trust the server key.' : 'Leave blank to verify and trust the server key during a connection test.' }}
+            {{ activeCredential ? 'Run Test connection to verify and trust the server key.' : 'Leave blank to verify and trust the server key during a connection test.' }}
           </span>
           <span
             v-else-if="field.name === 'testPath'"
@@ -345,12 +707,93 @@ async function submit() {
             A blank value uses verified TLS, even on port 1883. For a plain TCP listener, set this to <code>disable</code> when creating the credential.
           </span>
         </div>
+
+        <details
+          v-if="advancedFields.length"
+          class="rounded-md border px-3 py-2"
+        >
+          <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+            Advanced connection settings
+          </summary>
+          <div class="mt-3 grid gap-3">
+            <div
+              v-for="field in advancedFields"
+              :key="field.name"
+              class="grid gap-1 text-sm font-medium"
+            >
+              <label :for="`credential-${field.name}`">{{ field.label }}</label>
+              <SimpleSelect
+                v-if="field.name === 'tokenAuthMethod'"
+                :id="`credential-${field.name}`"
+                :model-value="values[field.name] || 'post'"
+                :options="tokenAuthMethods"
+                :disabled="!!activeCredential"
+                @update:model-value="setFieldValue(field.name, $event ?? 'post')"
+              />
+              <Input
+                v-else
+                :id="`credential-${field.name}`"
+                :model-value="values[field.name] ?? ''"
+                type="text"
+                autocomplete="off"
+                :required="field.required && !activeCredential"
+                :disabled="!!activeCredential && fixedFields.has(field.name)"
+                @update:model-value="setFieldValue(field.name, String($event))"
+              />
+              <span
+                v-if="field.name === 'testPath'"
+                class="text-xs font-normal text-muted-foreground"
+              >
+                Leave blank to use this service's default read-only test endpoint.
+              </span>
+            </div>
+          </div>
+        </details>
+
+        <div
+          v-if="authStatus && authAppearance"
+          role="status"
+          class="flex items-start gap-3 rounded-lg border border-current/20 p-3 text-sm"
+          :class="authAppearance.badge"
+        >
+          <component
+            :is="authAppearance.icon"
+            aria-hidden="true"
+            class="size-5 shrink-0"
+            :class="[authAppearance.color, { 'motion-safe:animate-spin': authAppearance.spin }]"
+          />
+          <div class="min-w-0 flex-1 text-foreground">
+            <p class="font-semibold">
+              {{ authStatus.title }}
+            </p>
+            <p
+              v-if="authStatus.kind === 'failed' && authStatus.detail"
+              class="mt-1 wrap-anywhere"
+            >
+              {{ authStatus.detail }}
+            </p>
+            <Button
+              v-if="providerUrl"
+              as="a"
+              size="sm"
+              variant="outline"
+              class="mt-2"
+              :href="providerUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink aria-hidden="true" /> Open provider
+            </Button>
+          </div>
+        </div>
+
         <p
-          v-if="requiresAuthBeforeTest"
+          v-if="requiresAuthBeforeTest && !authStatus"
           class="text-xs text-muted-foreground"
         >
-          Save and authorize this credential before testing its connection.
+          Connect and authorize this credential before testing its connection.
         </p>
+
         <div
           v-if="testStatus && testAppearance"
           role="status"
@@ -398,21 +841,32 @@ async function submit() {
               :disabled="testing || saving"
               @click="trustAndRetest"
             >
-              {{ credential ? 'Trust host key and retest' : 'Use fingerprint and retest' }}
+              {{ activeCredential ? 'Trust host key and retest' : 'Use fingerprint and retest' }}
             </Button>
           </div>
         </div>
+
         <DialogFooter class="flex-wrap gap-2">
           <Button
             v-if="showTestButton"
             type="button"
             variant="outline"
             class="sm:me-auto"
-            :disabled="!selected || loading || saving || testing || requiresAuthBeforeTest"
+            :disabled="!selected || loading || saving || testing || authorizing || requiresAuthBeforeTest"
             @click="testConnection()"
           >
             <Activity aria-hidden="true" />
             {{ testing ? 'Testing…' : 'Test connection' }}
+          </Button>
+          <Button
+            v-if="isOAuthCode"
+            type="button"
+            :variant="authorizedInSession ? 'outline' : 'default'"
+            :disabled="!selected || loading || saving || authorizing || !oauthRedirectUri"
+            @click="saveAndAuthorize"
+          >
+            <KeyRound aria-hidden="true" />
+            {{ connectButtonLabel }}
           </Button>
           <Button
             type="button"
@@ -420,13 +874,14 @@ async function submit() {
             :disabled="saving"
             @click="open = false"
           >
-            Cancel
+            {{ authorizedInSession && !dirty ? 'Close' : 'Cancel' }}
           </Button>
           <Button
             type="submit"
-            :disabled="!selected || loading || saving"
+            :variant="isOAuthCode && !authorizedInSession ? 'outline' : 'default'"
+            :disabled="!selected || loading || saving || authorizing"
           >
-            {{ saving ? 'Saving…' : replacingSecrets ? 'Replace secrets' : 'Save credential' }}
+            {{ saving ? 'Saving…' : replacingSecrets ? 'Replace secrets' : authorizedInSession && !dirty ? 'Done' : 'Save credential' }}
           </Button>
         </DialogFooter>
       </form>

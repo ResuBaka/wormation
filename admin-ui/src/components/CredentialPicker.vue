@@ -9,7 +9,7 @@ import type { Credential } from '@/gen/wormation/v1/credential_pb'
 import CredentialEditor from './CredentialEditor.vue'
 import SimpleSelect from './SimpleSelect.vue'
 
-const props = defineProps<{ inputId: string; types: readonly string[]; disabled?: boolean }>()
+const props = defineProps<{ inputId: string; types: readonly string[]; nodeType?: string; disabled?: boolean }>()
 const model = defineModel<string>()
 const credentials = ref<Credential[]>([])
 const error = ref('')
@@ -31,7 +31,9 @@ onMounted(async () => {
 })
 
 function selectNew(credential: Credential) {
-  credentials.value.push(credential)
+  const index = credentials.value.findIndex((item) => item.id === credential.id)
+  if (index >= 0) credentials.value[index] = credential
+  else credentials.value.push(credential)
   model.value = credential.id
 }
 </script>
@@ -66,6 +68,7 @@ function selectNew(credential: Credential) {
   <CredentialEditor
     v-model:open="open"
     :allowed-types="types"
+    :node-type="nodeType"
     @saved="selectNew"
   />
 </template>

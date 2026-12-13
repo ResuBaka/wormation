@@ -30,6 +30,7 @@ export default defineConfig({
       command: [
         'exec env -i "PATH=$PATH" "HOME=$HOME" "DATABASE_URL=$E2E_DATABASE_URL"',
         `WORMATION_LISTEN=${new URL(api).host}`,
+        `WORMATION_PUBLIC_BASE_URL=${api}`,
         'WORMATION_BOOTSTRAP_ADMIN_EMAIL=smoke@example.test',
         'WORMATION_BOOTSTRAP_ADMIN_PASSWORD=browser-smoke-password',
         `WORMATION_CREDENTIALS_PUBLIC_KEY=${credentialPublicKey}`,

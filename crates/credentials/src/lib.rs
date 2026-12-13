@@ -5,6 +5,7 @@ pub mod descriptor;
 #[cfg(feature = "external")]
 pub mod external;
 pub mod oauth;
+pub mod presets;
 
 use std::collections::BTreeMap;
 
@@ -109,6 +110,10 @@ pub enum Error {
     InvalidTestPath,
     #[error("choose MQTT protocol version 3.1, 3.1.1, or 5.0")]
     InvalidMqttVersion,
+    #[error("choose OAuth token authentication method post or basic")]
+    InvalidTokenAuthMethod,
+    #[error("unknown credential preset or incompatible credential type")]
+    InvalidPreset,
     #[error("external references must name a supported secret field and use a deployment alias")]
     InvalidExternalField,
     #[error("supply a stored value or an external reference for `{0}`, not both")]

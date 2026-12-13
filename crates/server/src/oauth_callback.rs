@@ -39,18 +39,42 @@ pub async fn callback(
     Query(input): Query<Callback>,
 ) -> impl IntoResponse {
     let status = submit(state, input).await;
-    let message = if status == StatusCode::ACCEPTED {
-        "Authorization received. You can close this tab and return to Wormation."
+    let accepted = status == StatusCode::ACCEPTED;
+    let (title, message, script) = if accepted {
+        (
+            "Authorization received",
+            "Authorization received. You can close this window and return to Wormation.",
+            "<script>if (window.opener && !window.opener.closed) { window.close(); }</script>",
+        )
     } else {
-        "This authorization could not be accepted. Return to Wormation and start again."
+        (
+            "Authorization could not be accepted",
+            "This authorization could not be accepted. Return to Wormation and start again.",
+            "",
+        )
     };
+    let html = format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>{title} · Wormation</title>\
+         <style>body{{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:2rem;display:grid;place-items:center;min-height:100vh;box-sizing:border-box;background:#fafafa;color:#18181b}}\
+         @media(prefers-color-scheme:dark){{body{{background:#09090b;color:#f4f4f5}}main{{background:#18181b;border-color:#27272a}}}}\
+         main{{max-width:28rem;padding:1.5rem;border:1px solid #e4e4e7;border-radius:.75rem;background:#fff}}\
+         h1{{margin:0 0 .5rem;font-size:1.125rem}}p{{margin:0;line-height:1.5;font-size:.9375rem}}</style>\
+         </head><body><main><h1>{title}</h1><p>{message}</p></main>{script}</body></html>"
+    );
     (
         status,
         [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
             (header::CACHE_CONTROL, "no-store"),
             (header::REFERRER_POLICY, "no-referrer"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+            ),
         ],
-        message,
+        html,
     )
 }
 

@@ -176,6 +176,7 @@ function applyJson() {
             v-if="field.type === 'credential'"
             :input-id="`${nodeId}-${field.name}`"
             :types="nodeType?.credentials.find((entry) => entry.field === field.name)?.types ?? []"
+            :node-type="nodeType?.type"
             :disabled="readonly"
             :model-value="stringValue(field.name)"
             @update:model-value="setCredential(field.name, $event)"

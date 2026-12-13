@@ -8,7 +8,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 use wormation_app::{credential_inventory, database_catalog};
 use wormation_auth::Scope;
-use wormation_credentials::{Address, Error, SealKey, SecretFields, descriptor, oauth};
+use wormation_credentials::{Address, Error, SealKey, SecretFields, descriptor, oauth, presets};
 use wormation_db::{Uuid, credential_jobs, credentials};
 
 use super::{
@@ -127,7 +127,52 @@ impl CredentialService for CredentialApi {
                     .collect(),
             })
             .collect();
-        Ok(Response::new(pb::ListCredentialTypesResponse { types }))
+        let presets = presets::PRESETS
+            .iter()
+            .map(|preset| pb::CredentialPreset {
+                id: preset.id.into(),
+                display_name: preset.display_name.into(),
+                icon: preset.icon.into(),
+                credential_type: preset.credential_type.into(),
+                provider_id: preset.provider_id.unwrap_or_default().into(),
+                node_kinds: preset
+                    .node_kinds
+                    .iter()
+                    .map(|kind| (*kind).into())
+                    .collect(),
+                fixed_fields: preset
+                    .fixed_fields
+                    .iter()
+                    .map(|(k, v)| ((*k).into(), (*v).into()))
+                    .collect(),
+                default_fields: preset
+                    .default_fields
+                    .iter()
+                    .map(|(k, v)| ((*k).into(), (*v).into()))
+                    .collect(),
+                scope_options: preset
+                    .scope_options
+                    .iter()
+                    .map(|opt| pb::CredentialScopeOption {
+                        value: opt.value.into(),
+                        label: opt.label.into(),
+                        description: opt.description.into(),
+                    })
+                    .collect(),
+                setup_hint: preset.setup_hint.into(),
+            })
+            .collect();
+        let oauth_redirect_uri = self
+            .state
+            .oauth_redirect
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        Ok(Response::new(pb::ListCredentialTypesResponse {
+            types,
+            presets,
+            oauth_redirect_uri,
+        }))
     }
 
     async fn list_credentials(
@@ -226,9 +271,10 @@ impl CredentialService for CredentialApi {
         let key = self.key()?;
         let key_id = key.id();
         let references = req.external_fields.into_iter().collect();
-        let (public_meta, secrets) = kind
+        let (mut public_meta, secrets) = kind
             .split_with_external(req.fields.into_iter().collect(), true, &references)
             .map_err(invalid_field)?;
+        apply_preset_id(&mut public_meta, kind.id, req.preset_id.as_deref())?;
         let verifier = inbound_verifier(kind, &secrets, &public_meta).await?;
         let sealed_fields = key
             .seal_fields(address, &secrets)
@@ -518,6 +564,8 @@ impl CredentialService for CredentialApi {
         if let Some(existing) = &current {
             check_fixed_fields(&public_meta, &existing.public_meta.0)?;
             public_meta.remove("fingerprint");
+        } else {
+            apply_preset_id(&mut public_meta, kind.id, input.preset_id.as_deref())?;
         }
         let id = Uuid::new_v4();
         let payload = key
@@ -596,6 +644,22 @@ impl CredentialService for CredentialApi {
         ]);
         if let Some(scope) = public.get("scope").filter(|value| !value.is_empty()) {
             provider.query_pairs_mut().append_pair("scope", scope);
+        }
+        if let Some(oauth_provider) = public
+            .get(presets::PRESET_ID_FIELD)
+            .and_then(|id| presets::by_id(id))
+            .and_then(|preset| preset.oauth_provider())
+        {
+            let existing: std::collections::HashSet<String> = provider
+                .query_pairs()
+                .map(|(key, _)| key.into_owned())
+                .collect();
+            let mut pairs = provider.query_pairs_mut();
+            for &(key, value) in oauth_provider.extra_auth_params {
+                if !existing.contains(key) {
+                    pairs.append_pair(key, value);
+                }
+            }
         }
         let id = Uuid::new_v4();
         let fields = SecretFields::from_strings(BTreeMap::from([("verifier".into(), verifier)]));
@@ -821,6 +885,7 @@ fn check_fixed_fields(
         "baseUrl",
         "authorizationUrl",
         "tokenUrl",
+        presets::TOKEN_AUTH_METHOD_FIELD,
         "clientId",
         "scope",
         "host",
@@ -838,6 +903,24 @@ fn check_fixed_fields(
             ));
         }
     }
+    Ok(())
+}
+
+fn apply_preset_id(
+    public_meta: &mut credentials::PublicMeta,
+    credential_type: &str,
+    preset_id: Option<&str>,
+) -> Result<(), Status> {
+    let Some(id) = preset_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Ok(());
+    };
+    let Some(preset) = presets::by_id(id) else {
+        return Err(invalid_field(Error::InvalidPreset));
+    };
+    if preset.credential_type != credential_type {
+        return Err(invalid_field(Error::InvalidPreset));
+    }
+    public_meta.insert(presets::PRESET_ID_FIELD.into(), preset.id.into());
     Ok(())
 }
 
@@ -1110,6 +1193,7 @@ mod tests {
                     fields: HashMap::new(),
                     external_fields: HashMap::new(),
                     credential_id: None,
+                    preset_id: None,
                 },
                 tenant_id,
             ))
@@ -1125,6 +1209,7 @@ mod tests {
                     fields: HashMap::from([("token".into(), "a-long-webhook-secret".into())]),
                     external_fields: HashMap::new(),
                     credential_id: None,
+                    preset_id: None,
                 },
                 tenant_id,
             ))
@@ -1144,6 +1229,7 @@ mod tests {
                     ]),
                     external_fields: HashMap::new(),
                     credential_id: None,
+                    preset_id: None,
                 },
                 tenant_id,
             ))
@@ -1203,6 +1289,7 @@ mod tests {
                     )]),
                     external_fields: HashMap::new(),
                     credential_id: Some(address.credential.to_string()),
+                    preset_id: None,
                 },
                 tenant_id,
             ))
@@ -1217,6 +1304,7 @@ mod tests {
                     fields: HashMap::from([("testPath".into(), "/check".into())]),
                     external_fields: HashMap::new(),
                     credential_id: Some(address.credential.to_string()),
+                    preset_id: None,
                 },
                 Uuid::new_v4(),
             ))
@@ -1231,6 +1319,7 @@ mod tests {
                     fields: HashMap::from([("testPath".into(), "/check".into())]),
                     external_fields: HashMap::new(),
                     credential_id: Some(address.credential.to_string()),
+                    preset_id: None,
                 },
                 tenant_id,
             ))
@@ -1244,6 +1333,138 @@ mod tests {
         assert_eq!(
             edit_job.draft_meta.as_ref().unwrap().0.public_meta["testPath"],
             "/check"
+        );
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn presets_and_google_oauth_params_are_advertised_and_applied(pool: PgPool) {
+        let tenant_id = DEFAULT_TENANT_ID;
+        let user = users::create(
+            &pool,
+            tenant_id,
+            "preset@example.invalid",
+            "Preset",
+            "unused",
+        )
+        .await
+        .unwrap();
+        let key = OpenKey::generate();
+        let redirect = url::Url::parse("https://wormation.example.test/oauth/callback").unwrap();
+        let api = CredentialApi::new(AppState {
+            pool: pool.clone(),
+            registry: wormation_nodes::Registry::with_builtins(&Default::default()),
+            plugins: Default::default(),
+            events: wormation_app::events::RunEvents::start(pool.clone()),
+            login_limiter: Arc::new(wormation_auth::RateLimiter::new(
+                10,
+                Duration::from_secs(60),
+            )),
+            credential_key: Some(Arc::new(key.public())),
+            oauth_redirect: Some(redirect.clone()),
+            oidc: None,
+            public_url: None,
+            webhook_max_body_bytes: 1024,
+            editor_trace_detail: false,
+            webhook_auth_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+            github_signing_keys: Default::default(),
+            node_preview_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+        });
+        let principal = auth::Principal {
+            user_id: Some(user.id),
+            tenant_id,
+            email: user.email.clone(),
+            display_name: user.display_name.clone(),
+            api_token: None,
+            role: wormation_auth::Role::Admin,
+            super_admin: false,
+        };
+        fn req<T>(body: T, principal: &auth::Principal) -> Request<T> {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(principal.clone());
+            req
+        }
+
+        let listed = api
+            .list_credential_types(req(pb::ListCredentialTypesRequest {}, &principal))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(listed.oauth_redirect_uri, redirect.as_str());
+        assert!(listed.presets.iter().any(|p| p.id == "google-calendar"));
+
+        // Mismatched preset/type is rejected.
+        let bad = api
+            .create_credential(req(
+                pb::CreateCredentialRequest {
+                    name: "Bad".into(),
+                    r#type: "httpBearer".into(),
+                    fields: HashMap::from([
+                        ("origin".into(), "https://api.example.invalid".into()),
+                        ("token".into(), "secret".into()),
+                    ]),
+                    external_fields: HashMap::new(),
+                    preset_id: Some("google-calendar".into()),
+                },
+                &principal,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(bad.code(), tonic::Code::InvalidArgument);
+
+        // Valid Google Calendar preset credential receives offline + consent params in BeginOAuth.
+        let created = api
+            .create_credential(req(
+                pb::CreateCredentialRequest {
+                    name: "Calendar".into(),
+                    r#type: oauth::AUTHORIZATION_CODE.into(),
+                    fields: HashMap::from([
+                        ("origin".into(), "https://www.googleapis.com".into()),
+                        (
+                            "authorizationUrl".into(),
+                            "https://accounts.google.com/o/oauth2/v2/auth".into(),
+                        ),
+                        (
+                            "tokenUrl".into(),
+                            "https://oauth2.googleapis.com/token".into(),
+                        ),
+                        ("clientId".into(), "google-cid".into()),
+                        ("clientSecret".into(), "google-secret".into()),
+                        (
+                            "scope".into(),
+                            "https://www.googleapis.com/auth/calendar.events.readonly".into(),
+                        ),
+                    ]),
+                    external_fields: HashMap::new(),
+                    preset_id: Some("google-calendar".into()),
+                },
+                &principal,
+            ))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert_eq!(
+            created.public_meta.get("presetId").map(String::as_str),
+            Some("google-calendar")
+        );
+
+        let auth = api
+            .begin_o_auth(req(pb::BeginOAuthRequest { id: created.id }, &principal))
+            .await
+            .unwrap()
+            .into_inner();
+        let parsed = url::Url::parse(&auth.authorization_url).unwrap();
+        let pairs: HashMap<_, _> = parsed.query_pairs().into_owned().collect();
+        assert_eq!(
+            pairs.get("access_type").map(String::as_str),
+            Some("offline")
+        );
+        assert_eq!(pairs.get("prompt").map(String::as_str), Some("consent"));
+        assert_eq!(
+            pairs.get("code_challenge_method").map(String::as_str),
+            Some("S256")
         );
     }
 }

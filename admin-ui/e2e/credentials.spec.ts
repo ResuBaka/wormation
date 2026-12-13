@@ -263,3 +263,46 @@ test('test connections before saving and while editing a credential', async ({ p
   await expect(editDialog.getByRole('status')).toContainText('Connection test passed')
   await editDialog.getByRole('button', { name: 'Cancel' }).click()
 })
+
+test('use service presets and complete inline 3-legged OAuth inside the editor', async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('Expected the Playwright base URL')
+  await signIn(page)
+  const fixtureOrigin = 'http://127.0.0.1:18382'
+
+  // Verify Google Calendar preset defaults, scope selector, and copyable callback URL.
+  await page.getByRole('button', { name: 'New credential' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New credential' })
+  await dialog.getByRole('combobox', { name: 'Type' }).click()
+  await page.getByRole('option', { name: 'Google Calendar', exact: true }).click()
+  await expect(dialog.getByLabel('OAuth callback URL')).toHaveValue('http://127.0.0.1:18380/oauth/callback')
+  await expect(dialog.getByRole('combobox', { name: 'Access / Scopes' })).toBeVisible()
+  await expect(dialog.getByText('Advanced connection settings')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+
+  // Complete an end-to-end 3-legged OAuth flow and live connection test right inside the editor.
+  await page.getByRole('button', { name: 'New credential' }).click()
+  await dialog.getByLabel('Name').fill('Inline OAuth mock')
+  await dialog.getByRole('combobox', { name: 'Type' }).click()
+  await page.getByRole('option', { name: 'OAuth 2 Authorization Code', exact: true }).click()
+  await dialog.getByLabel('Allowed origin').fill(fixtureOrigin)
+  await dialog.getByLabel('Client ID').fill('mock-client-id')
+  await dialog.getByLabel('Client secret', { exact: true }).fill('mock-client-secret')
+  await dialog.getByLabel('Token URL').fill(`${fixtureOrigin}/oauth/token`)
+  await dialog.getByLabel('Authorization URL').fill(`${fixtureOrigin}/oauth/authorize`)
+  await dialog.getByLabel('Test endpoint path (optional)').fill('/auth-check')
+
+  const popupPromise = page.waitForEvent('popup')
+  await dialog.getByRole('button', { name: 'Save & Authorize' }).click()
+  const popup = await popupPromise
+  await popup.waitForLoadState('domcontentloaded').catch(() => {})
+  // Once authorized, the dialog transitions to Edit mode and reports Connected.
+  const openDialog = page.getByRole('dialog')
+  await expect(openDialog.getByText('Connected', { exact: true })).toBeVisible({ timeout: 15_000 })
+
+  // Run Test connection right inside the same dialog against the authorized grant.
+  await openDialog.getByRole('button', { name: 'Test connection' }).click()
+  await expect(openDialog.getByText('Connection test passed')).toBeVisible({ timeout: 15_000 })
+  await openDialog.getByRole('button', { name: 'Done' }).click()
+  await expect(openDialog).toBeHidden()
+})

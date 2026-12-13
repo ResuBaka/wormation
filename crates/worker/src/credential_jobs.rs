@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use wormation_credentials::{CredentialResolver, OpenKey, Resolved, descriptor, oauth};
+use wormation_credentials::{CredentialResolver, OpenKey, Resolved, descriptor, oauth, presets};
 use wormation_db::{
     PgPool,
     credential_jobs::{self, Job},
@@ -221,17 +221,36 @@ async fn test_http(
     if !network.allows(&url) {
         return Err("the test endpoint is blocked by the worker's HTTP network policy".into());
     }
-    let path = if credential.kind == "telegramBot" {
-        "/getMe"
-    } else {
+    let custom_path = credential
+        .public
+        .get("testPath")
+        .filter(|path| !path.is_empty())
+        .map(String::as_str);
+    let preset_endpoint = if custom_path.is_none() {
         credential
             .public
-            .get("testPath")
-            .filter(|path| !path.is_empty())
-            .map_or("/", String::as_str)
+            .get(presets::PRESET_ID_FIELD)
+            .and_then(|id| presets::by_id(id))
+            .and_then(|preset| preset.test_endpoint_for_origin(origin))
+    } else {
+        None
+    };
+    let path = if credential.kind == "telegramBot" {
+        "/getMe"
+    } else if let Some(path) = custom_path {
+        path
+    } else if let Some((path, _)) = preset_endpoint {
+        path
+    } else {
+        "/"
     };
     descriptor::validate_test_path(path).map_err(|error| error.to_string())?;
     url.set_path(path);
+    if let Some((_, query)) = preset_endpoint
+        && !query.is_empty()
+    {
+        url.query_pairs_mut().extend_pairs(query.iter().copied());
+    }
     let mut request = http
         .get(url)
         .timeout(Duration::from_secs(30))
@@ -825,6 +844,60 @@ mod tests {
             .await
             .unwrap();
 
+        // 6. Preset test endpoint resolves built-in path without explicit testPath.
+        let ha_app = Router::new().route(
+            "/api/",
+            get(|request: Request| async move {
+                if request
+                    .headers()
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    == Some("Bearer ha-token")
+                {
+                    StatusCode::OK
+                } else {
+                    StatusCode::UNAUTHORIZED
+                }
+            }),
+        );
+        let ha_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ha_origin = format!("http://{}", ha_listener.local_addr().unwrap());
+        let ha_server =
+            tokio::spawn(async move { axum::serve(ha_listener, ha_app).await.unwrap() });
+        let ha_id = Uuid::new_v4();
+        let ha_payload = public
+            .seal_fields(
+                Address {
+                    tenant,
+                    credential: ha_id,
+                },
+                &SecretFields::from_strings([("token".into(), "ha-token".into())].into()),
+            )
+            .unwrap();
+        credential_jobs::draft_test(
+            &pool,
+            tenant,
+            None,
+            ha_id,
+            &credential_jobs::DraftTestMeta {
+                kind: "httpBearer".into(),
+                public_meta: [
+                    ("origin".into(), ha_origin),
+                    (presets::PRESET_ID_FIELD.into(), "home-assistant".into()),
+                ]
+                .into(),
+                external_fields: Default::default(),
+            },
+            &ha_payload,
+        )
+        .await
+        .unwrap();
+        let ha_job = credential_jobs::claim(&pool).await.unwrap().unwrap();
+        execute(&key, &resolver, &ha_job, &network, &http)
+            .await
+            .unwrap();
+
+        ha_server.abort();
         server.abort();
     }
 }

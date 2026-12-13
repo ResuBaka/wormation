@@ -1,9 +1,12 @@
 use chrono::{DateTime, Utc};
-use reqwest::{Client, Url};
+use reqwest::{Client, Url, header};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use crate::{Resolved, SecretFields};
+use crate::{
+    Resolved, SecretFields,
+    presets::{PRESET_ID_FIELD, TOKEN_AUTH_METHOD_FIELD, TokenAuthMethod, by_id},
+};
 
 pub const CLIENT_CREDENTIALS: &str = "oauth2ClientCredentials";
 pub const AUTHORIZATION_CODE: &str = "oauth2AuthorizationCode";
@@ -69,7 +72,25 @@ pub async fn exchange(
         .secrets
         .get("clientSecret")
         .ok_or(Error::Incomplete)?;
-    let mut params = vec![("client_id", client_id), ("client_secret", client_secret)];
+    let auth_method = match credential
+        .public
+        .get(TOKEN_AUTH_METHOD_FIELD)
+        .filter(|value| !value.is_empty())
+        .map(String::as_str)
+    {
+        Some(value) => TokenAuthMethod::parse(Some(value)).map_err(|_| Error::Incomplete)?,
+        None => credential
+            .public
+            .get(PRESET_ID_FIELD)
+            .and_then(|id| by_id(id))
+            .and_then(|preset| preset.oauth_provider())
+            .map_or(TokenAuthMethod::Post, |provider| provider.token_auth_method),
+    };
+    let mut params = Vec::new();
+    if auth_method == TokenAuthMethod::Post {
+        params.push(("client_id", client_id));
+        params.push(("client_secret", client_secret));
+    }
     let saved_refresh = match grant {
         Grant::ClientCredentials => {
             params.push(("grant_type", "client_credentials"));
@@ -96,13 +117,15 @@ pub async fn exchange(
             Some(refresh)
         }
     };
-    let mut response = client
+    let mut request = client
         .post(url)
+        .header(header::ACCEPT, "application/json")
         .timeout(std::time::Duration::from_secs(30))
-        .form(&params)
-        .send()
-        .await
-        .map_err(|_| Error::Transport)?;
+        .form(&params);
+    if auth_method == TokenAuthMethod::Basic {
+        request = request.basic_auth(client_id, Some(client_secret));
+    }
+    let mut response = request.send().await.map_err(|_| Error::Transport)?;
     if !response.status().is_success() {
         return Err(Error::Rejected(response.status().as_u16()));
     }
@@ -132,4 +155,61 @@ pub async fn exchange(
         tokens.insert("refreshToken".into(), refresh);
     }
     Ok(tokens)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn exchange_sends_json_accept_and_supports_basic_auth() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = socket.read(&mut buf).await.unwrap();
+            let raw = String::from_utf8_lossy(&buf[..n]);
+            let lower = raw.to_ascii_lowercase();
+            assert!(lower.contains("accept: application/json"));
+            assert!(raw.contains("Basic Y2lkOnNlY3JldA=="));
+            assert!(!raw.contains("client_secret="));
+            let body = r#"{"access_token":"tok-basic","token_type":"Bearer","expires_in":3600}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let cred = Resolved {
+            kind: AUTHORIZATION_CODE.into(),
+            public: BTreeMap::from([
+                ("tokenUrl".into(), format!("http://{addr}/token")),
+                ("clientId".into(), "cid".into()),
+                (TOKEN_AUTH_METHOD_FIELD.into(), "basic".into()),
+            ]),
+            secrets: SecretFields::from_strings(BTreeMap::from([(
+                "clientSecret".into(),
+                "secret".into(),
+            )])),
+        };
+        let tokens = exchange(
+            &Client::new(),
+            &cred,
+            Grant::AuthorizationCode {
+                code: "code-1",
+                verifier: "ver-1",
+                redirect_uri: "http://localhost/oauth/callback",
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(tokens.get("accessToken"), Some("tok-basic"));
+        handle.await.unwrap();
+    }
 }

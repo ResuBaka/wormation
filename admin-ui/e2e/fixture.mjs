@@ -36,6 +36,45 @@ createServer(async (request, response) => {
     } else return response.writeHead(400).end()
     return send({ choices: [{ message }], usage: { prompt_tokens: 8, completion_tokens: 4 } })
   }
+  if (request.method === 'GET' && request.url?.startsWith('/oauth/authorize')) {
+    const parsed = new URL(request.url, 'http://127.0.0.1')
+    const redirectUri = parsed.searchParams.get('redirect_uri')
+    const state = parsed.searchParams.get('state')
+    const method = parsed.searchParams.get('code_challenge_method')
+    if (!redirectUri || !state || method !== 'S256') {
+      response.writeHead(400).end('invalid oauth authorize request')
+      return
+    }
+    const target = new URL(redirectUri)
+    target.searchParams.set('code', 'mock-auth-code')
+    target.searchParams.set('state', state)
+    response.writeHead(302, { Location: target.toString() }).end()
+    return
+  }
+  if (request.method === 'POST' && request.url === '/oauth/token') {
+    let raw = ''
+    for await (const chunk of request) raw += chunk
+    const params = new URLSearchParams(raw)
+    const accept = request.headers.accept ?? ''
+    const grantType = params.get('grant_type')
+    const validAuthCode = grantType === 'authorization_code' && params.get('code') === 'mock-auth-code'
+    const validRefresh = grantType === 'refresh_token' && params.get('refresh_token') === 'fixture-refresh-token'
+    if (
+      !accept.includes('application/json')
+      || (!validAuthCode && !validRefresh)
+      || params.get('client_secret') !== 'mock-client-secret'
+    ) {
+      response.writeHead(401, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant' }))
+      return
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+      access_token: 'fixture-valid-token',
+      refresh_token: 'fixture-refresh-token',
+      token_type: 'Bearer',
+      expires_in: 3600,
+    }))
+    return
+  }
   if (request.method === 'GET' && request.url === '/auth-check') {
     const ok = request.headers.authorization === 'Bearer fixture-valid-token'
     response.writeHead(ok ? 204 : 401).end()

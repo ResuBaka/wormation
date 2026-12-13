@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Add guided third-party service presets (including Google Calendar, Google Drive, YouTube, Gmail, GitHub, Todoist, Capacities, Postiz, NocoDB, Home Assistant, Discord Bot, and Telegram Bot) with node-aware pre-selection, copyable OAuth callback URL, built-in read-only test endpoints, and an inline **Save & Connect** 3-legged OAuth flow inside the credential editor.
 - Test credential connections directly inside the **New credential** and **Edit credential** dialogs before saving, including pre-save SFTP host key fingerprint discovery and connection tests for AI provider and MCP Server credentials.
 
 ## [0.10.0] - 2026-12-13

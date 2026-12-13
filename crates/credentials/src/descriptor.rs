@@ -1,4 +1,7 @@
-use crate::{Error, ExternalFields, SecretFields};
+use crate::{
+    Error, ExternalFields, SecretFields,
+    presets::{TOKEN_AUTH_METHOD_FIELD, TokenAuthMethod},
+};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,6 +26,12 @@ const TEST_PATH: Field = field("testPath", "Test endpoint path (optional)", fals
 const CLIENT_ID: Field = field("clientId", "Client ID", false, true);
 const CLIENT_SECRET: Field = field("clientSecret", "Client secret", true, true);
 const TOKEN_URL: Field = field("tokenUrl", "Token URL", false, true);
+const TOKEN_AUTH_METHOD: Field = field(
+    TOKEN_AUTH_METHOD_FIELD,
+    "Token auth method (post or basic)",
+    false,
+    false,
+);
 const SCOPE: Field = field("scope", "Scopes", false, false);
 const API_KEY: Field = field("apiKey", "API key", true, true);
 const MODEL: Field = field("model", "Default model", false, false);
@@ -141,6 +150,7 @@ pub const TYPES: &[CredentialType] = &[
             CLIENT_ID,
             CLIENT_SECRET,
             TOKEN_URL,
+            TOKEN_AUTH_METHOD,
             SCOPE,
             TEST_PATH,
         ],
@@ -153,6 +163,7 @@ pub const TYPES: &[CredentialType] = &[
             CLIENT_ID,
             CLIENT_SECRET,
             TOKEN_URL,
+            TOKEN_AUTH_METHOD,
             SCOPE,
             field("authorizationUrl", "Authorization URL", false, true),
             TEST_PATH,
@@ -410,6 +421,9 @@ impl CredentialType {
                 let value = value.trim();
                 if field.name == MQTT_PROTOCOL_VERSION {
                     MqttVersion::parse(Some(value))?;
+                }
+                if field.name == TOKEN_AUTH_METHOD_FIELD {
+                    TokenAuthMethod::parse(Some(value))?;
                 }
                 if !value.is_empty() {
                     match field.name {

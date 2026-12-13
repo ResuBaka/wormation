@@ -18,7 +18,7 @@ export default {
         'The label describes where secrets are kept, regardless of whether they can be read or the connection works. Use the secret storage filter to find credentials with a particular storage source.',
       ],
     },
-    { title: 'Create a credential', steps: ['Select New credential and choose the type required by the node or service you want to connect to.', 'Enter a recognizable name and the required fields. For testable types, select Test connection to verify the settings on a worker before saving.', 'Save it, then choose that credential in the node’s configuration. Some types offer a sign-in or connection step.'] },
+    { title: 'Create a credential', steps: ['Select New credential and choose a service preset (such as Google Calendar, Google Drive, YouTube, Todoist, or Home Assistant) or a generic credential type. Creating a credential from a node pre-selects its matching service preset.', 'Enter a recognizable name and the required fields. For OAuth 2 services, copy the displayed callback URL into your provider settings, choose an access scope, and select Save & Connect to authorize inline.', 'For testable types, select Test connection to verify the settings on a worker before closing the dialog.'] },
     { title: 'Update or remove a credential', paragraphs: ['Administrators can use the credential’s actions menu to edit, test, authorize, or delete it, depending on the credential type. Before removing it, check where it is used and switch those flows to a replacement. Credentials belong to the current tenant. Use Environments for non-secret workflow variables.'] },
   ],
 } satisfies GuideArticle

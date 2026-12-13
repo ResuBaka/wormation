@@ -444,7 +444,7 @@ test('open Flow health from Flows, inspect a version, and export published flows
   const name = 'Flow health published fixture'
   const draft = 'Flow health draft fixture'
   const folder = 'Flow health fixtures'
-  await page.goto('/')
+  await page.goto('/flows?view=folders')
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
   await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()

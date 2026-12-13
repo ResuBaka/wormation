@@ -128,7 +128,7 @@ test('guide contents follow the signed-in menu while standalone articles preserv
       if (role !== 'viewer') primary.push('Workflow Chat', 'Executions', 'Approvals')
       if (role === 'editor' || role === 'admin') primary.push('Credentials', 'Environments')
       const settings = role === 'admin'
-        ? ['Admin settings', 'Team', 'Plugins', 'Environment variables', 'Git sync', 'MCP workflow endpoints']
+        ? ['Admin settings', 'Team', 'Plugins', 'Environment variables', 'Git sync', 'MCP workflow endpoints', 'Flow assistant']
         : []
       await expect(contents.getByRole('link')).toHaveText([
         'Guide contents', ...primary, ...settings, 'API tokens', 'Account controls', 'Sign in', 'Invitation',

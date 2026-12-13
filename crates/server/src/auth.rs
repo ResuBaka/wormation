@@ -38,6 +38,8 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.TeamService/SwitchTenant"
         | "/wormation.v1.TeamService/AcceptInvitation" => session,
         "/wormation.v1.TeamService/CreateTenant"
+        | "/wormation.v1.TeamService/GetAuthentication"
+        | "/wormation.v1.TeamService/ConfigureAuthentication"
         | "/wormation.v1.TeamService/ListInstallationTenants"
         | "/wormation.v1.SystemService/GetSystemStatus"
         | "/wormation.v1.SystemService/ListDeploymentEnvironment"
@@ -47,6 +49,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         "/wormation.v1.TeamService/ListMembers"
         | "/wormation.v1.TeamService/SetMember"
         | "/wormation.v1.TeamService/Invite"
+        | "/wormation.v1.TeamService/GetLoginPolicy"
         | "/wormation.v1.TeamService/SetLocalLogin"
         | "/wormation.v1.TeamService/ListAuditEvents"
         | "/wormation.v1.WorkflowEndpointService/ListWorkflowEndpoints"
@@ -462,6 +465,8 @@ mod tests {
     fn installation_operations_require_an_installation_admin_session() {
         let paths = [
             "/wormation.v1.TeamService/CreateTenant",
+            "/wormation.v1.TeamService/GetAuthentication",
+            "/wormation.v1.TeamService/ConfigureAuthentication",
             "/wormation.v1.TeamService/ListInstallationTenants",
             "/wormation.v1.SystemService/GetSystemStatus",
             "/wormation.v1.SystemService/ListDeploymentEnvironment",

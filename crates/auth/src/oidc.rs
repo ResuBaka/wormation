@@ -27,14 +27,19 @@ pub struct Provider {
     pub tenant: Uuid,
     pub label: String,
     issuer: String,
-    http: reqwest::Client,
+    http: HttpPolicy,
+    pub token_endpoint: String,
     client: Client,
     group_claim: String,
     group_roles: BTreeMap<String, Role>,
     scopes: Vec<String>,
 }
 
+pub type HttpPolicy = fn(&Url) -> Result<reqwest::Client>;
+
 pub struct Config {
+    pub http: HttpPolicy,
+    pub endpoint: Option<String>,
     pub tenant: Uuid,
     pub label: String,
     pub issuer: String,
@@ -74,21 +79,19 @@ pub fn public_http_url(url: &Url) -> bool {
         && url.fragment().is_none()
 }
 
-async fn request(
-    http: reqwest::Client,
-    request: HttpRequest,
-) -> Result<HttpResponse, std::io::Error> {
+async fn request(http: HttpPolicy, request: HttpRequest) -> Result<HttpResponse, std::io::Error> {
     checked_request(http, request)
         .await
         .map_err(|error| std::io::Error::other(error.to_string()))
 }
 
-async fn checked_request(http: reqwest::Client, request: HttpRequest) -> Result<HttpResponse> {
+async fn checked_request(http: HttpPolicy, request: HttpRequest) -> Result<HttpResponse> {
     let (parts, body) = request.into_parts();
     let url = Url::parse(&parts.uri.to_string())?;
     ensure!(public_http_url(&url), "OIDC endpoint must use HTTPS");
-    let mut reply = http
+    let mut reply = http(&url)?
         .request(parts.method, url)
+        .timeout(Duration::from_secs(10))
         .headers(parts.headers)
         .body(body)
         .send()
@@ -122,12 +125,8 @@ impl Provider {
             config.group_roles.values().all(|role| *role != Role::Owner),
             "OIDC groups cannot automatically grant owner"
         );
-        let http = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
-            .build()?;
-        let client = |message| request(http.clone(), message);
+        let http = config.http;
+        let client = |message| request(http, message);
         let issuer = IssuerUrl::new(config.issuer.clone())?;
         let metadata = CoreProviderMetadata::discover_async(issuer, &client)
             .await
@@ -135,6 +134,18 @@ impl Provider {
         ensure!(
             public_http_url(metadata.authorization_endpoint().url()),
             "OIDC authorization endpoint must use HTTPS"
+        );
+        http(metadata.authorization_endpoint().url())?;
+        let endpoint = metadata
+            .token_endpoint()
+            .context("missing token endpoint")?
+            .url();
+        ensure!(public_http_url(endpoint), "invalid token endpoint");
+        http(endpoint)?;
+        let token_endpoint = endpoint.to_string();
+        ensure!(
+            config.endpoint.is_none_or(|pin| pin == token_endpoint),
+            "token endpoint changed; reconfigure the client"
         );
         let client = CoreClient::from_provider_metadata(
             metadata,
@@ -147,6 +158,7 @@ impl Provider {
             label: config.label,
             issuer: config.issuer,
             http,
+            token_endpoint,
             client,
             group_claim: config.group_claim,
             group_roles: config.group_roles,
@@ -180,7 +192,7 @@ impl Provider {
         verifier: String,
         nonce: String,
     ) -> Result<Identity> {
-        let http = |message| request(self.http.clone(), message);
+        let http = |message| request(self.http, message);
         let response = self
             .client
             .exchange_code(AuthorizationCode::new(code))?

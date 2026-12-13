@@ -6,9 +6,11 @@ const api = 'http://127.0.0.1:18380'
 const app = 'http://127.0.0.1:18381'
 const fixture = 'http://127.0.0.1:18382'
 const keys = generateKeyPairSync('x25519')
-const credentialPrivateKey = keys.privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(-32).toString('hex')
-const credentialPublicKey = keys.publicKey
-  .export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex')
+const credentialPrivateKey = keys.privateKey
+  .export({ type: 'pkcs8', format: 'der' })
+  .subarray(-32)
+  .toString('hex')
+const credentialPublicKey = keys.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex')
 
 export default defineConfig({
   testDir: './e2e',
@@ -36,12 +38,44 @@ export default defineConfig({
         `WORMATION_CREDENTIALS_PUBLIC_KEY=${credentialPublicKey}`,
         `WORMATION_CREDENTIALS_PRIVATE_KEY=${credentialPrivateKey}`,
         'WORMATION_EDITOR_TRACE_DETAIL=true',
+        ...(process.env.E2E_OIDC_DEPLOYMENT
+          ? [
+              'WORMATION_OIDC_ISSUER=http://127.0.0.1:18382/oidc',
+              'WORMATION_OIDC_CLIENT_ID=deployed',
+              'WORMATION_OIDC_CLIENT_SECRET=deployment-only',
+            ]
+          : []),
+        'WORMATION_OIDC_PRIVATE_ORIGINS=http://127.0.0.1:18382',
+        'WORMATION_OIDC_KEY_FILE="$E2E_RUNTIME/oidc.key"',
         'WORMATION_SECRET_MANAGER_PRIVATE_ORIGINS=https://127.0.0.1:19451',
         'RUST_LOG=info "$E2E_SERVER" all',
       ].join(' '),
       url: `${api}/readyz`,
       stdout: 'pipe',
     },
+    ...(process.env.E2E_OIDC_REPLICA
+      ? [
+          {
+            cwd: process.env.E2E_RUNTIME,
+            command: [
+              'exec env -i "PATH=$PATH" "HOME=$HOME" "DATABASE_URL=$E2E_DATABASE_URL"',
+              'WORMATION_LISTEN=127.0.0.1:18383',
+              `WORMATION_PUBLIC_BASE_URL=${api}`,
+              ...(process.env.E2E_OIDC_DEPLOYMENT
+                ? [
+                    'WORMATION_OIDC_ISSUER=http://127.0.0.1:18382/oidc',
+                    'WORMATION_OIDC_CLIENT_ID=deployed',
+                    'WORMATION_OIDC_CLIENT_SECRET=deployment-only',
+                  ]
+                : []),
+              'WORMATION_OIDC_PRIVATE_ORIGINS=http://127.0.0.1:18382',
+              'WORMATION_OIDC_KEY_FILE="$E2E_RUNTIME/oidc.key"',
+              '"$E2E_SERVER" serve',
+            ].join(' '),
+            url: 'http://127.0.0.1:18383/readyz',
+          },
+        ]
+      : []),
     {
       command: `pnpm exec vite preview --outDir "$E2E_RUNTIME/ui" --host 127.0.0.1 --port ${new URL(app).port} --strictPort --bypass-lock`,
       env: { WORMATION_API: api },

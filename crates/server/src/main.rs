@@ -184,7 +184,7 @@ pub struct AppState {
     pub login_limiter: Arc<RateLimiter>,
     pub credential_key: Option<Arc<SealKey>>,
     pub oauth_redirect: Option<url::Url>,
-    pub oidc: Option<Arc<wormation_auth::oidc::Provider>>,
+    pub oidc: Option<Arc<oidc_login::Resolver>>,
     pub public_url: Option<url::Url>,
     pub webhook_max_body_bytes: usize,
     github_signing_keys: Arc<github_webhooks::SigningKeys>,
@@ -396,7 +396,7 @@ async fn serve(
     let public_url = non_empty(&config.public_base_url)
         .map(url::Url::parse)
         .transpose()?;
-    let oidc = oidc_login::configured(&pool, public_url.as_ref()).await?;
+    let oidc = Some(Arc::new(oidc_login::Resolver::new(public_url.as_ref())));
     let discord = discord_approvals::router(
         pool.clone(),
         non_empty(&config.discord_application_id),

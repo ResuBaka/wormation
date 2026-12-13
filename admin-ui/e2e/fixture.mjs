@@ -1,8 +1,57 @@
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { createServer } from 'node:http'
+
+const issuer = `http://127.0.0.1:${process.env.E2E_FIXTURE_PORT}/oidc`
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const codes = new Map()
+let rotated = false
+const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 const items = Array.from({ length: 25 }, (_, index) => `fixture-row-${index + 1}`)
 
 createServer(async (request, response) => {
+  if (request.url.startsWith('/oidc/')) {
+    const url = new URL(request.url, issuer)
+    const send = body => response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
+    if (url.pathname === '/oidc/.well-known/openid-configuration') return send({
+      issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/keys`,
+      response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'],
+    })
+    if (url.pathname === '/oidc/keys') return send({ keys: [{ ...publicKey.export({format:'jwk'}), use:'sig', alg:'RS256', kid:'test' }] })
+    if (url.pathname === '/oidc/authorize') {
+      const params = url.searchParams
+      const code = randomUUID()
+      codes.set(code,params)
+      const target = new URL(params.get('redirect_uri'))
+      if (process.env.E2E_OIDC_REPLICA) target.port = '18383'
+      target.searchParams.set('state',params.get('state'))
+      if (params.get('client_id') === 'cancel') target.searchParams.set('error', 'access_denied')
+      else target.searchParams.set('code',code)
+      return response.writeHead(302,{Location:target.toString()}).end()
+    }
+    if (url.pathname === '/oidc/token') {
+      let raw=''
+      for await (const chunk of request) raw+=chunk
+      const fields=new URLSearchParams(raw)
+      const params=codes.get(fields.get('code'))
+      codes.delete(fields.get('code'))
+      if(!params || createHash('sha256').update(fields.get('code_verifier')).digest('base64url')!==params.get('code_challenge'))return response.writeHead(400).end()
+      const client=params.get('client_id')
+      if (client === 'confidential') {
+        const basic = secret => `Basic ${Buffer.from(`confidential:${secret}`).toString('base64')}`
+        if (request.headers.authorization === basic('rotated-secret')) rotated = true
+        if (request.headers.authorization !== basic(rotated ? 'rotated-secret' : 'test-secret')) {
+          return response.writeHead(401).end()
+        }
+      }
+      const now=Math.floor(Date.now()/1000)
+      const payload={iss:issuer,sub:client==='conflict'?'other':'test-user',aud:client,iat:now,exp:now+60,nonce:params.get('nonce'),email:client==='conflict'?'smoke@example.test':'sso@example.test',email_verified:client!=='unverified',groups:['staff','admins']}
+      const jwt=`${encode({alg:'RS256',kid:'test'})}.${encode(payload)}`
+      const signature=sign('RSA-SHA256',Buffer.from(jwt),privateKey).toString('base64url')
+      return send({token_type:'Bearer',access_token:'test',id_token:`${jwt}.${client==='invalid'?'invalid':signature}`})
+    }
+    return response.writeHead(404).end()
+  }
   if (request.method === 'POST' && ['/mcp', '/v1/chat/completions'].includes(request.url)) {
     let raw = ''
     for await (const chunk of request) raw += chunk

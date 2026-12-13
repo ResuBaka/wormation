@@ -25,6 +25,7 @@ pub mod mcp_oauth;
 pub mod mcp_workflows;
 pub mod oauth_apps;
 pub mod oidc;
+pub mod oidc_settings;
 pub mod packages;
 pub mod plugins;
 pub mod published_fleet;

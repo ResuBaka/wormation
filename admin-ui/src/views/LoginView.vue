@@ -18,7 +18,8 @@ const route = useRoute()
 
 const email = ref('')
 const password = ref('')
-const error = ref('')
+const error = ref(route.query.sso === 'failed' ? 'Single sign-on failed or expired. Try again.' : '')
+const passwords = ref(false)
 const busy = ref(false)
 const provider = ref<string>()
 const redirect = computed(() => {
@@ -32,6 +33,7 @@ onMounted(async () => {
     const data: unknown = reply.ok ? await reply.json() : null
     return data
   }).catch(() => null)
+  passwords.value = !(result && typeof result === 'object' && 'password_login_available' in result && result.password_login_available === false)
   if (result && typeof result === 'object' && 'label' in result && typeof result.label === 'string') {
     provider.value = result.label
   }
@@ -72,30 +74,32 @@ async function submit() {
         <CircleAlert />
         <AlertDescription>{{ error }}</AlertDescription>
       </Alert>
-      <Label for="email">Email</Label>
-      <Input
-        id="email"
-        v-model="email"
-        type="email"
-        autocomplete="username"
-        required
-        autofocus
-      />
-      <Label for="password">Password</Label>
-      <Input
-        id="password"
-        v-model="password"
-        type="password"
-        autocomplete="current-password"
-        required
-      />
-      <Button
-        type="submit"
-        class="mt-2"
-        :disabled="busy"
-      >
-        <LogIn /> Sign in
-      </Button>
+      <template v-if="passwords">
+        <Label for="email">Email</Label>
+        <Input
+          id="email"
+          v-model="email"
+          type="email"
+          autocomplete="username"
+          required
+          autofocus
+        />
+        <Label for="password">Password</Label>
+        <Input
+          id="password"
+          v-model="password"
+          type="password"
+          autocomplete="current-password"
+          required
+        />
+        <Button
+          type="submit"
+          class="mt-2"
+          :disabled="busy"
+        >
+          <LogIn /> Sign in
+        </Button>
+      </template>
       <Button
         v-if="provider"
         as="a"

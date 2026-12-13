@@ -45,6 +45,8 @@ hex.workspace = true
 ed25519-dalek.workspace = true
 hmac.workspace = true
 rand.workspace = true
+ring.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 sha2.workspace = true
 subtle.workspace = true
@@ -52,4 +54,3 @@ url.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-reqwest.workspace = true

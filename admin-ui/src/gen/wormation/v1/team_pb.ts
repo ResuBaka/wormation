@@ -2,8 +2,8 @@
 // @generated from file wormation/v1/team.proto (package wormation.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { User } from "./auth_pb";
 import { file_wormation_v1_auth } from "./auth_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file wormation/v1/team.proto.
  */
 export const file_wormation_v1_team: GenFile = /*@__PURE__*/
-  fileDesc("Chd3b3JtYXRpb24vdjEvdGVhbS5wcm90bxIMd29ybWF0aW9uLnYxIl0KEFRlbmFudE1lbWJlcnNoaXASCgoCaWQYASABKAkSDAoEc2x1ZxgCIAEoCRIMCgRuYW1lGAMgASgJEgwKBHJvbGUYBCABKAkSEwoLbG9jYWxfbG9naW4YBSABKAgiFAoSTGlzdFRlbmFudHNSZXF1ZXN0IkYKE0xpc3RUZW5hbnRzUmVzcG9uc2USLwoHdGVuYW50cxgBIAMoCzIeLndvcm1hdGlvbi52MS5UZW5hbnRNZW1iZXJzaGlwIigKE1N3aXRjaFRlbmFudFJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJIhYKFFN3aXRjaFRlbmFudFJlc3BvbnNlIjEKE0NyZWF0ZVRlbmFudFJlcXVlc3QSDAoEc2x1ZxgBIAEoCRIMCgRuYW1lGAIgASgJIikKFENyZWF0ZVRlbmFudFJlc3BvbnNlEhEKCXRlbmFudF9pZBgBIAEoCSJLCgpUZWFtTWVtYmVyEgoKAmlkGAEgASgJEg0KBWVtYWlsGAIgASgJEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIMCgRyb2xlGAQgASgJIhQKEkxpc3RNZW1iZXJzUmVxdWVzdCJAChNMaXN0TWVtYmVyc1Jlc3BvbnNlEikKB21lbWJlcnMYASADKAsyGC53b3JtYXRpb24udjEuVGVhbU1lbWJlciIxChBTZXRNZW1iZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDAoEcm9sZRgCIAEoCSITChFTZXRNZW1iZXJSZXNwb25zZSIsCg1JbnZpdGVSZXF1ZXN0Eg0KBWVtYWlsGAEgASgJEgwKBHJvbGUYAiABKAkiHwoOSW52aXRlUmVzcG9uc2USDQoFdG9rZW4YASABKAkiKAoXQWNjZXB0SW52aXRhdGlvblJlcXVlc3QSDQoFdG9rZW4YASABKAkiLQoYQWNjZXB0SW52aXRhdGlvblJlc3BvbnNlEhEKCXRlbmFudF9pZBgBIAEoCSJQChdSZWRlZW1JbnZpdGF0aW9uUmVxdWVzdBINCgV0b2tlbhgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkiPAoYUmVkZWVtSW52aXRhdGlvblJlc3BvbnNlEiAKBHVzZXIYASABKAsyEi53b3JtYXRpb24udjEuVXNlciInChRTZXRMb2NhbExvZ2luUmVxdWVzdBIPCgdlbmFibGVkGAEgASgIIhcKFVNldExvY2FsTG9naW5SZXNwb25zZSI3ChZMaXN0QXVkaXRFdmVudHNSZXF1ZXN0Eg4KBm9mZnNldBgBIAEoDRINCgVsaW1pdBgCIAEoDSJDChdMaXN0QXVkaXRFdmVudHNSZXNwb25zZRIoCgZldmVudHMYASADKAsyGC53b3JtYXRpb24udjEuQXVkaXRFdmVudCJ3CgpBdWRpdEV2ZW50EgoKAmlkGAEgASgJEhAKCGFjdG9yX2lkGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIRCgl0YXJnZXRfaWQYBCABKAkSEgoKY3JlYXRlZF9hdBgFIAEoCRIUCgxkZXRhaWxzX2pzb24YBiABKAkiIAoeTGlzdEluc3RhbGxhdGlvblRlbmFudHNSZXF1ZXN0IlQKH0xpc3RJbnN0YWxsYXRpb25UZW5hbnRzUmVzcG9uc2USMQoHdGVuYW50cxgBIAMoCzIgLndvcm1hdGlvbi52MS5JbnN0YWxsYXRpb25UZW5hbnQibAoSSW5zdGFsbGF0aW9uVGVuYW50EgoKAmlkGAEgASgJEgwKBHNsdWcYAiABKAkSDAoEbmFtZRgDIAEoCRIRCgRyb2xlGAQgASgJSACIAQESEgoKY2FuX3N3aXRjaBgFIAEoCEIHCgVfcm9sZTLuBwoLVGVhbVNlcnZpY2USUgoLTGlzdFRlbmFudHMSIC53b3JtYXRpb24udjEuTGlzdFRlbmFudHNSZXF1ZXN0GiEud29ybWF0aW9uLnYxLkxpc3RUZW5hbnRzUmVzcG9uc2USVQoMU3dpdGNoVGVuYW50EiEud29ybWF0aW9uLnYxLlN3aXRjaFRlbmFudFJlcXVlc3QaIi53b3JtYXRpb24udjEuU3dpdGNoVGVuYW50UmVzcG9uc2USVQoMQ3JlYXRlVGVuYW50EiEud29ybWF0aW9uLnYxLkNyZWF0ZVRlbmFudFJlcXVlc3QaIi53b3JtYXRpb24udjEuQ3JlYXRlVGVuYW50UmVzcG9uc2USUgoLTGlzdE1lbWJlcnMSIC53b3JtYXRpb24udjEuTGlzdE1lbWJlcnNSZXF1ZXN0GiEud29ybWF0aW9uLnYxLkxpc3RNZW1iZXJzUmVzcG9uc2USTAoJU2V0TWVtYmVyEh4ud29ybWF0aW9uLnYxLlNldE1lbWJlclJlcXVlc3QaHy53b3JtYXRpb24udjEuU2V0TWVtYmVyUmVzcG9uc2USQwoGSW52aXRlEhsud29ybWF0aW9uLnYxLkludml0ZVJlcXVlc3QaHC53b3JtYXRpb24udjEuSW52aXRlUmVzcG9uc2USYQoQQWNjZXB0SW52aXRhdGlvbhIlLndvcm1hdGlvbi52MS5BY2NlcHRJbnZpdGF0aW9uUmVxdWVzdBomLndvcm1hdGlvbi52MS5BY2NlcHRJbnZpdGF0aW9uUmVzcG9uc2USYQoQUmVkZWVtSW52aXRhdGlvbhIlLndvcm1hdGlvbi52MS5SZWRlZW1JbnZpdGF0aW9uUmVxdWVzdBomLndvcm1hdGlvbi52MS5SZWRlZW1JbnZpdGF0aW9uUmVzcG9uc2USWAoNU2V0TG9jYWxMb2dpbhIiLndvcm1hdGlvbi52MS5TZXRMb2NhbExvZ2luUmVxdWVzdBojLndvcm1hdGlvbi52MS5TZXRMb2NhbExvZ2luUmVzcG9uc2USXgoPTGlzdEF1ZGl0RXZlbnRzEiQud29ybWF0aW9uLnYxLkxpc3RBdWRpdEV2ZW50c1JlcXVlc3QaJS53b3JtYXRpb24udjEuTGlzdEF1ZGl0RXZlbnRzUmVzcG9uc2USdgoXTGlzdEluc3RhbGxhdGlvblRlbmFudHMSLC53b3JtYXRpb24udjEuTGlzdEluc3RhbGxhdGlvblRlbmFudHNSZXF1ZXN0Gi0ud29ybWF0aW9uLnYxLkxpc3RJbnN0YWxsYXRpb25UZW5hbnRzUmVzcG9uc2ViBnByb3RvMw", [file_wormation_v1_auth]);
+  fileDesc("Chd3b3JtYXRpb24vdjEvdGVhbS5wcm90bxIMd29ybWF0aW9uLnYxIl0KEFRlbmFudE1lbWJlcnNoaXASCgoCaWQYASABKAkSDAoEc2x1ZxgCIAEoCRIMCgRuYW1lGAMgASgJEgwKBHJvbGUYBCABKAkSEwoLbG9jYWxfbG9naW4YBSABKAgiFAoSTGlzdFRlbmFudHNSZXF1ZXN0IkYKE0xpc3RUZW5hbnRzUmVzcG9uc2USLwoHdGVuYW50cxgBIAMoCzIeLndvcm1hdGlvbi52MS5UZW5hbnRNZW1iZXJzaGlwIigKE1N3aXRjaFRlbmFudFJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJIhYKFFN3aXRjaFRlbmFudFJlc3BvbnNlIjEKE0NyZWF0ZVRlbmFudFJlcXVlc3QSDAoEc2x1ZxgBIAEoCRIMCgRuYW1lGAIgASgJIikKFENyZWF0ZVRlbmFudFJlc3BvbnNlEhEKCXRlbmFudF9pZBgBIAEoCSJLCgpUZWFtTWVtYmVyEgoKAmlkGAEgASgJEg0KBWVtYWlsGAIgASgJEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIMCgRyb2xlGAQgASgJIhQKEkxpc3RNZW1iZXJzUmVxdWVzdCJAChNMaXN0TWVtYmVyc1Jlc3BvbnNlEikKB21lbWJlcnMYASADKAsyGC53b3JtYXRpb24udjEuVGVhbU1lbWJlciIxChBTZXRNZW1iZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDAoEcm9sZRgCIAEoCSITChFTZXRNZW1iZXJSZXNwb25zZSIsCg1JbnZpdGVSZXF1ZXN0Eg0KBWVtYWlsGAEgASgJEgwKBHJvbGUYAiABKAkiHwoOSW52aXRlUmVzcG9uc2USDQoFdG9rZW4YASABKAkiKAoXQWNjZXB0SW52aXRhdGlvblJlcXVlc3QSDQoFdG9rZW4YASABKAkiLQoYQWNjZXB0SW52aXRhdGlvblJlc3BvbnNlEhEKCXRlbmFudF9pZBgBIAEoCSJQChdSZWRlZW1JbnZpdGF0aW9uUmVxdWVzdBINCgV0b2tlbhgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkiPAoYUmVkZWVtSW52aXRhdGlvblJlc3BvbnNlEiAKBHVzZXIYASABKAsyEi53b3JtYXRpb24udjEuVXNlciInChRTZXRMb2NhbExvZ2luUmVxdWVzdBIPCgdlbmFibGVkGAEgASgIIhcKFVNldExvY2FsTG9naW5SZXNwb25zZSI3ChZMaXN0QXVkaXRFdmVudHNSZXF1ZXN0Eg4KBm9mZnNldBgBIAEoDRINCgVsaW1pdBgCIAEoDSJDChdMaXN0QXVkaXRFdmVudHNSZXNwb25zZRIoCgZldmVudHMYASADKAsyGC53b3JtYXRpb24udjEuQXVkaXRFdmVudCJ3CgpBdWRpdEV2ZW50EgoKAmlkGAEgASgJEhAKCGFjdG9yX2lkGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIRCgl0YXJnZXRfaWQYBCABKAkSEgoKY3JlYXRlZF9hdBgFIAEoCRIUCgxkZXRhaWxzX2pzb24YBiABKAkiIAoeTGlzdEluc3RhbGxhdGlvblRlbmFudHNSZXF1ZXN0IlQKH0xpc3RJbnN0YWxsYXRpb25UZW5hbnRzUmVzcG9uc2USMQoHdGVuYW50cxgBIAMoCzIgLndvcm1hdGlvbi52MS5JbnN0YWxsYXRpb25UZW5hbnQibAoSSW5zdGFsbGF0aW9uVGVuYW50EgoKAmlkGAEgASgJEgwKBHNsdWcYAiABKAkSDAoEbmFtZRgDIAEoCRIRCgRyb2xlGAQgASgJSACIAQESEgoKY2FuX3N3aXRjaBgFIAEoCEIHCgVfcm9sZSInCghPaWRjUnVsZRINCgVncm91cBgBIAEoCRIMCgRyb2xlGAIgASgJItABCgxPaWRjU2V0dGluZ3MSEQoJdGVuYW50X2lkGAEgASgJEg4KBmlzc3VlchgCIAEoCRIRCgljbGllbnRfaWQYAyABKAkSFAoMY29uZmlkZW50aWFsGAQgASgIEhkKEXNlY3JldF9jb25maWd1cmVkGAUgASgIEg0KBWxhYmVsGAYgASgJEg4KBnNjb3BlcxgHIAEoCRITCgtncm91cF9jbGFpbRgIIAEoCRIlCgVydWxlcxgJIAMoCzIWLndvcm1hdGlvbi52MS5PaWRjUnVsZSIaChhHZXRBdXRoZW50aWNhdGlvblJlcXVlc3Qi8QEKGUdldEF1dGhlbnRpY2F0aW9uUmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoCRIOCgZzb3VyY2UYAiABKAkSEAoIY2FsbGJhY2sYAyABKAkSFQoNa2V5X2F2YWlsYWJsZRgEIAEoCBIqCgZhY3RpdmUYBSABKAsyGi53b3JtYXRpb24udjEuT2lkY1NldHRpbmdzEikKBWRyYWZ0GAYgASgLMhoud29ybWF0aW9uLnYxLk9pZGNTZXR0aW5ncxIOCgZ0ZXN0ZWQYByABKAgSDgoGcmVzdWx0GAggASgJEhMKC3JlcXVpcmVfc3NvGAkgASgIIqABCh5Db25maWd1cmVBdXRoZW50aWNhdGlvblJlcXVlc3QSDwoHdmVyc2lvbhgBIAEoCRIyCgZhY3Rpb24YAiABKA4yIi53b3JtYXRpb24udjEuQXV0aGVudGljYXRpb25BY3Rpb24SKQoFZHJhZnQYAyABKAsyGi53b3JtYXRpb24udjEuT2lkY1NldHRpbmdzEg4KBnNlY3JldBgEIAEoCSI8Ch9Db25maWd1cmVBdXRoZW50aWNhdGlvblJlc3BvbnNlEhkKEWF1dGhvcml6YXRpb25fdXJsGAEgASgJIhcKFUdldExvZ2luUG9saWN5UmVxdWVzdCJoChZHZXRMb2dpblBvbGljeVJlc3BvbnNlEhMKC2xvY2FsX2xvZ2luGAEgASgIEhIKCmNvbmZpZ3VyZWQYAiABKAgSEAoIdmVyaWZpZWQYAyABKAgSEwoLdGVuYW50X25hbWUYBCABKAkq5wEKFEF1dGhlbnRpY2F0aW9uQWN0aW9uEiUKIUFVVEhFTlRJQ0FUSU9OX0FDVElPTl9VTlNQRUNJRklFRBAAEh4KGkFVVEhFTlRJQ0FUSU9OX0FDVElPTl9TQVZFEAESIQodQVVUSEVOVElDQVRJT05fQUNUSU9OX0RJU0NBUkQQAhIeChpBVVRIRU5USUNBVElPTl9BQ1RJT05fVEVTVBADEiIKHkFVVEhFTlRJQ0FUSU9OX0FDVElPTl9BQ1RJVkFURRAEEiEKHUFVVEhFTlRJQ0FUSU9OX0FDVElPTl9ESVNBQkxFEAUyqQoKC1RlYW1TZXJ2aWNlEmQKEUdldEF1dGhlbnRpY2F0aW9uEiYud29ybWF0aW9uLnYxLkdldEF1dGhlbnRpY2F0aW9uUmVxdWVzdBonLndvcm1hdGlvbi52MS5HZXRBdXRoZW50aWNhdGlvblJlc3BvbnNlEnYKF0NvbmZpZ3VyZUF1dGhlbnRpY2F0aW9uEiwud29ybWF0aW9uLnYxLkNvbmZpZ3VyZUF1dGhlbnRpY2F0aW9uUmVxdWVzdBotLndvcm1hdGlvbi52MS5Db25maWd1cmVBdXRoZW50aWNhdGlvblJlc3BvbnNlElsKDkdldExvZ2luUG9saWN5EiMud29ybWF0aW9uLnYxLkdldExvZ2luUG9saWN5UmVxdWVzdBokLndvcm1hdGlvbi52MS5HZXRMb2dpblBvbGljeVJlc3BvbnNlElIKC0xpc3RUZW5hbnRzEiAud29ybWF0aW9uLnYxLkxpc3RUZW5hbnRzUmVxdWVzdBohLndvcm1hdGlvbi52MS5MaXN0VGVuYW50c1Jlc3BvbnNlElUKDFN3aXRjaFRlbmFudBIhLndvcm1hdGlvbi52MS5Td2l0Y2hUZW5hbnRSZXF1ZXN0GiIud29ybWF0aW9uLnYxLlN3aXRjaFRlbmFudFJlc3BvbnNlElUKDENyZWF0ZVRlbmFudBIhLndvcm1hdGlvbi52MS5DcmVhdGVUZW5hbnRSZXF1ZXN0GiIud29ybWF0aW9uLnYxLkNyZWF0ZVRlbmFudFJlc3BvbnNlElIKC0xpc3RNZW1iZXJzEiAud29ybWF0aW9uLnYxLkxpc3RNZW1iZXJzUmVxdWVzdBohLndvcm1hdGlvbi52MS5MaXN0TWVtYmVyc1Jlc3BvbnNlEkwKCVNldE1lbWJlchIeLndvcm1hdGlvbi52MS5TZXRNZW1iZXJSZXF1ZXN0Gh8ud29ybWF0aW9uLnYxLlNldE1lbWJlclJlc3BvbnNlEkMKBkludml0ZRIbLndvcm1hdGlvbi52MS5JbnZpdGVSZXF1ZXN0Ghwud29ybWF0aW9uLnYxLkludml0ZVJlc3BvbnNlEmEKEEFjY2VwdEludml0YXRpb24SJS53b3JtYXRpb24udjEuQWNjZXB0SW52aXRhdGlvblJlcXVlc3QaJi53b3JtYXRpb24udjEuQWNjZXB0SW52aXRhdGlvblJlc3BvbnNlEmEKEFJlZGVlbUludml0YXRpb24SJS53b3JtYXRpb24udjEuUmVkZWVtSW52aXRhdGlvblJlcXVlc3QaJi53b3JtYXRpb24udjEuUmVkZWVtSW52aXRhdGlvblJlc3BvbnNlElgKDVNldExvY2FsTG9naW4SIi53b3JtYXRpb24udjEuU2V0TG9jYWxMb2dpblJlcXVlc3QaIy53b3JtYXRpb24udjEuU2V0TG9jYWxMb2dpblJlc3BvbnNlEl4KD0xpc3RBdWRpdEV2ZW50cxIkLndvcm1hdGlvbi52MS5MaXN0QXVkaXRFdmVudHNSZXF1ZXN0GiUud29ybWF0aW9uLnYxLkxpc3RBdWRpdEV2ZW50c1Jlc3BvbnNlEnYKF0xpc3RJbnN0YWxsYXRpb25UZW5hbnRzEiwud29ybWF0aW9uLnYxLkxpc3RJbnN0YWxsYXRpb25UZW5hbnRzUmVxdWVzdBotLndvcm1hdGlvbi52MS5MaXN0SW5zdGFsbGF0aW9uVGVuYW50c1Jlc3BvbnNlYgZwcm90bzM", [file_wormation_v1_auth]);
 
 /**
  * @generated from message wormation.v1.TenantMembership
@@ -549,9 +549,317 @@ export const InstallationTenantSchema: GenMessage<InstallationTenant> = /*@__PUR
   messageDesc(file_wormation_v1_team, 25);
 
 /**
+ * @generated from message wormation.v1.OidcRule
+ */
+export type OidcRule = Message<"wormation.v1.OidcRule"> & {
+  /**
+   * @generated from field: string group = 1;
+   */
+  group: string;
+
+  /**
+   * @generated from field: string role = 2;
+   */
+  role: string;
+};
+
+/**
+ * Describes the message wormation.v1.OidcRule.
+ * Use `create(OidcRuleSchema)` to create a new message.
+ */
+export const OidcRuleSchema: GenMessage<OidcRule> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_team, 26);
+
+/**
+ * @generated from message wormation.v1.OidcSettings
+ */
+export type OidcSettings = Message<"wormation.v1.OidcSettings"> & {
+  /**
+   * @generated from field: string tenant_id = 1;
+   */
+  tenantId: string;
+
+  /**
+   * @generated from field: string issuer = 2;
+   */
+  issuer: string;
+
+  /**
+   * @generated from field: string client_id = 3;
+   */
+  clientId: string;
+
+  /**
+   * @generated from field: bool confidential = 4;
+   */
+  confidential: boolean;
+
+  /**
+   * @generated from field: bool secret_configured = 5;
+   */
+  secretConfigured: boolean;
+
+  /**
+   * @generated from field: string label = 6;
+   */
+  label: string;
+
+  /**
+   * @generated from field: string scopes = 7;
+   */
+  scopes: string;
+
+  /**
+   * @generated from field: string group_claim = 8;
+   */
+  groupClaim: string;
+
+  /**
+   * @generated from field: repeated wormation.v1.OidcRule rules = 9;
+   */
+  rules: OidcRule[];
+};
+
+/**
+ * Describes the message wormation.v1.OidcSettings.
+ * Use `create(OidcSettingsSchema)` to create a new message.
+ */
+export const OidcSettingsSchema: GenMessage<OidcSettings> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_team, 27);
+
+/**
+ * @generated from message wormation.v1.GetAuthenticationRequest
+ */
+export type GetAuthenticationRequest = Message<"wormation.v1.GetAuthenticationRequest"> & {
+};
+
+/**
+ * Describes the message wormation.v1.GetAuthenticationRequest.
+ * Use `create(GetAuthenticationRequestSchema)` to create a new message.
+ */
+export const GetAuthenticationRequestSchema: GenMessage<GetAuthenticationRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_team, 28);
+
+/**
+ * @generated from message wormation.v1.GetAuthenticationResponse
+ */
+export type GetAuthenticationResponse = Message<"wormation.v1.GetAuthenticationResponse"> & {
+  /**
+   * @generated from field: string version = 1;
+   */
+  version: string;
+
+  /**
+   * @generated from field: string source = 2;
+   */
+  source: string;
+
+  /**
+   * @generated from field: string callback = 3;
+   */
+  callback: string;
+
+  /**
+   * @generated from field: bool key_available = 4;
+   */
+  keyAvailable: boolean;
+
+  /**
+   * @generated from field: wormation.v1.OidcSettings active = 5;
+   */
+  active?: OidcSettings | undefined;
+
+  /**
+   * @generated from field: wormation.v1.OidcSettings draft = 6;
+   */
+  draft?: OidcSettings | undefined;
+
+  /**
+   * @generated from field: bool tested = 7;
+   */
+  tested: boolean;
+
+  /**
+   * @generated from field: string result = 8;
+   */
+  result: string;
+
+  /**
+   * @generated from field: bool require_sso = 9;
+   */
+  requireSso: boolean;
+};
+
+/**
+ * Describes the message wormation.v1.GetAuthenticationResponse.
+ * Use `create(GetAuthenticationResponseSchema)` to create a new message.
+ */
+export const GetAuthenticationResponseSchema: GenMessage<GetAuthenticationResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_team, 29);
+
+/**
+ * @generated from message wormation.v1.ConfigureAuthenticationRequest
+ */
+export type ConfigureAuthenticationRequest = Message<"wormation.v1.ConfigureAuthenticationRequest"> & {
+  /**
+   * @generated from field: string version = 1;
+   */
+  version: string;
+
+  /**
+   * @generated from field: wormation.v1.AuthenticationAction action = 2;
+   */
+  action: AuthenticationAction;
+
+  /**
+   * @generated from field: wormation.v1.OidcSettings draft = 3;
+   */
+  draft?: OidcSettings | undefined;
+
+  /**
+   * @generated from field: string secret = 4;
+   */
+  secret: string;
+};
+
+/**
+ * Describes the message wormation.v1.ConfigureAuthenticationRequest.
+ * Use `create(ConfigureAuthenticationRequestSchema)` to create a new message.
+ */
+export const ConfigureAuthenticationRequestSchema: GenMessage<ConfigureAuthenticationRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_team, 30);
+
+/**
+ * @generated from message wormation.v1.ConfigureAuthenticationResponse
+ */
+export type ConfigureAuthenticationResponse = Message<"wormation.v1.ConfigureAuthenticationResponse"> & {
+  /**
+   * @generated from field: string authorization_url = 1;
+   */
+  authorizationUrl: string;
+};
+
+/**
+ * Describes the message wormation.v1.ConfigureAuthenticationResponse.
+ * Use `create(ConfigureAuthenticationResponseSchema)` to create a new message.
+ */
+export const ConfigureAuthenticationResponseSchema: GenMessage<ConfigureAuthenticationResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_team, 31);
+
+/**
+ * @generated from message wormation.v1.GetLoginPolicyRequest
+ */
+export type GetLoginPolicyRequest = Message<"wormation.v1.GetLoginPolicyRequest"> & {
+};
+
+/**
+ * Describes the message wormation.v1.GetLoginPolicyRequest.
+ * Use `create(GetLoginPolicyRequestSchema)` to create a new message.
+ */
+export const GetLoginPolicyRequestSchema: GenMessage<GetLoginPolicyRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_team, 32);
+
+/**
+ * @generated from message wormation.v1.GetLoginPolicyResponse
+ */
+export type GetLoginPolicyResponse = Message<"wormation.v1.GetLoginPolicyResponse"> & {
+  /**
+   * @generated from field: bool local_login = 1;
+   */
+  localLogin: boolean;
+
+  /**
+   * @generated from field: bool configured = 2;
+   */
+  configured: boolean;
+
+  /**
+   * @generated from field: bool verified = 3;
+   */
+  verified: boolean;
+
+  /**
+   * @generated from field: string tenant_name = 4;
+   */
+  tenantName: string;
+};
+
+/**
+ * Describes the message wormation.v1.GetLoginPolicyResponse.
+ * Use `create(GetLoginPolicyResponseSchema)` to create a new message.
+ */
+export const GetLoginPolicyResponseSchema: GenMessage<GetLoginPolicyResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_team, 33);
+
+/**
+ * @generated from enum wormation.v1.AuthenticationAction
+ */
+export enum AuthenticationAction {
+  /**
+   * @generated from enum value: AUTHENTICATION_ACTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: AUTHENTICATION_ACTION_SAVE = 1;
+   */
+  SAVE = 1,
+
+  /**
+   * @generated from enum value: AUTHENTICATION_ACTION_DISCARD = 2;
+   */
+  DISCARD = 2,
+
+  /**
+   * @generated from enum value: AUTHENTICATION_ACTION_TEST = 3;
+   */
+  TEST = 3,
+
+  /**
+   * @generated from enum value: AUTHENTICATION_ACTION_ACTIVATE = 4;
+   */
+  ACTIVATE = 4,
+
+  /**
+   * @generated from enum value: AUTHENTICATION_ACTION_DISABLE = 5;
+   */
+  DISABLE = 5,
+}
+
+/**
+ * Describes the enum wormation.v1.AuthenticationAction.
+ */
+export const AuthenticationActionSchema: GenEnum<AuthenticationAction> = /*@__PURE__*/
+  enumDesc(file_wormation_v1_team, 0);
+
+/**
  * @generated from service wormation.v1.TeamService
  */
 export const TeamService: GenService<{
+  /**
+   * @generated from rpc wormation.v1.TeamService.GetAuthentication
+   */
+  getAuthentication: {
+    methodKind: "unary";
+    input: typeof GetAuthenticationRequestSchema;
+    output: typeof GetAuthenticationResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.TeamService.ConfigureAuthentication
+   */
+  configureAuthentication: {
+    methodKind: "unary";
+    input: typeof ConfigureAuthenticationRequestSchema;
+    output: typeof ConfigureAuthenticationResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.TeamService.GetLoginPolicy
+   */
+  getLoginPolicy: {
+    methodKind: "unary";
+    input: typeof GetLoginPolicyRequestSchema;
+    output: typeof GetLoginPolicyResponseSchema;
+  },
   /**
    * @generated from rpc wormation.v1.TeamService.ListTenants
    */

@@ -54,6 +54,7 @@ export const topics = {
   'flow-assistant': { title: 'Flow assistant', slug: 'admin-settings/flow-assistant', load: () => import('./articles/flow-assistant') },
   'secret-managers': { title: 'Secret managers', slug: 'admin-settings/secret-managers', load: () => import('./articles/secret-managers') },
   'oauth-apps': { title: 'OAuth apps', slug: 'admin-settings/oauth-apps', load: () => import('./articles/oauth-apps') },
+  authentication: { title: 'Authentication', slug: 'admin-settings/authentication', load: () => import('./articles/authentication') },
   system: { title: 'System overview', slug: 'admin-settings/system', load: () => import('./articles/system') },
   workers: { title: 'Workers', slug: 'admin-settings/workers', load: () => import('./articles/workers') },
   tenants: { title: 'Tenants', slug: 'admin-settings/tenants', load: () => import('./articles/tenants') },

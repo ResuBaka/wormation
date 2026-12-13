@@ -1,3 +1,4 @@
+mod authentication;
 use tonic::{Request, Response, Status};
 use wormation_auth::{Role, new_token, token_hash};
 use wormation_db::team::{self, Invitee};
@@ -20,6 +21,45 @@ fn invite_hash(token: &str) -> Result<Vec<u8>, Status> {
 
 #[tonic::async_trait]
 impl TeamService for TeamApi {
+    async fn get_authentication(
+        &self,
+        req: Request<pb::GetAuthenticationRequest>,
+    ) -> Result<Response<pb::GetAuthenticationResponse>, Status> {
+        authentication::read(&self.0, req).await
+    }
+    async fn configure_authentication(
+        &self,
+        req: Request<pb::ConfigureAuthenticationRequest>,
+    ) -> Result<Response<pb::ConfigureAuthenticationResponse>, Status> {
+        authentication::configure(&self.0, req).await
+    }
+    async fn get_login_policy(
+        &self,
+        req: Request<pb::GetLoginPolicyRequest>,
+    ) -> Result<Response<pb::GetLoginPolicyResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let actor = auth::session_user(&req)?;
+        let effective = crate::oidc_login::live(&self.0)
+            .await
+            .ok()
+            .flatten()
+            .filter(|e| e.config.tenant == tenant);
+        let (tenant_name, local_login, verified) = wormation_db::oidc_settings::policy(
+            &self.0.pool,
+            tenant,
+            actor,
+            &authentication::session(&req)?,
+            effective.as_ref().map_or("", |e| &e.revision),
+        )
+        .await
+        .map_err(db_err)?;
+        Ok(Response::new(pb::GetLoginPolicyResponse {
+            tenant_name,
+            local_login,
+            verified,
+            configured: effective.is_some(),
+        }))
+    }
     async fn list_tenants(
         &self,
         req: Request<pb::ListTenantsRequest>,
@@ -212,12 +252,16 @@ impl TeamService for TeamApi {
     ) -> Result<Response<pb::AcceptInvitationResponse>, Status> {
         let actor = auth::session_user(&req)?;
         let hash = invite_hash(&req.get_ref().token)?;
-        let (tenant, _) = team::accept(&self.0.pool, &hash, Invitee::Existing(actor))
-            .await
-            .map_err(db_err)?
-            .ok_or_else(|| {
-                Status::failed_precondition("invitation is expired or does not match your account")
-            })?;
+        let (tenant, _) = team::accept(
+            &self.0.pool,
+            &hash,
+            Invitee::Existing(actor, &authentication::session(&req)?),
+        )
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| {
+            Status::failed_precondition("invitation is expired or does not match your account")
+        })?;
         Ok(Response::new(pb::AcceptInvitationResponse {
             tenant_id: tenant.to_string(),
         }))
@@ -288,24 +332,25 @@ impl TeamService for TeamApi {
     ) -> Result<Response<pb::SetLocalLoginResponse>, Status> {
         let tenant = auth::tenant(&req)?;
         let actor = auth::session_user(&req)?;
-        if !req.get_ref().enabled
-            && self
-                .0
-                .oidc
-                .as_ref()
-                .is_none_or(|provider| provider.tenant != tenant)
-        {
-            return Err(Status::failed_precondition(
-                "configure OIDC for this tenant first",
-            ));
-        }
-        let issuer = self.0.oidc.as_ref().map(|provider| provider.issuer());
-        if !team::set_local_login(&self.0.pool, tenant, actor, req.get_ref().enabled, issuer)
+        let effective = crate::oidc_login::live(&self.0)
+            .await
+            .ok()
+            .flatten()
+            .filter(|e| e.config.tenant == tenant);
+        let hash = authentication::session(&req)?;
+        let proof = effective.as_ref().map(|e| {
+            (
+                e.config.issuer.as_str(),
+                e.revision.as_str(),
+                hash.as_slice(),
+            )
+        });
+        if !team::set_local_login(&self.0.pool, tenant, actor, req.get_ref().enabled, proof)
             .await
             .map_err(db_err)?
         {
             return Err(Status::permission_denied(
-                "tenant owner required; use an SSO-linked owner account to disable password sign-in",
+                "tenant owner required; verify with the active SSO provider as owner within ten minutes",
             ));
         }
         Ok(Response::new(pb::SetLocalLoginResponse {}))

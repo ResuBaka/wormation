@@ -205,21 +205,39 @@ pub async fn set_local_login(
     tenant: Uuid,
     actor: Uuid,
     enabled: bool,
-    issuer: Option<&str>,
+    proof: Option<(&str, &str, &[u8])>,
 ) -> Result<bool> {
     let mut tx = pool.begin().await?;
+    let live: Option<Uuid> =
+        sqlx::query_scalar("SELECT live_revision FROM oidc_settings WHERE singleton FOR UPDATE")
+            .fetch_one(&mut *tx)
+            .await?;
     if lock_roles(&mut tx, tenant, actor).await?.as_deref() != Some("owner") {
         return Ok(false);
     }
     if !enabled {
-        let linked: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM oidc_identities WHERE user_id = $1 AND issuer = $2)",
+        let Some((issuer, revision, hash)) = proof else {
+            return Ok(false);
+        };
+        if !crate::oidc::revision_matches(live, revision) {
+            return Ok(false);
+        }
+        let verified: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sessions s JOIN oidc_identities i ON i.user_id = s.user_id
+             WHERE s.token_hash = $1 AND s.user_id = $2
+             AND s.tenant_id = $3 AND s.oidc_tenant = $3 AND NOT s.password_login
+             AND s.oidc_revision = $4 AND i.issuer = $5
+             AND s.oidc_verified_at > now() - interval '10 minutes'
+             AND s.expires_at>now())",
         )
+        .bind(hash)
         .bind(actor)
+        .bind(tenant)
+        .bind(revision)
         .bind(issuer)
         .fetch_one(&mut *tx)
         .await?;
-        if !linked {
+        if !verified {
             return Ok(false);
         }
     }
@@ -342,7 +360,7 @@ pub async fn invitation_exists(pool: &PgPool, token: &[u8]) -> Result<bool> {
 }
 
 pub enum Invitee<'a> {
-    Existing(Uuid),
+    Existing(Uuid, &'a [u8]),
     New {
         display: &'a str,
         password_hash: &'a str,
@@ -365,13 +383,27 @@ pub async fn accept(
     let Some((tenant, email, role)) = invite else {
         return Ok(None);
     };
+    let local: bool = sqlx::query_scalar("SELECT local_login FROM tenants WHERE id=$1 FOR SHARE")
+        .bind(tenant)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !local && matches!(invitee, Invitee::New { .. }) {
+        return Ok(None);
+    }
     let user: Option<Uuid> = match invitee {
-        Invitee::Existing(id) => {
-            sqlx::query_scalar("SELECT id FROM users WHERE id = $1 AND lower(email) = lower($2)")
-                .bind(id)
-                .bind(&email)
-                .fetch_optional(&mut *tx)
-                .await?
+        Invitee::Existing(id, session) => {
+            sqlx::query_scalar(
+                "SELECT u.id FROM users u JOIN sessions s ON s.user_id = u.id
+                 WHERE u.id = $1 AND lower(u.email) = lower($2)
+                 AND s.token_hash = $3
+                 AND s.expires_at>now() AND ($4 OR NOT s.password_login)",
+            )
+            .bind(id)
+            .bind(&email)
+            .bind(session)
+            .bind(local)
+            .fetch_optional(&mut *tx)
+            .await?
         }
         Invitee::New {
             display,

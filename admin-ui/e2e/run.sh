@@ -16,6 +16,7 @@ cleanup() {
   rm -rf -- "$runtime"
 }
 trap cleanup EXIT
+node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))' > "$runtime/oidc.key"
 
 pnpm -C admin-ui exec vite build --outDir "$runtime/ui" --emptyOutDir --logLevel warn
 postgres="$(docker run --detach --rm --publish 127.0.0.1::5432 \

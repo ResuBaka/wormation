@@ -1,4 +1,4 @@
-import { Activity, Braces, Building2, ClipboardCheck, GitBranch, History, KeyRound, MessageSquare, Package, Palette, Plug, Server, Settings, SlidersHorizontal, Sparkles, Table2, Terminal, Ticket, Users, Vault, Workflow, type LucideIcon } from '@lucide/vue'
+import { Activity, Braces, Building2, ClipboardCheck, GitBranch, History, KeyRound, MessageSquare, Package, Palette, Plug, Server, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Table2, Terminal, Ticket, Users, Vault, Workflow, type LucideIcon } from '@lucide/vue'
 import type { RouteComponent } from 'vue-router'
 
 import type { useAuthStore } from '@/stores/auth'
@@ -32,6 +32,7 @@ export const adminSettingsSections = [
   { path: 'flow-assistant', label: 'Flow assistant', icon: Sparkles, access: 'administrator', component: () => import('@/views/FlowAssistantSettingsView.vue') },
   { path: 'oauth-apps', label: 'OAuth apps', icon: KeyRound, access: 'administrator', component: () => import('@/views/OAuthAppsView.vue') },
   { path: 'secret-managers', label: 'Secret managers', icon: Vault, access: 'administrator', component: () => import('@/views/SecretManagersView.vue') },
+  { path: 'authentication', label: 'Authentication', icon: ShieldCheck, access: 'installationAdmin', component: () => import('@/views/AuthenticationView.vue') },
   { path: 'system', label: 'System overview', icon: Activity, access: 'installationAdmin', component: () => import('@/views/SystemView.vue') },
   { path: 'workers', label: 'Workers', icon: Server, access: 'installationAdmin', component: () => import('@/views/WorkersView.vue') },
   { path: 'tenants', label: 'Tenants', icon: Building2, access: 'installationAdmin', component: () => import('@/views/TenantsView.vue') },

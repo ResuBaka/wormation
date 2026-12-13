@@ -280,3 +280,38 @@ set the variable under `worker.env`; the Docker Compose stack reads it from the 
 
 Setting the worker limit back to `0` keeps newly claimed opted-in runs ordered. Reclaimed
 runs keep their recorded mode but can only overlap nodes where a worker has an extra slot.
+
+== Installation single sign-on
+
+Set `WORMATION_PUBLIC_BASE_URL` to the external UI origin, and route `/auth/oidc`, `/auth/oidc/start` and `/auth/oidc/callback` to the server. Use HTTPS (HTTP only for loopback development). Server requests never follow redirects. For private identity providers, list each approved exact origin, including scheme and non-default port, in `WORMATION_OIDC_PRIVATE_ORIGINS` on every server. Include discovery, authorization, token and key endpoints. Deployment and Admin settings use the same policy.
+
+For confidential clients, generate a separate key on a trusted host:
+
+[source,shell]
+----
+umask 077
+mkdir -p /srv/wormation/oidc
+openssl rand -hex 32 > /srv/wormation/oidc/key
+----
+
+Give the server process read access. Use `WORMATION_OIDC_KEY_DIRECTORY=/srv/wormation/oidc` with Compose, or set `WORMATION_OIDC_KEY_FILE` to the key file outside Compose. Only server containers mount this directory. Use the same key on every replica. Back it up separately from Postgres. Never use the worker credential key. A missing or incorrect key prevents confidential login; it does not switch the provider or password policy.
+
+Use xref:team-access.adoc[Team access] to test and activate the provider. To rotate a client secret, save a new draft with the new secret, test it, activate, then retire the old secret at the provider. To rotate the file key, first restore password access and verify an installation administrator can sign in locally. Back up the database and old key, stop servers, replace the key on every replica, restart, then re-enter the client secret in a new draft, test and activate. Confidential login is unavailable until activation. Restore the original key and matching backup if necessary.
+
+=== Offline recovery
+
+If locked out, stop all servers and back up the database. Prefer restoring the last known working database and corresponding key together. To return to deployment mode instead, first validate the deployment settings and identity provider against an isolated restore, including sign-in as an existing owner of the protected tenant. Configure those same environment values on every server. With servers still stopped, run the following in the application database, then restart and verify owner access:
+
+[source,sql]
+----
+BEGIN;
+DELETE FROM oidc_requests;
+UPDATE oidc_settings SET version = gen_random_uuid(), live_revision = NULL,
+  active = NULL, active_tenant = NULL, draft = NULL, draft_tenant = NULL,
+  test_actor = NULL, test_session = NULL, test_state = NULL, tested_at = NULL,
+  test_result = NULL, tested_owner = NULL WHERE singleton;
+UPDATE sessions SET oidc_verified_at = NULL;
+COMMIT;
+----
+
+This clears both stored configurations and pending tests. It does not enable passwords. Do not remove the deployment provider while its tenant requires SSO.

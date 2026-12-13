@@ -1,0 +1,152 @@
+import { createClient, Code } from '@connectrpc/connect'
+import { createGrpcWebTransport } from '@connectrpc/connect-web'
+import { expect, test } from '@playwright/test'
+import { AuthService } from '../src/gen/wormation/v1/auth_pb'
+import { AuthenticationAction, TeamService } from '../src/gen/wormation/v1/team_pb'
+
+const admin = { email: 'smoke@example.test', password: 'browser-smoke-password' }
+const issuer = 'http://127.0.0.1:18382/oidc'
+
+test('test a signed identity without provisioning, activate and require fresh owner SSO', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90000)
+  if (!baseURL) throw new Error('Missing URL')
+  const transport = createGrpcWebTransport({ baseUrl: baseURL })
+  const auth = createClient(AuthService, transport)
+  const team = createClient(TeamService, transport)
+  const { token } = await auth.login(admin)
+  const caller = { headers: { Authorization: `Bearer ${token}` } }
+  const initial = await team.getAuthentication({}, caller)
+  await expect(team.setLocalLogin({ enabled: false }, caller)).rejects.toMatchObject({
+    code: Code.PermissionDenied,
+  })
+  await page.goto('/admin/settings/authentication')
+  await page.getByLabel('Email', { exact: true }).fill(admin.email)
+  await page.getByLabel('Password', { exact: true }).fill(admin.password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  const deployed = !!process.env.E2E_OIDC_DEPLOYMENT
+  expect(initial.source).toBe(deployed ? 'deployment' : 'disabled')
+  await page.getByRole('button', { name: deployed ? 'Take over' : 'Set up single sign-on' }).click()
+  if (deployed) await expect(page.getByLabel('Client secret')).toHaveValue('')
+  await page.getByLabel('Issuer URL').fill(issuer)
+  await page.getByLabel('Client ID').fill('confidential')
+  await page.getByLabel('Confidential client').check()
+  await page.getByLabel('Client secret').fill('test-secret')
+  if (process.env.GUIDE_SCREENSHOTS)
+    await page
+      .locator('form')
+      .filter({ hasText: 'Unpublished configuration' })
+      .screenshot({ path: 'public/help-screenshots/authentication.png' })
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  const testButton = page.getByRole('button', { name: 'Test sign-in' })
+  await expect(testButton).toBeVisible()
+  await expect(
+    team.configureAuthentication({ action: AuthenticationAction.DISCARD, version: initial.version }, caller),
+  ).rejects.toMatchObject({ code: Code.Aborted })
+  const state = await team.getAuthentication({}, caller)
+  expect(JSON.stringify(state)).not.toContain('test-secret')
+  expect(state.active?.clientId).toBe(deployed ? 'deployed' : undefined)
+  const popup = page.waitForEvent('popup')
+  await testButton.click()
+  const tab = await popup
+  await expect(page.getByText('Verified sso@example.test · viewer')).toBeVisible({ timeout: 10000 })
+  await tab.close()
+  expect((await team.listMembers({}, caller)).members.some((m) => m.email === 'sso@example.test')).toBeFalsy()
+  await expect(
+    team.configureAuthentication({ version: state.version, action: AuthenticationAction.ACTIVATE }, caller),
+  ).rejects.toMatchObject({ code: Code.FailedPrecondition })
+  await page.getByRole('button', { name: 'Activate', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Activate' }).click()
+  await expect(page.getByText('Live sign-in · Admin settings')).toBeVisible()
+  // Test another revision in the same interactive session. A failed preview
+  // must neither provision the identity nor displace the working login.
+  for (const [clientId, expected] of [
+    ['conflict', 'Email already belongs'],
+    ['unverified', 'Verification failed'],
+    ['invalid', 'Verification failed'],
+    ['unmatched', 'Verification failed'],
+    ['cancel', 'Sign-in canceled'],
+    ['groups', 'Verified sso@example.test · admin'],
+  ] as const) {
+    await page.getByRole('button', { name: 'Edit as draft' }).click()
+    await page.getByLabel('Confidential client').uncheck()
+    await page.getByLabel('Client ID').fill(clientId)
+    if (clientId === 'unmatched') {
+      await page.getByRole('button', { name: 'Add group' }).click()
+      await page.getByLabel('Group', { exact: true }).fill('missing')
+    }
+    if (clientId === 'groups') {
+      for (const [group, role] of [
+        ['staff', 'editor'],
+        ['admins', 'admin'],
+      ] as const) {
+        await page.getByRole('button', { name: 'Add group' }).click()
+        await page.getByLabel('Group', { exact: true }).last().fill(group)
+        await page.getByRole('combobox', { name: 'Role' }).last().click()
+        await page.getByRole('option', { name: role, exact: true }).click()
+      }
+    }
+    await page.getByRole('button', { name: 'Save draft' }).click()
+    const opened = page.waitForEvent('popup')
+    await testButton.click()
+    const preview = await opened
+    await expect(page.getByText(expected)).toBeVisible({ timeout: 10000 })
+    await preview.close()
+    await page.getByRole('button', { name: 'Discard draft' }).click()
+    await expect(page.getByRole('button', { name: 'Edit as draft' })).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Edit as draft' }).click()
+  await expect(page.getByLabel('Client secret')).toHaveValue('')
+  await page.getByLabel('Issuer URL').fill(`${issuer}/missing`)
+  await page.getByLabel('Client secret').fill('rotated-secret')
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect(page.getByText('Discovery failed', { exact: false })).toBeVisible()
+  await page.getByLabel('Issuer URL').fill(issuer)
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  const rotation = page.waitForEvent('popup')
+  await testButton.click()
+  const rotatedTab = await rotation
+  await expect(page.getByText('Verified sso@example.test · viewer')).toBeVisible({ timeout: 10000 })
+  await rotatedTab.close()
+  await page.getByRole('button', { name: 'Activate', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Activate' }).click()
+  await expect(testButton).toHaveCount(0)
+  const audit = await team.listAuditEvents({ limit: 50 }, caller)
+  expect(JSON.stringify(audit)).not.toMatch(/rotated-secret|test-secret|deployment-only/)
+  const context = await browser.newContext({ baseURL })
+  const user = await context.newPage()
+  await user.goto('/login')
+  await user.getByText('Sign in with Single sign-on').click()
+  await expect
+    .poll(
+      async () =>
+        (await team.listMembers({}, caller)).members.find((m) => m.email === 'sso@example.test')?.role,
+    )
+    .toBe('viewer')
+  const member = (await team.listMembers({}, caller)).members.find((m) => m.email === 'sso@example.test')
+  if (!member) throw new Error('Missing SSO user')
+  await team.setMember({ userId: member.id, role: 'owner' }, caller)
+  await user.goto('/admin/settings/team')
+  await expect(user.getByRole('button', { name: 'Require SSO' })).toBeDisabled()
+  await user.getByText('Verify with SSO').click()
+  await user.goto('/admin/settings/team')
+  await user.getByRole('button', { name: 'Require SSO' }).click()
+  await user.getByRole('alertdialog').getByRole('button', { name: 'Require SSO' }).click()
+  const restore = user.getByRole('button', { name: 'Allow password sign-in' })
+  await expect(restore).toBeVisible()
+  await expect(auth.login(admin)).rejects.toMatchObject({ code: Code.Unauthenticated })
+  await expect(team.listMembers({}, caller)).rejects.toMatchObject({ code: Code.Unauthenticated })
+  await page.goto('/login')
+  await expect(page.getByText('Sign in with Single sign-on')).toBeVisible()
+  await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
+  await restore.click()
+  await user.getByRole('alertdialog').getByRole('button', { name: 'Allow passwords' }).click()
+  await expect(user.getByRole('button', { name: 'Require SSO' })).toBeVisible()
+  await context.close()
+  const active = await team.getAuthentication({}, caller)
+  await team.configureAuthentication({ action: AuthenticationAction.DISABLE, version: active.version }, caller)
+  expect((await team.getAuthentication({}, caller)).source).toBe('disabled')
+})

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Configure, test and activate OpenID Connect from **Admin settings → Authentication**. Tenant owners can require SSO after verifying a fresh owner sign-in.
 - Connect OpenBao or HashiCorp Vault KV v2 in **Admin settings → Secret managers**, test Token or AppRole access from a worker, and reuse keys in credentials and OAuth apps without editing worker files.
 - Show non-secret OAuth 2 connection status badges (**Connected**, **Not connected**, and **Connected · no refresh token**) in **Credentials**, inside the credential editor, in node credential pickers (with a quick **Authorize** action for admins), and in read-only MCP `list_credentials`.
 - Add **Admin settings → OAuth apps** so tenant administrators can register reusable OAuth 2.0 client credentials once per provider (sealed or external secret alias, rotated atomically with `credentials rotate`) for one-click **Save & Connect** flows on matching service presets.

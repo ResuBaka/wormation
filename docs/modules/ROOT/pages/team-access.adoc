@@ -59,7 +59,19 @@ Other open tabs pick up the change the next time they load the app.
 == OpenID Connect
 
 Register `/auth/oidc/callback` on `WORMATION_PUBLIC_BASE_URL` as a redirect URI.
-Set the following environment variables on each server replica:
+In *Admin settings → Authentication*, an installation administrator can copy that URI, choose a target tenant, and enter an issuer URL and client ID. For confidential clients, follow xref:deployment.adoc[the server key and network setup]. Public clients use PKCE without a secret. Switching to public clears the secret on the draft. Changing issuer, client ID or tenant requires a new secret for confidential clients.
+
+. Save a draft. The live provider and password policy stay in effect.
+. Select *Test sign-in*. Complete the provider flow in the new tab. Check the email, role and target tenant. The test does not provision users, change roles or replace your session.
+. Activate in the same session within ten minutes. Saving again requires another test. Discarding drops only the draft.
+. Sign in with the live provider. Have an existing owner promote this SSO account, then use *Verify with SSO* as that owner. Within ten minutes, confirm *Require SSO* in *Team* or *Authentication*. Existing password sessions lose access to this tenant. CLI password login, switching with a password session and password-based invitations cannot bypass this policy.
+
+Restore password access explicitly as an authenticated owner before disabling or retargeting the provider. While SSO is required a replacement for the same tenant must be tested with a linked owner. An outage never enables passwords automatically.
+
+=== Deployment configuration
+
+Before a stored decision, the following server variables remain effective. *Take over* copies non-secret fields to the editor. Re-enter a confidential secret and test before activation. Activation and explicit disable override deployment values across restarts. See xref:deployment.adoc[offline recovery] to return to deployment mode.
+
 
 [cols="2,3",options="header"]
 |===
@@ -67,6 +79,7 @@ Set the following environment variables on each server replica:
 | `WORMATION_OIDC_ISSUER` | Provider issuer URL.
 | `WORMATION_OIDC_CLIENT_ID` | Registered OIDC client.
 | `WORMATION_OIDC_CLIENT_SECRET` | Client secret for a confidential client. Inject through your deployment's secret store.
+| `WORMATION_OIDC_TOKEN_ENDPOINT` | Optional exact token endpoint pin for the deployment client.
 | `WORMATION_OIDC_TENANT` | Tenant slug. Defaults to `default`.
 | `WORMATION_OIDC_LABEL` | Text for the login button.
 | `WORMATION_OIDC_SCOPES` | Space-separated extra scopes. Defaults to `profile email`.

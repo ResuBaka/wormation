@@ -1,180 +1,257 @@
-use std::{collections::BTreeMap, sync::Arc};
-
+mod resolver;
+use crate::{AppState, auth};
 use anyhow::{Context, Result};
 use axum::{
     Json,
     extract::{Query, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, header},
     response::{IntoResponse, Redirect, Response},
 };
+pub use resolver::{Effective, Resolver};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use url::Url;
-use wormation_auth::{
-    Role, new_token,
-    oidc::{Config, Provider},
-    token_hash,
-};
-use wormation_db::{PgPool, oidc, users};
-
-use crate::{AppState, auth};
+use wormation_auth::{new_token, token_hash};
+use wormation_db::{Uuid, oidc, oidc_settings as settings};
 
 const STATE_COOKIE: &str = "__Host-rustmation-oidc";
+const TEST_COOKIE: &str = "__Host-rustmation-oidc-test";
+const SETTINGS: &str = "/admin/settings/authentication";
+const TEAM: &str = "/admin/settings/team";
 
-pub async fn configured(pool: &PgPool, public_url: Option<&Url>) -> Result<Option<Arc<Provider>>> {
-    let Ok(issuer) = std::env::var("WORMATION_OIDC_ISSUER") else {
-        return Ok(None);
-    };
-    if issuer.is_empty() {
-        return Ok(None);
-    }
-    let callback = public_url
-        .context("OIDC needs WORMATION_PUBLIC_BASE_URL")?
-        .join("/auth/oidc/callback")?;
-    let slug = std::env::var("WORMATION_OIDC_TENANT").unwrap_or_else(|_| "default".into());
-    let tenant = users::tenant_by_slug(pool, &slug)
-        .await?
-        .context("OIDC tenant does not exist")?;
-    let groups = std::env::var("WORMATION_OIDC_GROUP_ROLES").unwrap_or_else(|_| "{}".into());
-    let groups: BTreeMap<String, String> =
-        serde_json::from_str(&groups).context("OIDC group roles must be a JSON object")?;
-    let group_roles = groups
-        .into_iter()
-        .map(|(group, role)| Ok((group, role.parse::<Role>().map_err(anyhow::Error::msg)?)))
-        .collect::<Result<_>>()?;
-    let config = Config {
-        tenant,
-        issuer,
-        callback,
-        group_roles,
-        label: std::env::var("WORMATION_OIDC_LABEL").unwrap_or_else(|_| "Single sign-on".into()),
-        client_id: std::env::var("WORMATION_OIDC_CLIENT_ID").context("OIDC client ID required")?,
-        client_secret: std::env::var("WORMATION_OIDC_CLIENT_SECRET")
-            .ok()
-            .filter(|value| !value.is_empty()),
-        group_claim: std::env::var("WORMATION_OIDC_GROUP_CLAIM")
-            .unwrap_or_else(|_| "groups".into()),
-        scopes: std::env::var("WORMATION_OIDC_SCOPES")
-            .unwrap_or_else(|_| "profile email".into())
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect(),
-    };
-    Ok(Some(Arc::new(Provider::discover(config).await?)))
+pub async fn live(state: &AppState) -> Result<Option<Effective>> {
+    let row = settings::read(&state.pool, &[]).await?;
+    state
+        .oidc
+        .as_ref()
+        .context("missing resolver")?
+        .active(&state.pool, &row)
+        .await
 }
-
 pub async fn info(State(state): State<AppState>) -> Json<Value> {
-    Json(json!({"label":state.oidc.as_ref().map(|provider| &provider.label)}))
+    let label = live(&state).await.ok().flatten().map(|e| e.config.label);
+    let passwords: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM tenants WHERE local_login)")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap_or(false);
+    Json(json!({"label":label,"password_login_available":passwords}))
 }
-
 #[derive(Deserialize)]
 pub struct Start {
     #[serde(default)]
     next: String,
 }
-
 #[derive(Deserialize)]
 pub struct Callback {
+    #[serde(default)]
     state: String,
-    code: String,
+    code: Option<String>,
 }
-
 pub fn return_path(next: &str) -> &str {
-    // The browser may resume the authorization request after login. Keep that
-    // continuation on this origin and avoid sending session cookies anywhere else.
-    if next.len() <= 4096
-        && next.starts_with("/oauth/authorize?")
-        && !next.contains(['\r', '\n', '#', '\\'])
+    if matches!(next, SETTINGS | TEAM)
+        || (next.len() <= 4096
+            && next.starts_with("/oauth/authorize?")
+            && !next.contains(['\r', '\n', '#', '\\']))
     {
         next
     } else {
         "/flows"
     }
 }
-
-pub async fn start(
-    State(state): State<AppState>,
-    Query(input): Query<Start>,
-) -> Result<Response, StatusCode> {
-    let provider = state.oidc.as_ref().ok_or(StatusCode::NOT_FOUND)?;
+pub async fn begin(
+    state: &AppState,
+    e: &Effective,
+    next: &str,
+    test: Option<(Uuid, &[u8])>,
+) -> Result<(String, header::HeaderValue)> {
+    let provider = state
+        .oidc
+        .as_ref()
+        .context("missing resolver")?
+        .provider(&state.pool, e)
+        .await?;
     let browser = new_token();
     let pending = provider.authorize();
-    oidc::start(
+    let ok = oidc::start(
         &state.pool,
         oidc::Request {
             state_hash: &token_hash(&pending.state),
             browser_hash: &token_hash(&browser),
             nonce: &pending.nonce,
             verifier: &pending.verifier,
-            return_to: return_path(&input.next),
+            return_to: return_path(next),
+            revision: &e.revision,
+            test,
         },
     )
-    .await
-    .map_err(internal)?;
-    let mut response = Redirect::to(pending.url.as_str()).into_response();
-    response.headers_mut().append(
-        header::SET_COOKIE,
-        auth::cookie_value(STATE_COOKIE, &browser, 600, true),
-    );
+    .await?;
+    anyhow::ensure!(ok, "stale draft");
+    Ok((
+        pending.url.to_string(),
+        auth::cookie_value(
+            if test.is_some() {
+                TEST_COOKIE
+            } else {
+                STATE_COOKIE
+            },
+            &browser,
+            600,
+            true,
+        ),
+    ))
+}
+fn redirect(path: &str) -> Response {
+    let mut response = Redirect::to(path).into_response();
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
     );
-    Ok(response)
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("no-referrer"),
+    );
+    response
 }
-
+pub async fn start(State(state): State<AppState>, Query(input): Query<Start>) -> Response {
+    if let Ok(Some(active)) = live(&state).await
+        && let Ok((url, cookie)) = begin(&state, &active, &input.next, None).await
+    {
+        let mut response = redirect(&url);
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+        return response;
+    }
+    redirect("/login?sso=failed")
+}
 pub async fn callback(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(input): Query<Callback>,
-) -> Result<Response, StatusCode> {
-    let provider = state.oidc.as_ref().ok_or(StatusCode::NOT_FOUND)?;
-    let browser = auth::cookie(&headers, STATE_COOKIE).ok_or(StatusCode::UNAUTHORIZED)?;
-    let pending = oidc::consume(&state.pool, &token_hash(&input.state), &token_hash(browser))
-        .await
-        .map_err(internal)?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let identity = provider
-        .exchange(input.code, pending.verifier, pending.nonce)
-        .await
-        .map_err(|error| {
-            tracing::warn!(%error, "OIDC login rejected");
-            StatusCode::UNAUTHORIZED
-        })?;
+) -> Response {
+    let hash = token_hash(&input.state);
+    for cookie in [TEST_COOKIE, STATE_COOKIE] {
+        let Some(browser) = auth::cookie(&headers, cookie) else {
+            continue;
+        };
+        let Ok(Some(pending)) = oidc::consume(&state.pool, &hash, &token_hash(browser)).await
+        else {
+            continue;
+        };
+        let test = pending.test_session.is_some();
+        let mut response = finish(&state, &headers, input.code, &hash, pending)
+            .await
+            .unwrap_or_else(|_| {
+                redirect(if test {
+                    "/admin/settings/authentication?sso=failed"
+                } else {
+                    "/login?sso=failed"
+                })
+            });
+        response
+            .headers_mut()
+            .append(header::SET_COOKIE, auth::cookie_value(cookie, "", 0, true));
+        return response;
+    }
+    redirect("/login?sso=failed")
+}
+async fn finish(
+    state: &AppState,
+    headers: &HeaderMap,
+    code: Option<String>,
+    state_hash: &[u8],
+    pending: oidc::Pending,
+) -> Result<Response> {
+    let resolver = state.oidc.as_ref().context("missing resolver")?;
+    if let (Some(actor), Some(session)) = (pending.test_actor, pending.test_session) {
+        let browser = auth::cookie(headers, auth::SESSION_COOKIE).context("session required")?;
+        anyhow::ensure!(token_hash(browser) == session, "wrong session");
+        let row = settings::read(&state.pool, &session).await?;
+        anyhow::ensure!(row.version.to_string() == pending.revision, "stale test");
+        let e = Effective {
+            config: row.draft.context("no draft")?.0,
+            revision: pending.revision,
+            deployment: false,
+        };
+        let mut success = false;
+        let mut owner = None;
+        let result = if let Some(code) = code {
+            if let Ok(p) = resolver.provider(&state.pool, &e).await {
+                match p.exchange(code, pending.verifier, pending.nonce).await {
+                    Ok(id) => {
+                        let (linked, conflict) = settings::preview(
+                            &state.pool, p.tenant, &id.issuer, &id.subject, &id.email,
+                        ).await?;
+                        if conflict {
+                            "Email already belongs to an unlinked account. Use a separate identity.".into()
+                        } else {
+                            success = true;
+                            owner = linked;
+                            let role = if linked.is_some() { "owner" } else { id.role.as_str() };
+                            format!("Verified {} · {role}", id.email)
+                        }
+                    }
+                    Err(_) => "Verification failed. Check the client, verified email and group membership.".into(),
+                }
+            } else {
+                "Discovery failed. Check the issuer, network and server key.".into()
+            }
+        } else {
+            "Sign-in canceled. Test again.".into()
+        };
+        let ok = settings::finish_test(
+            &state.pool,
+            settings::TestResult {
+                session: &session,
+                actor,
+                version: row.version,
+                state: state_hash,
+                result: &result,
+                owner,
+                success,
+            },
+        )
+        .await?;
+        anyhow::ensure!(ok, "test superseded");
+        return Ok(redirect(SETTINGS));
+    }
+    let active = live(state).await?.context("no active provider")?;
+    anyhow::ensure!(active.revision == pending.revision, "changed provider");
+    let p = resolver.provider(&state.pool, &active).await?;
+    let id = p
+        .exchange(code.context("canceled")?, pending.verifier, pending.nonce)
+        .await?;
     let user = oidc::provision(
         &state.pool,
-        provider.tenant,
+        p.tenant,
         oidc::Identity {
-            issuer: &identity.issuer,
-            subject: &identity.subject,
-            email: &identity.email,
-            display_name: &identity.display_name,
-            role: identity.role.as_str(),
+            issuer: &id.issuer,
+            subject: &id.subject,
+            email: &id.email,
+            display_name: &id.display_name,
+            role: id.role.as_str(),
         },
+        &active.revision,
     )
-    .await
-    .map_err(internal)?
-    .ok_or(StatusCode::CONFLICT)?;
-    let session = wormation_auth::open_session(&state.pool, user, provider.tenant, true, false)
-        .await
-        .map_err(internal)?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let mut response = Redirect::to(return_path(&pending.return_to)).into_response();
+    .await?
+    .context("account conflict")?;
+    let session = wormation_auth::open_session(&state.pool, user, p.tenant, true, false)
+        .await?
+        .context("session unavailable")?;
+    sqlx::query(
+        "UPDATE sessions SET oidc_tenant = $2, oidc_revision = $3,
+         oidc_verified_at = CASE
+         WHEN EXISTS(SELECT 1 FROM memberships
+         WHERE tenant_id = $2 AND user_id = $4 AND role = 'owner') THEN now() END
+         WHERE token_hash = $1 AND tenant_id = $2 AND user_id = $4 AND NOT password_login",
+    )
+    .bind(token_hash(&session.token))
+    .bind(p.tenant)
+    .bind(&active.revision)
+    .bind(user)
+    .execute(&state.pool)
+    .await?;
+    let mut response = redirect(return_path(&pending.return_to));
     for cookie in auth::browser_cookies(&session) {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
-    response.headers_mut().append(
-        header::SET_COOKIE,
-        auth::cookie_value(STATE_COOKIE, "", 0, true),
-    );
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
     Ok(response)
-}
-
-fn internal(error: impl std::fmt::Display) -> StatusCode {
-    tracing::error!(%error, "OIDC login storage failed");
-    StatusCode::INTERNAL_SERVER_ERROR
 }

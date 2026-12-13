@@ -5,6 +5,9 @@ package wormation.v1;
 import "wormation/v1/auth.proto";
 
 service TeamService {
+  rpc GetAuthentication(GetAuthenticationRequest) returns (GetAuthenticationResponse);
+  rpc ConfigureAuthentication(ConfigureAuthenticationRequest) returns (ConfigureAuthenticationResponse);
+  rpc GetLoginPolicy(GetLoginPolicyRequest) returns (GetLoginPolicyResponse);
   rpc ListTenants(ListTenantsRequest) returns (ListTenantsResponse);
   rpc SwitchTenant(SwitchTenantRequest) returns (SwitchTenantResponse);
   rpc CreateTenant(CreateTenantRequest) returns (CreateTenantResponse);
@@ -123,4 +126,56 @@ message InstallationTenant {
   optional string role = 4;
   // Requires membership and a session that satisfies the tenant's sign-in policy.
   bool can_switch = 5;
+}
+
+message OidcRule {
+  string group = 1;
+  string role = 2;
+}
+message OidcSettings {
+  string tenant_id = 1;
+  string issuer = 2;
+  string client_id = 3;
+  bool confidential = 4;
+  bool secret_configured = 5;
+  string label = 6;
+  string scopes = 7;
+  string group_claim = 8;
+  repeated OidcRule rules = 9;
+}
+message GetAuthenticationRequest {}
+message GetAuthenticationResponse {
+  string version = 1;
+  string source = 2;
+  string callback = 3;
+  bool key_available = 4;
+  OidcSettings active = 5;
+  OidcSettings draft = 6;
+  bool tested = 7;
+  string result = 8;
+  bool require_sso = 9;
+}
+enum AuthenticationAction {
+  AUTHENTICATION_ACTION_UNSPECIFIED = 0;
+  AUTHENTICATION_ACTION_SAVE = 1;
+  AUTHENTICATION_ACTION_DISCARD = 2;
+  AUTHENTICATION_ACTION_TEST = 3;
+  AUTHENTICATION_ACTION_ACTIVATE = 4;
+  AUTHENTICATION_ACTION_DISABLE = 5;
+}
+message ConfigureAuthenticationRequest {
+  string version = 1;
+  AuthenticationAction action = 2;
+  OidcSettings draft = 3;
+  string secret = 4;
+}
+message ConfigureAuthenticationResponse {
+  string authorization_url = 1;
+}
+message GetLoginPolicyRequest {}
+message GetLoginPolicyResponse {
+  bool local_login = 1;
+  bool configured = 2;
+  bool verified = 3;
+  string tenant_name = 4;
 }

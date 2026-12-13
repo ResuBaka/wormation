@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { teamClient } from '@/api/client'
+import LoginPolicy from '@/components/LoginPolicy.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -65,14 +66,6 @@ function setRole(member: TeamMember, role: string | undefined) {
   return action('Could not change the team member’s role', async () => {
     await teamClient.setMember({ userId: member.id, role })
     if (member.id === auth.user?.id) { window.location.replace('/flows'); return }
-    await Promise.all([loadTeam(), loadAudit(0)])
-  })
-}
-
-function toggleLocalLogin() {
-  const enabled = !tenant.value?.localLogin
-  return action('Could not change local sign-in settings', async () => {
-    await teamClient.setLocalLogin({ enabled })
     await Promise.all([loadTeam(), loadAudit(0)])
   })
 }
@@ -187,21 +180,10 @@ function exportAudit() {
           />
         </div>
       </section>
-      <section
+      <LoginPolicy
         v-if="owner && tenant"
-        class="space-y-3"
-      >
-        <h2 class="text-lg font-semibold">
-          Sign-in policy
-        </h2>
-        <Button
-          variant="outline"
-          :disabled="busy"
-          @click="toggleLocalLogin"
-        >
-          {{ tenant.localLogin ? 'Require single sign-on' : 'Allow password sign-in' }}
-        </Button>
-      </section>
+        @changed="loadTeam(); loadAudit(0)"
+      />
       <section class="space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="text-lg font-semibold">

@@ -6,18 +6,42 @@ pub struct Request<'a> {
     pub nonce: &'a str,
     pub verifier: &'a str,
     pub return_to: &'a str,
+    pub revision: &'a str,
+    pub test: Option<(Uuid, &'a [u8])>,
 }
 
-pub async fn start(pool: &PgPool, pending: Request<'_>) -> Result<()> {
+pub async fn start(pool: &PgPool, pending: Request<'_>) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    if let Some((actor, session)) = pending.test {
+        let result = sqlx::query(
+            "UPDATE oidc_settings
+             SET test_started_at = now(),
+             test_session = $2, test_actor = $3, test_state = $4, tested_at = NULL,
+             tested_owner = NULL,
+             test_result = 'Waiting for sign-in'
+             WHERE singleton AND version::text = $1 AND draft IS NOT NULL",
+        )
+        .bind(pending.revision)
+        .bind(session)
+        .bind(actor)
+        .bind(pending.state_hash)
+        .execute(&mut *tx)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Ok(false);
+        }
+    }
     sqlx::query("DELETE FROM oidc_requests WHERE expires_at <= now()")
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "INSERT INTO oidc_requests (state_hash, browser_hash, nonce, verifier, return_to, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + interval '10 minutes')",
+        "INSERT INTO oidc_requests (state_hash, browser_hash, nonce, verifier, return_to, expires_at,
+                                     revision, test_actor, test_session)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '10 minutes', $6, $7, $8)",
     ).bind(pending.state_hash).bind(pending.browser_hash).bind(pending.nonce)
-        .bind(pending.verifier).bind(pending.return_to).execute(pool).await?;
-    Ok(())
+        .bind(pending.verifier).bind(pending.return_to).bind(pending.revision).bind(pending.test.map(|t|t.0)).bind(pending.test.map(|t|t.1)).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 #[derive(sqlx::FromRow)]
@@ -25,13 +49,21 @@ pub struct Pending {
     pub nonce: String,
     pub verifier: String,
     pub return_to: String,
+    pub revision: String,
+    pub test_actor: Option<Uuid>,
+    pub test_session: Option<Vec<u8>>,
 }
 
 pub async fn consume(pool: &PgPool, state: &[u8], browser: &[u8]) -> Result<Option<Pending>> {
     Ok(sqlx::query_as(
-        "DELETE FROM oidc_requests WHERE state_hash = $1 AND browser_hash = $2 AND expires_at > now()
-         RETURNING nonce, verifier, return_to",
-    ).bind(state).bind(browser).fetch_optional(pool).await?)
+        "DELETE FROM oidc_requests
+         WHERE state_hash = $1 AND browser_hash = $2 AND expires_at > now()
+         RETURNING nonce, verifier, return_to, revision, test_actor, test_session",
+    )
+    .bind(state)
+    .bind(browser)
+    .fetch_optional(pool)
+    .await?)
 }
 
 pub struct Identity<'a> {
@@ -42,12 +74,27 @@ pub struct Identity<'a> {
     pub role: &'a str,
 }
 
+pub fn revision_matches(live: Option<Uuid>, revision: &str) -> bool {
+    live.map_or_else(
+        || revision.starts_with("env:"),
+        |v| v.to_string() == revision,
+    )
+}
+
 pub async fn provision(
     pool: &PgPool,
     tenant: Uuid,
     identity: Identity<'_>,
+    revision: &str,
 ) -> Result<Option<Uuid>> {
     let mut tx = pool.begin().await?;
+    let live: Option<Uuid> =
+        sqlx::query_scalar("SELECT live_revision FROM oidc_settings WHERE singleton FOR SHARE")
+            .fetch_one(&mut *tx)
+            .await?;
+    if !revision_matches(live, revision) {
+        return Ok(None);
+    }
     sqlx::query("SELECT id FROM tenants WHERE id = $1 FOR NO KEY UPDATE")
         .bind(tenant)
         .fetch_one(&mut *tx)
@@ -64,7 +111,8 @@ pub async fn provision(
     } else {
         let inserted: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO users (tenant_id, email, display_name, password_hash)
-             VALUES ($1, $2, $3, '') ON CONFLICT DO NOTHING RETURNING id",
+             VALUES ($1, $2, $3, '') ON CONFLICT DO NOTHING
+             RETURNING id",
         )
         .bind(tenant)
         .bind(identity.email)

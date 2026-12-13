@@ -9084,6 +9084,7 @@ dependencies = [
  "prost",
  "rand 0.10.5",
  "reqwest",
+ "ring",
  "rpassword",
  "serde",
  "serde_json",

@@ -107,6 +107,7 @@ rustls-native-certs = "0.8"
 argon2 = "0.6"
 openidconnect = { version = "4.1", default-features = false }
 rand = "0.10"
+ring = "0.17.14"
 sha2 = "0.11"
 md-5 = "0.11"
 rmcp = { version = "3.13", features = ["transport-streamable-http-server"] }

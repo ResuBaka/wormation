@@ -1672,15 +1672,20 @@ function onRunDeleted(id: string) {
 
 const runStatus = computed(() => run.state?.run)
 
-const sampleSource = computed<SampleTrigger | undefined>(() => {
+const sampleSource = computed<SampleTrigger | undefined>((previous) => {
   if (readonly.value || !auth.operator) return
   const id = typeOf(selectedId.value)?.trigger ? selectedId.value : inputTriggerId.value
   const node = nodes.value.find((node) => node.id === id)
   const type = typeOf(id)
   if (!node?.data || node.data.disabled || !type?.triggerInput) return
+  const { type: kind, config, name, pinData } = node.data
+  const label = name || type.displayName
+  const pinned = !!pinData
+  // Keep expression completions open when edits elsewhere leave the trigger unchanged.
+  if (previous?.id === node.id && previous.kind === kind && previous.config === config
+    && previous.label === label && previous.contract === type.triggerInput && previous.pinned === pinned) return previous
   return {
-    id: node.id, kind: node.data.type, label: node.data.name || type.displayName,
-    contract: type.triggerInput, config: node.data.config, pinned: !!node.data.pinData,
+    id: node.id, kind, label, contract: type.triggerInput, config, pinned,
   }
 })
 

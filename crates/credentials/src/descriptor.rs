@@ -376,19 +376,31 @@ impl CredentialType {
         creating: bool,
         external: &ExternalFields,
     ) -> Result<(BTreeMap<String, String>, SecretFields), Error> {
+        self.split_with_options(fields, creating, external, false)
+    }
+
+    pub fn split_with_options(
+        &self,
+        fields: BTreeMap<String, String>,
+        creating: bool,
+        external: &ExternalFields,
+        using_oauth_app: bool,
+    ) -> Result<(BTreeMap<String, String>, SecretFields), Error> {
+        if using_oauth_app && self.id != crate::oauth::AUTHORIZATION_CODE {
+            return Err(Error::InvalidOAuthApp);
+        }
         if !external.is_empty() && !self.allows_external_fields() {
             return Err(Error::InvalidExternalField);
         }
         for (name, alias) in external {
+            if using_oauth_app && name == "clientSecret" {
+                return Err(Error::InvalidOAuthApp);
+            }
             if !self
                 .fields
                 .iter()
                 .any(|field| field.secret && field.name == name)
-                || alias.is_empty()
-                || alias.len() > 100
-                || !alias
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                || !valid_external_alias(alias)
             {
                 return Err(Error::InvalidExternalField);
             }
@@ -405,6 +417,12 @@ impl CredentialType {
                 .iter()
                 .find(|field| field.name == name)
                 .ok_or(Error::UnknownField)?;
+            if using_oauth_app
+                && matches!(field.name, "clientId" | "clientSecret")
+                && !value.trim().is_empty()
+            {
+                return Err(Error::InvalidOAuthApp);
+            }
             if value.len() > 16 * 1024 {
                 return Err(Error::FieldTooLong(field.name));
             }
@@ -415,7 +433,10 @@ impl CredentialType {
                     }
                     secrets.insert(name, value.as_str());
                 }
-            } else if field.required && value.trim().is_empty() {
+            } else if field.required
+                && !(using_oauth_app && field.name == "clientId")
+                && value.trim().is_empty()
+            {
                 return Err(Error::RequiredField(field.name));
             } else {
                 let value = value.trim();
@@ -439,6 +460,9 @@ impl CredentialType {
         }
         if creating {
             for field in self.fields.iter().filter(|field| field.required) {
+                if using_oauth_app && matches!(field.name, "clientId" | "clientSecret") {
+                    continue;
+                }
                 if !public.contains_key(field.name)
                     && secrets.get(field.name).is_none()
                     && !external.contains_key(field.name)
@@ -449,6 +473,14 @@ impl CredentialType {
         }
         Ok((public, secrets))
     }
+}
+
+pub fn valid_external_alias(alias: &str) -> bool {
+    !alias.is_empty()
+        && alias.len() <= 100
+        && alias
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
 pub fn validate_test_path(path: &str) -> Result<(), Error> {

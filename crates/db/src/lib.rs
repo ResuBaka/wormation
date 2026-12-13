@@ -23,6 +23,7 @@ pub mod lineage;
 pub mod maintenance;
 pub mod mcp_oauth;
 pub mod mcp_workflows;
+pub mod oauth_apps;
 pub mod oidc;
 pub mod packages;
 pub mod plugins;

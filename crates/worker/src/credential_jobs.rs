@@ -900,4 +900,146 @@ mod tests {
         ha_server.abort();
         server.abort();
     }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn oauth_app_secret_is_used_for_exchange_and_refresh(pool: PgPool) {
+        let expected_secret = Arc::new(tokio::sync::Mutex::new("app-secret-v1".to_owned()));
+        let expected_clone = expected_secret.clone();
+        let app_router = Router::new().route(
+            "/token",
+            post(move |body: String| {
+                let expected = expected_clone.clone();
+                async move {
+                    let secret = expected.lock().await.clone();
+                    if body.contains(&format!("client_secret={secret}"))
+                        && body.contains("client_id=shared-cid")
+                    {
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "access_token": format!("tok-for-{secret}"),
+                                "refresh_token": "refresh-1",
+                                "token_type": "Bearer",
+                                "expires_in": 1
+                            })),
+                        )
+                    } else {
+                        (
+                            StatusCode::UNAUTHORIZED,
+                            Json(json!({"error": "bad_client"})),
+                        )
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app_router).await.unwrap() });
+
+        let tenant = DEFAULT_TENANT_ID;
+        let user = users::create(&pool, tenant, "app-worker@example.invalid", "App", "unused")
+            .await
+            .unwrap();
+        let key = OpenKey::generate();
+        let public = key.public();
+        let app_addr = Address {
+            tenant,
+            credential: Uuid::new_v4(),
+        };
+        let v1_secret =
+            SecretFields::from_strings([("clientSecret".into(), "app-secret-v1".into())].into());
+        wormation_db::oauth_apps::create(
+            &pool,
+            wormation_db::oauth_apps::Create {
+                address: app_addr,
+                owner: user.id,
+                provider_id: "google",
+                name: "Shared Google",
+                client_id: "shared-cid",
+                key_id: &public.id(),
+                sealed_fields: &public.seal_fields(app_addr, &v1_secret).unwrap(),
+                external_fields: &Default::default(),
+                public_meta: &Default::default(),
+            },
+        )
+        .await
+        .unwrap();
+
+        let cred_addr = Address {
+            tenant,
+            credential: Uuid::new_v4(),
+        };
+        let initial_tokens = SecretFields::from_strings(
+            [
+                ("accessToken".into(), "expired".into()),
+                (
+                    "expiresAt".into(),
+                    (chrono::Utc::now() - chrono::Duration::seconds(60)).to_rfc3339(),
+                ),
+                ("refreshToken".into(), "refresh-1".into()),
+            ]
+            .into(),
+        );
+        credentials::create_with_sources_and_app(
+            &pool,
+            credentials::Create {
+                address: cred_addr,
+                owner: user.id,
+                name: "Linked Calendar",
+                kind: oauth::AUTHORIZATION_CODE,
+                key_id: &public.id(),
+                sealed_fields: &public.seal_fields(cred_addr, &initial_tokens).unwrap(),
+                public_meta: &[
+                    ("origin".into(), origin.clone()),
+                    ("authorizationUrl".into(), format!("{origin}/authorize")),
+                    ("tokenUrl".into(), format!("{origin}/token")),
+                ]
+                .into(),
+                inbound_verifier: None,
+            },
+            &Default::default(),
+            Some(app_addr.credential),
+        )
+        .await
+        .unwrap();
+
+        let network = HttpOptions::default();
+        let services = Services::new(network, Default::default());
+        let resolver = Resolver {
+            pool: &pool,
+            tenant,
+            key: Some(&key),
+            services: &services,
+        };
+        let first = resolver.resolve(cred_addr.credential).await.unwrap();
+        assert_eq!(
+            first.secrets.get("accessToken"),
+            Some("tok-for-app-secret-v1")
+        );
+
+        // Rotate the OAuth app secret and verify the next refresh immediately uses v2.
+        *expected_secret.lock().await = "app-secret-v2".to_owned();
+        let v2_secret =
+            SecretFields::from_strings([("clientSecret".into(), "app-secret-v2".into())].into());
+        wormation_db::oauth_apps::update(
+            &pool,
+            app_addr,
+            wormation_db::oauth_apps::Changes {
+                name: "",
+                key_id: &public.id(),
+                fields: &public.seal_fields(app_addr, &v2_secret).unwrap(),
+                references: &Default::default(),
+            },
+        )
+        .await
+        .unwrap();
+        let second = resolver.resolve(cred_addr.credential).await.unwrap();
+        assert_eq!(
+            second.secrets.get("accessToken"),
+            Some("tok-for-app-secret-v2")
+        );
+
+        server.abort();
+    }
 }

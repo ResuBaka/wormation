@@ -306,3 +306,37 @@ test('use service presets and complete inline 3-legged OAuth inside the editor',
   await openDialog.getByRole('button', { name: 'Done' }).click()
   await expect(openDialog).toBeHidden()
 })
+
+test('register a reusable tenant OAuth app and connect with one click', async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('Expected the Playwright base URL')
+  await signIn(page)
+  await page.goto('/admin/settings/oauth-apps')
+  await expect(page.getByRole('heading', { name: 'OAuth apps', exact: true })).toBeVisible()
+  await expect(page.getByLabel(/OAuth callback URL/)).toHaveValue('http://127.0.0.1:18380/oauth/callback')
+
+  await page.getByRole('button', { name: 'New OAuth app' }).click()
+  const appDialog = page.getByRole('dialog', { name: 'New OAuth app' })
+  await appDialog.getByLabel('Name').fill('Workspace Google')
+  await appDialog.getByLabel('Client ID').fill('mock-google-client-id')
+  await appDialog.getByLabel('Client secret', { exact: true }).fill('mock-client-secret')
+  await appDialog.getByRole('button', { name: 'Save OAuth app' }).click()
+  await expect(appDialog).toBeHidden()
+  await expect(page.getByRole('cell', { name: 'Workspace Google', exact: true })).toBeVisible()
+
+  // New Google Calendar credential uses the tenant OAuth app without asking for Client ID/Secret.
+  await page.goto('/credentials')
+  await page.getByRole('button', { name: 'New credential' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New credential' })
+  await dialog.getByRole('combobox', { name: 'Type' }).click()
+  await page.getByRole('option', { name: 'Google Calendar', exact: true }).click()
+  await expect(dialog.getByText('Workspace Google')).toBeVisible()
+  await expect(dialog.getByLabel('Client ID')).toHaveCount(0)
+  await expect(dialog.getByLabel('Client secret', { exact: true })).toHaveCount(0)
+  await dialog.getByLabel('Name').fill('One-Click Google Calendar')
+  await dialog.getByRole('button', { name: 'Save credential' }).click()
+  await expect(dialog).toBeHidden()
+
+  // Verify OAuth app shows 1 linked credential.
+  await page.goto('/admin/settings/oauth-apps')
+  await expect(page.getByRole('row').filter({ hasText: 'Workspace Google' })).toContainText('1 credential')
+})

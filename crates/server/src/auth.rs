@@ -68,6 +68,10 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.CredentialService/TestCredential"
         | "/wormation.v1.CredentialService/TestDraftCredential"
         | "/wormation.v1.CredentialService/BeginOAuth"
+        | "/wormation.v1.CredentialService/ListOAuthApps"
+        | "/wormation.v1.CredentialService/CreateOAuthApp"
+        | "/wormation.v1.CredentialService/UpdateOAuthApp"
+        | "/wormation.v1.CredentialService/DeleteOAuthApp"
         | "/wormation.v1.AssistantService/SaveAssistantSettings" => session && scoped(Scope::Admin),
         "/wormation.v1.FlowService/ListenForWebhook"
         | "/wormation.v1.FlowService/GetWebhookListener"
@@ -496,7 +500,13 @@ mod tests {
 
     #[test]
     fn draft_credential_test_requires_an_admin_session() {
-        let path = "/wormation.v1.CredentialService/TestDraftCredential";
+        let paths = [
+            "/wormation.v1.CredentialService/TestDraftCredential",
+            "/wormation.v1.CredentialService/ListOAuthApps",
+            "/wormation.v1.CredentialService/CreateOAuthApp",
+            "/wormation.v1.CredentialService/UpdateOAuthApp",
+            "/wormation.v1.CredentialService/DeleteOAuthApp",
+        ];
         let mut principal = Principal {
             user_id: Some(Uuid::new_v4()),
             tenant_id: Uuid::new_v4(),
@@ -506,13 +516,13 @@ mod tests {
             role: Role::Editor,
             super_admin: false,
         };
-        assert!(!permitted(path, &principal));
+        assert!(paths.iter().all(|path| !permitted(path, &principal)));
         principal.role = Role::Admin;
-        assert!(permitted(path, &principal));
+        assert!(paths.iter().all(|path| permitted(path, &principal)));
         principal.api_token = Some(ApiToken {
             id: Uuid::new_v4(),
             scopes: [Scope::Admin].into(),
         });
-        assert!(!permitted(path, &principal));
+        assert!(paths.iter().all(|path| !permitted(path, &principal)));
     }
 }

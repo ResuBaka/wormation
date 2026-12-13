@@ -114,6 +114,8 @@ pub enum Error {
     InvalidTokenAuthMethod,
     #[error("unknown credential preset or incompatible credential type")]
     InvalidPreset,
+    #[error("select a valid OAuth app for this provider")]
+    InvalidOAuthApp,
     #[error("external references must name a supported secret field and use a deployment alias")]
     InvalidExternalField,
     #[error("supply a stored value or an external reference for `{0}`, not both")]

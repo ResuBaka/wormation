@@ -2,7 +2,7 @@ use chrono::Duration;
 use wormation_credentials::{
     Address, CredentialResolver, OpenKey, ResolveError, Resolved, SecretFields, external, oauth,
 };
-use wormation_db::{PgPool, Uuid, credentials};
+use wormation_db::{PgPool, Uuid, credentials, oauth_apps};
 use wormation_nodes::HttpOptions;
 
 pub struct Services {
@@ -114,14 +114,57 @@ impl Resolver<'_> {
         if !refs.is_empty() {
             secrets.extend(self.services.external.resolve(address.tenant, refs).await?);
         }
+        let mut public = encrypted.metadata.public_meta.0;
+        if let Some(app_id) = encrypted.metadata.oauth_app_id {
+            self.apply_oauth_app(address.tenant, app_id, &mut public, &mut secrets)
+                .await?;
+        }
         Ok((
             encrypted.metadata.updated_at,
             Resolved {
                 kind: encrypted.metadata.kind,
-                public: encrypted.metadata.public_meta.0,
+                public,
                 secrets,
             },
         ))
+    }
+
+    async fn apply_oauth_app(
+        &self,
+        tenant: Uuid,
+        app_id: Uuid,
+        public: &mut wormation_credentials::PublicMeta,
+        secrets: &mut SecretFields,
+    ) -> Result<(), ResolveError> {
+        let app_address = Address {
+            tenant,
+            credential: app_id,
+        };
+        let app = oauth_apps::sealed(self.pool, app_address)
+            .await
+            .map_err(|_| ResolveError::Load)?
+            .ok_or(ResolveError::NotFound)?;
+        let mut app_secrets = SecretFields::default();
+        if app.metadata.has_sealed_fields {
+            let key = self.key.ok_or(ResolveError::Unavailable)?;
+            if app.metadata.key_id != key.public().id() {
+                return Err(ResolveError::KeyMismatch);
+            }
+            app_secrets = key
+                .open_fields(app_address, &app.sealed_fields.0)
+                .map_err(|_| ResolveError::Invalid)?;
+        }
+        if !app.metadata.external_fields.0.is_empty() {
+            app_secrets.extend(
+                self.services
+                    .external
+                    .resolve(tenant, &app.metadata.external_fields.0)
+                    .await?,
+            );
+        }
+        public.insert("clientId".into(), app.metadata.client_id);
+        secrets.extend(app_secrets);
+        Ok(())
     }
 
     pub async fn resolve_draft(
@@ -180,6 +223,10 @@ impl Resolver<'_> {
                 secrets.extend(sealed_override);
                 let mut public = encrypted.metadata.public_meta.0;
                 public.extend(public_override);
+                if let Some(app_id) = encrypted.metadata.oauth_app_id {
+                    self.apply_oauth_app(address.tenant, app_id, &mut public, &mut secrets)
+                        .await?;
+                }
                 Resolved {
                     kind: encrypted.metadata.kind,
                     public,

@@ -18,6 +18,7 @@ pub struct Metadata {
     pub key_id: String,
     pub has_sealed_fields: bool,
     pub external_fields: Json<ExternalFields>,
+    pub oauth_app_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -32,7 +33,7 @@ pub struct Encrypted {
 macro_rules! meta_columns {
     () => {
         "id, name, type AS kind, public_meta, key_id, created_at, updated_at,
-         external_fields, sealed_fields <> '{}'::jsonb AS has_sealed_fields"
+         external_fields, oauth_app_id, sealed_fields <> '{}'::jsonb AS has_sealed_fields"
     };
 }
 
@@ -188,10 +189,19 @@ pub async fn create_with_sources(
     credential: Create<'_>,
     references: &ExternalFields,
 ) -> Result<Metadata> {
+    create_with_sources_and_app(pool, credential, references, None).await
+}
+
+pub async fn create_with_sources_and_app(
+    pool: &PgPool,
+    credential: Create<'_>,
+    references: &ExternalFields,
+    oauth_app_id: Option<Uuid>,
+) -> Result<Metadata> {
     Ok(sqlx::query_as(concat!(
         "INSERT INTO credentials (tenant_id, id, created_by, name, type, key_id, sealed_fields,
-                                  public_meta, inbound_verifier, external_fields)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ",
+                                  public_meta, inbound_verifier, external_fields, oauth_app_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ",
         meta_columns!()
     ))
     .bind(credential.address.tenant)
@@ -204,6 +214,7 @@ pub async fn create_with_sources(
     .bind(Json(credential.public_meta))
     .bind(credential.inbound_verifier)
     .bind(Json(references))
+    .bind(oauth_app_id)
     .fetch_one(pool)
     .await?)
 }
@@ -436,6 +447,7 @@ pub async fn rotate(pool: &PgPool, old: &OpenKey, new: &OpenKey) -> Result<u64> 
             after = Some((credential, tenant));
         }
     }
+    count += crate::oauth_apps::rotate_in_tx(&mut tx, old, new).await?;
     tx.commit().await?;
     Ok(count)
 }

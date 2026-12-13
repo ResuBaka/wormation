@@ -9,7 +9,7 @@ use tonic::{Request, Response, Status};
 use wormation_app::{credential_inventory, database_catalog};
 use wormation_auth::Scope;
 use wormation_credentials::{Address, Error, SealKey, SecretFields, descriptor, oauth, presets};
-use wormation_db::{Uuid, credential_jobs, credentials};
+use wormation_db::{Uuid, credential_jobs, credentials, oauth_apps};
 
 use super::{
     app_err, db_err, parse_id,
@@ -168,10 +168,20 @@ impl CredentialService for CredentialApi {
             .as_ref()
             .map(ToString::to_string)
             .unwrap_or_default();
+        let oauth_providers = presets::OAUTH_PROVIDERS
+            .iter()
+            .map(|provider| pb::OAuthProviderDescriptor {
+                id: provider.id.into(),
+                display_name: provider.display_name.into(),
+                authorization_url: provider.authorization_url.into(),
+                token_url: provider.token_url.into(),
+            })
+            .collect();
         Ok(Response::new(pb::ListCredentialTypesResponse {
             types,
             presets,
             oauth_redirect_uri,
+            oauth_providers,
         }))
     }
 
@@ -270,16 +280,59 @@ impl CredentialService for CredentialApi {
             .ok_or_else(|| Status::invalid_argument("unknown credential type"))?;
         let key = self.key()?;
         let key_id = key.id();
+        let oauth_app = match req
+            .oauth_app_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            Some(app_id) => {
+                if kind.id != oauth::AUTHORIZATION_CODE {
+                    return Err(invalid_field(Error::InvalidOAuthApp));
+                }
+                let app_uuid = parse_id(app_id)?;
+                let app = oauth_apps::get(
+                    &self.state.pool,
+                    Address {
+                        tenant: principal.tenant_id,
+                        credential: app_uuid,
+                    },
+                )
+                .await
+                .map_err(db_err)?
+                .ok_or_else(|| Status::not_found("OAuth app not found"))?;
+                if app.has_sealed_fields && app.key_id != key_id {
+                    return Err(Status::failed_precondition(
+                        "This OAuth app was saved under a different encryption key. Update its secret in Admin settings → OAuth apps.",
+                    ));
+                }
+                Some(app)
+            }
+            None => None,
+        };
         let references = req.external_fields.into_iter().collect();
         let (mut public_meta, secrets) = kind
-            .split_with_external(req.fields.into_iter().collect(), true, &references)
+            .split_with_options(
+                req.fields.into_iter().collect(),
+                true,
+                &references,
+                oauth_app.is_some(),
+            )
             .map_err(invalid_field)?;
         apply_preset_id(&mut public_meta, kind.id, req.preset_id.as_deref())?;
+        if let Some(app) = &oauth_app
+            && let Some(preset) = public_meta
+                .get(presets::PRESET_ID_FIELD)
+                .and_then(|id| presets::by_id(id))
+            && preset.provider_id != Some(app.provider_id.as_str())
+        {
+            return Err(invalid_field(Error::InvalidOAuthApp));
+        }
         let verifier = inbound_verifier(kind, &secrets, &public_meta).await?;
         let sealed_fields = key
             .seal_fields(address, &secrets)
             .map_err(|_| Status::internal("credential encryption failed"))?;
-        let credential = credentials::create_with_sources(
+        let credential = credentials::create_with_sources_and_app(
             &self.state.pool,
             credentials::Create {
                 address,
@@ -292,6 +345,7 @@ impl CredentialService for CredentialApi {
                 inbound_verifier: verifier.as_deref(),
             },
             &references,
+            oauth_app.as_ref().map(|app| app.id),
         )
         .await
         .map_err(db_err)?;
@@ -329,7 +383,12 @@ impl CredentialService for CredentialApi {
         let key_id = key.id();
         let references = req.external_fields.into_iter().collect();
         let (mut public_meta, secrets) = kind
-            .split_with_external(req.fields.into_iter().collect(), false, &references)
+            .split_with_options(
+                req.fields.into_iter().collect(),
+                false,
+                &references,
+                current.oauth_app_id.is_some(),
+            )
             .map_err(invalid_field)?;
         if let Some(expected) = req.replace_secrets_at {
             if !req.name.is_empty() || !public_meta.is_empty() || !references.is_empty() {
@@ -555,10 +614,11 @@ impl CredentialService for CredentialApi {
         let key = self.key()?;
         let references = input.external_fields.into_iter().collect();
         let (mut public_meta, secrets) = kind
-            .split_with_external(
+            .split_with_options(
                 input.fields.into_iter().collect(),
                 current.is_none(),
                 &references,
+                current.as_ref().is_some_and(|c| c.oauth_app_id.is_some()),
             )
             .map_err(invalid_field)?;
         if let Some(existing) = &current {
@@ -627,16 +687,36 @@ impl CredentialService for CredentialApi {
             .ok_or_else(|| {
                 Status::failed_precondition("the credential has no authorization URL")
             })?;
-        let client_id = public
-            .get("clientId")
-            .ok_or_else(|| Status::failed_precondition("the credential has no client ID"))?;
+        let client_id = if let Some(app_id) = metadata.oauth_app_id {
+            let app = oauth_apps::get(
+                pool,
+                Address {
+                    tenant: address.tenant,
+                    credential: app_id,
+                },
+            )
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| Status::failed_precondition("the linked OAuth app was not found"))?;
+            if app.has_sealed_fields && app.key_id != key.id() {
+                return Err(Status::failed_precondition(
+                    "The linked OAuth app was saved under a different encryption key. Update its secret in Admin settings → OAuth apps.",
+                ));
+            }
+            app.client_id
+        } else {
+            public
+                .get("clientId")
+                .cloned()
+                .ok_or_else(|| Status::failed_precondition("the credential has no client ID"))?
+        };
         let state = hex::encode(rand::random::<[u8; 32]>());
         let verifier = hex::encode(rand::random::<[u8; 32]>());
         let digest = Sha256::digest(state.as_bytes());
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         provider.query_pairs_mut().extend_pairs([
             ("response_type", "code"),
-            ("client_id", client_id),
+            ("client_id", client_id.as_str()),
             ("redirect_uri", redirect.as_str()),
             ("state", &state),
             ("code_challenge", &challenge),
@@ -833,6 +913,204 @@ impl CredentialService for CredentialApi {
         });
         Ok(Response::new(ReceiverStream::new(receive)))
     }
+
+    async fn list_o_auth_apps(
+        &self,
+        req: Request<pb::ListOAuthAppsRequest>,
+    ) -> Result<Response<pb::ListOAuthAppsResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let rows = oauth_apps::list(&self.state.pool, tenant)
+            .await
+            .map_err(db_err)?;
+        let key_id = self.state.credential_key.as_deref().map(SealKey::id);
+        Ok(Response::new(pb::ListOAuthAppsResponse {
+            apps: rows
+                .into_iter()
+                .map(|row| oauth_app_to_pb(row, key_id.as_deref()))
+                .collect(),
+        }))
+    }
+
+    async fn create_o_auth_app(
+        &self,
+        req: Request<pb::CreateOAuthAppRequest>,
+    ) -> Result<Response<pb::CreateOAuthAppResponse>, Status> {
+        let principal = auth::principal(&req)?.clone();
+        let owner = auth::session_user(&req)?;
+        let input = req.into_inner();
+        let name = validate_name(&input.name)?;
+        if name.is_empty() {
+            return Err(Status::invalid_argument("OAuth app name is required"));
+        }
+        let provider_id = input.provider_id.trim();
+        if provider_id != "custom" && presets::provider_by_id(provider_id).is_none() {
+            return Err(Status::invalid_argument("unknown OAuth provider"));
+        }
+        let client_id = input.client_id.trim();
+        if client_id.is_empty() || client_id.len() > 16 * 1024 {
+            return Err(Status::invalid_argument("OAuth client ID is required"));
+        }
+        let key = self.key()?;
+        let key_id = key.id();
+        let address = Address {
+            tenant: principal.tenant_id,
+            credential: Uuid::new_v4(),
+        };
+        let (sealed_fields, external_fields) = build_oauth_app_secret(
+            key,
+            address,
+            &input.client_secret,
+            input.external_secret_alias.as_deref(),
+            true,
+        )?;
+        let app = oauth_apps::create(
+            &self.state.pool,
+            oauth_apps::Create {
+                address,
+                owner,
+                provider_id,
+                name,
+                client_id,
+                key_id: &key_id,
+                sealed_fields: &sealed_fields,
+                external_fields: &external_fields,
+                public_meta: &BTreeMap::new(),
+            },
+        )
+        .await
+        .map_err(db_err)?;
+        super::audit(
+            &self.state.pool,
+            &principal,
+            "oauth_app.create",
+            Some(address.credential),
+        )
+        .await;
+        Ok(Response::new(pb::CreateOAuthAppResponse {
+            app: Some(oauth_app_to_pb(app, Some(&key_id))),
+        }))
+    }
+
+    async fn update_o_auth_app(
+        &self,
+        req: Request<pb::UpdateOAuthAppRequest>,
+    ) -> Result<Response<pb::UpdateOAuthAppResponse>, Status> {
+        let principal = auth::principal(&req)?.clone();
+        let input = req.into_inner();
+        let address = Address {
+            tenant: principal.tenant_id,
+            credential: parse_id(&input.id)?,
+        };
+        let pool = &self.state.pool;
+        let current = oauth_apps::get(pool, address)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| Status::not_found("OAuth app not found"))?;
+        let key = self.key()?;
+        let key_id = key.id();
+        if let Some(expected) = input.replace_secrets_at {
+            if !input.name.trim().is_empty() || input.external_secret_alias.is_some() {
+                return Err(Status::invalid_argument(
+                    "only the client secret can be supplied when replacing secrets",
+                ));
+            }
+            let expected = DateTime::parse_from_rfc3339(&expected)
+                .map_err(|_| Status::invalid_argument("invalid OAuth app update timestamp"))?
+                .to_utc();
+            if current.key_id == key_id || current.updated_at != expected {
+                return Err(Status::failed_precondition(
+                    "OAuth app changed or no longer needs secret replacement; reload OAuth apps",
+                ));
+            }
+            let (sealed_fields, _) =
+                build_oauth_app_secret(key, address, &input.client_secret, None, true)?;
+            let updated =
+                oauth_apps::replace_secrets(pool, address, expected, &key_id, &sealed_fields)
+                    .await
+                    .map_err(db_err)?
+                    .ok_or_else(|| {
+                        Status::failed_precondition(
+                            "OAuth app changed; reload OAuth apps and try again",
+                        )
+                    })?;
+            super::audit(
+                pool,
+                &principal,
+                "oauth_app.replace_secrets",
+                Some(address.credential),
+            )
+            .await;
+            return Ok(Response::new(pb::UpdateOAuthAppResponse {
+                app: Some(oauth_app_to_pb(updated, Some(&key_id))),
+            }));
+        }
+        let name = validate_name(&input.name)?;
+        let (sealed_fields, external_fields) = build_oauth_app_secret(
+            key,
+            address,
+            &input.client_secret,
+            input.external_secret_alias.as_deref(),
+            false,
+        )?;
+        if !sealed_fields.is_empty() && current.has_sealed_fields && current.key_id != key_id {
+            return Err(Status::failed_precondition(DIFFERENT_CREDENTIAL_KEY));
+        }
+        let updated = oauth_apps::update(
+            pool,
+            address,
+            oauth_apps::Changes {
+                name,
+                key_id: &key_id,
+                fields: &sealed_fields,
+                references: &external_fields,
+            },
+        )
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| {
+            Status::failed_precondition("OAuth app was deleted or requires key rotation")
+        })?;
+        super::audit(
+            pool,
+            &principal,
+            "oauth_app.update",
+            Some(address.credential),
+        )
+        .await;
+        Ok(Response::new(pb::UpdateOAuthAppResponse {
+            app: Some(oauth_app_to_pb(updated, Some(&key_id))),
+        }))
+    }
+
+    async fn delete_o_auth_app(
+        &self,
+        req: Request<pb::DeleteOAuthAppRequest>,
+    ) -> Result<Response<pb::DeleteOAuthAppResponse>, Status> {
+        let principal = auth::principal(&req)?;
+        let address = Address {
+            tenant: principal.tenant_id,
+            credential: parse_id(&req.get_ref().id)?,
+        };
+        match oauth_apps::delete(&self.state.pool, address)
+            .await
+            .map_err(db_err)?
+        {
+            oauth_apps::Delete::Deleted => {
+                super::audit(
+                    &self.state.pool,
+                    principal,
+                    "oauth_app.delete",
+                    Some(address.credential),
+                )
+                .await;
+                Ok(Response::new(pb::DeleteOAuthAppResponse {}))
+            }
+            oauth_apps::Delete::Referenced => Err(Status::failed_precondition(
+                "one or more credentials still use this OAuth app",
+            )),
+            oauth_apps::Delete::NotFound => Err(Status::not_found("OAuth app not found")),
+        }
+    }
 }
 
 async fn inbound_verifier(
@@ -956,6 +1234,76 @@ fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
         }
         .into(),
         flow_count: None,
+        oauth_app_id: row.oauth_app_id.map(|id| id.to_string()),
+    }
+}
+
+fn build_oauth_app_secret(
+    key: &SealKey,
+    address: Address,
+    client_secret: &str,
+    external_alias: Option<&str>,
+    creating: bool,
+) -> Result<
+    (
+        wormation_credentials::SealedFields,
+        wormation_credentials::ExternalFields,
+    ),
+    Status,
+> {
+    let secret = zeroize::Zeroizing::new(client_secret.to_owned());
+    let alias = external_alias
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if secret.len() > 16 * 1024 {
+        return Err(invalid_field(Error::FieldTooLong("clientSecret")));
+    }
+    if !secret.is_empty() && alias.is_some() {
+        return Err(invalid_field(Error::DuplicateSecretSource("clientSecret")));
+    }
+    let mut external_fields = wormation_credentials::ExternalFields::new();
+    let mut secrets = SecretFields::default();
+    if let Some(alias) = alias {
+        if !descriptor::valid_external_alias(alias) {
+            return Err(invalid_field(Error::InvalidExternalField));
+        }
+        external_fields.insert("clientSecret".into(), alias.into());
+    } else if !secret.is_empty() {
+        secrets = SecretFields::from_strings(BTreeMap::from([(
+            "clientSecret".into(),
+            secret.as_str().to_owned(),
+        )]));
+    } else if creating {
+        return Err(invalid_field(Error::RequiredField("clientSecret")));
+    }
+    let sealed_fields = key
+        .seal_fields(address, &secrets)
+        .map_err(|_| Status::internal("credential encryption failed"))?;
+    Ok((sealed_fields, external_fields))
+}
+
+fn oauth_app_to_pb(row: oauth_apps::Metadata, key_id: Option<&str>) -> pb::OAuthApp {
+    use credential_inventory::SecretStorage;
+    let storage =
+        SecretStorage::from_sources(row.has_sealed_fields, !row.external_fields.0.is_empty());
+    pb::OAuthApp {
+        id: row.id.to_string(),
+        provider_id: row.provider_id,
+        name: row.name,
+        client_id: row.client_id,
+        secret_storage: match storage {
+            SecretStorage::Local => pb::CredentialSecretStorage::Local,
+            SecretStorage::External => pb::CredentialSecretStorage::External,
+            SecretStorage::Mixed => pb::CredentialSecretStorage::Mixed,
+            SecretStorage::None => pb::CredentialSecretStorage::None,
+        }
+        .into(),
+        external_fields: row.external_fields.0.into_iter().collect(),
+        encryption_key_mismatch: row.has_sealed_fields
+            && key_id.is_some_and(|key_id| row.key_id != key_id),
+        credential_count: row.credential_count.max(0) as u64,
+        created_at: row.created_at.to_rfc3339(),
+        updated_at: row.updated_at.to_rfc3339(),
     }
 }
 
@@ -1405,6 +1753,7 @@ mod tests {
                     ]),
                     external_fields: HashMap::new(),
                     preset_id: Some("google-calendar".into()),
+                    oauth_app_id: None,
                 },
                 &principal,
             ))
@@ -1437,6 +1786,7 @@ mod tests {
                     ]),
                     external_fields: HashMap::new(),
                     preset_id: Some("google-calendar".into()),
+                    oauth_app_id: None,
                 },
                 &principal,
             ))
@@ -1466,5 +1816,193 @@ mod tests {
             pairs.get("code_challenge_method").map(String::as_str),
             Some("S256")
         );
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn tenant_oauth_apps_link_credentials_block_delete_and_rotate(pool: PgPool) {
+        let tenant_id = DEFAULT_TENANT_ID;
+        let user = users::create(
+            &pool,
+            tenant_id,
+            "oauth-app@example.invalid",
+            "OAuth Admin",
+            "unused",
+        )
+        .await
+        .unwrap();
+        let key = OpenKey::generate();
+        let redirect = url::Url::parse("https://wormation.example.test/oauth/callback").unwrap();
+        let api = CredentialApi::new(AppState {
+            pool: pool.clone(),
+            registry: wormation_nodes::Registry::with_builtins(&Default::default()),
+            plugins: Default::default(),
+            events: wormation_app::events::RunEvents::start(pool.clone()),
+            login_limiter: Arc::new(wormation_auth::RateLimiter::new(
+                10,
+                Duration::from_secs(60),
+            )),
+            credential_key: Some(Arc::new(key.public())),
+            oauth_redirect: Some(redirect),
+            oidc: None,
+            public_url: None,
+            webhook_max_body_bytes: 1024,
+            editor_trace_detail: false,
+            webhook_auth_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+            github_signing_keys: Default::default(),
+            node_preview_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+        });
+        let principal = auth::Principal {
+            user_id: Some(user.id),
+            tenant_id,
+            email: user.email.clone(),
+            display_name: user.display_name.clone(),
+            api_token: None,
+            role: wormation_auth::Role::Admin,
+            super_admin: false,
+        };
+        fn req<T>(body: T, principal: &auth::Principal) -> Request<T> {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(principal.clone());
+            req
+        }
+
+        let app = api
+            .create_o_auth_app(req(
+                pb::CreateOAuthAppRequest {
+                    provider_id: "google".into(),
+                    name: "Workspace Google".into(),
+                    client_id: "google-app-cid".into(),
+                    client_secret: "google-app-secret".into(),
+                    external_secret_alias: None,
+                },
+                &principal,
+            ))
+            .await
+            .unwrap()
+            .into_inner()
+            .app
+            .unwrap();
+        assert_eq!(app.provider_id, "google");
+        assert_eq!(app.credential_count, 0);
+
+        // Reject supplying clientSecret alongside oauth_app_id.
+        let dup_err = api
+            .create_credential(req(
+                pb::CreateCredentialRequest {
+                    name: "Bad".into(),
+                    r#type: oauth::AUTHORIZATION_CODE.into(),
+                    fields: HashMap::from([
+                        ("origin".into(), "https://www.googleapis.com".into()),
+                        (
+                            "authorizationUrl".into(),
+                            "https://accounts.google.com/o/oauth2/v2/auth".into(),
+                        ),
+                        (
+                            "tokenUrl".into(),
+                            "https://oauth2.googleapis.com/token".into(),
+                        ),
+                        ("clientSecret".into(), "should-not-be-here".into()),
+                    ]),
+                    external_fields: HashMap::new(),
+                    preset_id: Some("google-calendar".into()),
+                    oauth_app_id: Some(app.id.clone()),
+                },
+                &principal,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(dup_err.code(), tonic::Code::InvalidArgument);
+
+        // Create a Google Calendar credential linked to the OAuth App without clientId/clientSecret.
+        let cred = api
+            .create_credential(req(
+                pb::CreateCredentialRequest {
+                    name: "One-Click Calendar".into(),
+                    r#type: oauth::AUTHORIZATION_CODE.into(),
+                    fields: HashMap::from([
+                        ("origin".into(), "https://www.googleapis.com".into()),
+                        (
+                            "authorizationUrl".into(),
+                            "https://accounts.google.com/o/oauth2/v2/auth".into(),
+                        ),
+                        (
+                            "tokenUrl".into(),
+                            "https://oauth2.googleapis.com/token".into(),
+                        ),
+                        (
+                            "scope".into(),
+                            "https://www.googleapis.com/auth/calendar.events.readonly".into(),
+                        ),
+                    ]),
+                    external_fields: HashMap::new(),
+                    preset_id: Some("google-calendar".into()),
+                    oauth_app_id: Some(app.id.clone()),
+                },
+                &principal,
+            ))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert_eq!(cred.oauth_app_id.as_deref(), Some(app.id.as_str()));
+
+        // BeginOAuth uses the linked app's client_id.
+        let auth = api
+            .begin_o_auth(req(
+                pb::BeginOAuthRequest {
+                    id: cred.id.clone(),
+                },
+                &principal,
+            ))
+            .await
+            .unwrap()
+            .into_inner();
+        let parsed = url::Url::parse(&auth.authorization_url).unwrap();
+        let pairs: HashMap<_, _> = parsed.query_pairs().into_owned().collect();
+        assert_eq!(
+            pairs.get("client_id").map(String::as_str),
+            Some("google-app-cid")
+        );
+
+        // Deleting the OAuth App is blocked while linked credential exists.
+        let del_err = api
+            .delete_o_auth_app(req(
+                pb::DeleteOAuthAppRequest { id: app.id.clone() },
+                &principal,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(del_err.code(), tonic::Code::FailedPrecondition);
+
+        // Key rotation re-encrypts oauth_apps atomically alongside credentials.
+        let new_key = OpenKey::generate();
+        let rotated = credentials::rotate(&pool, &key, &new_key).await.unwrap();
+        assert!(rotated >= 1);
+        let app_addr = Address {
+            tenant: tenant_id,
+            credential: parse_id(&app.id).unwrap(),
+        };
+        let rotated_app = oauth_apps::sealed(&pool, app_addr).await.unwrap().unwrap();
+        assert_eq!(rotated_app.metadata.key_id, new_key.public().id());
+        let opened = new_key
+            .open_fields(app_addr, &rotated_app.sealed_fields.0)
+            .unwrap();
+        assert_eq!(opened.get("clientSecret"), Some("google-app-secret"));
+
+        // Removing the credential unblocks deleting the OAuth App.
+        api.delete_credential(req(
+            pb::DeleteCredentialRequest {
+                id: cred.id,
+                force: false,
+            },
+            &principal,
+        ))
+        .await
+        .unwrap();
+        api.delete_o_auth_app(req(pb::DeleteOAuthAppRequest { id: app.id }, &principal))
+            .await
+            .unwrap();
     }
 }

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
-import type { Credential, CredentialPreset, CredentialType, SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
+import type { Credential, CredentialPreset, CredentialType, OAuthApp, SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
 import { nodeIcon } from '@/lib/icons'
 import { statusStyle } from '@/lib/status'
 
@@ -35,11 +35,14 @@ const emit = defineEmits<{ saved: [credential: Credential] }>()
 const formRef = ref<HTMLFormElement>()
 const types = ref<CredentialType[]>([])
 const presets = ref<CredentialPreset[]>([])
+const oauthApps = ref<OAuthApp[]>([])
 const oauthRedirectUri = ref('')
 const activeCredential = ref<Credential>()
 const name = ref('')
 const typeId = ref<string>()
 const presetId = ref<string>()
+const useOAuthApp = ref(false)
+const oauthAppId = ref<string>()
 const scopeChoice = ref<string>(CUSTOM_SCOPE)
 const values = ref<Record<string, string>>({})
 const externalFields = ref<Record<string, string>>({})
@@ -84,9 +87,28 @@ const editableFields = computed(() => selected.value?.fields.filter((field) => !
 const presetFixedFieldNames = computed(() => new Set(Object.keys(selectedPreset.value?.fixedFields ?? {})))
 const hasPresetScopeOptions = computed(() => Boolean(selectedPreset.value?.scopeOptions.length && !activeCredential.value))
 
+const isOAuthCode = computed(() => typeId.value === 'oauth2AuthorizationCode' && !replacingSecrets.value)
+const matchingOAuthApps = computed(() => {
+  if (!isOAuthCode.value) return []
+  const providerId = selectedPreset.value?.providerId
+  return oauthApps.value.filter((app) =>
+    !app.encryptionKeyMismatch && (!providerId || app.providerId === providerId),
+  )
+})
+const usingOAuthApp = computed(() =>
+  Boolean(activeCredential.value?.oauthAppId || (!activeCredential.value && isOAuthCode.value && useOAuthApp.value && oauthAppId.value)),
+)
+const linkedOAuthApp = computed(() => {
+  const id = activeCredential.value?.oauthAppId || oauthAppId.value
+  return id ? oauthApps.value.find((app) => app.id === id) : undefined
+})
+
 const primaryFields = computed(() => {
-  if (!selectedPreset.value || replacingSecrets.value) return editableFields.value
-  return editableFields.value.filter((field) => {
+  const base = editableFields.value.filter((field) =>
+    !(usingOAuthApp.value && (field.name === 'clientId' || field.name === 'clientSecret')),
+  )
+  if (!selectedPreset.value || replacingSecrets.value) return base
+  return base.filter((field) => {
     if (presetFixedFieldNames.value.has(field.name)) return false
     if (field.name === 'tokenAuthMethod') return false
     if (field.name === 'testPath') return false
@@ -99,13 +121,12 @@ const advancedFields = computed(() => {
   if (!selectedPreset.value || replacingSecrets.value) return []
   const primary = new Set(primaryFields.value.map((field) => field.name))
   return editableFields.value.filter((field) => {
+    if (usingOAuthApp.value && (field.name === 'clientId' || field.name === 'clientSecret')) return false
     if (primary.has(field.name)) return false
     if (field.name === 'scope' && hasPresetScopeOptions.value && scopeChoice.value !== CUSTOM_SCOPE) return false
     return true
   })
 })
-
-const isOAuthCode = computed(() => typeId.value === 'oauth2AuthorizationCode' && !replacingSecrets.value)
 const testing = computed(() => testStatus.value?.kind === 'running')
 const authorizing = computed(() => authStatus.value?.kind === 'running' || authStatus.value?.kind === 'waiting')
 const testAppearance = computed(() => testStatus.value ? statusStyle(testStatus.value.kind) : undefined)
@@ -154,6 +175,16 @@ function applyPresetDefaults(preset: CredentialPreset) {
   } else {
     scopeChoice.value = CUSTOM_SCOPE
   }
+  const matching = preset.providerId
+    ? oauthApps.value.filter((app) => app.providerId === preset.providerId && !app.encryptionKeyMismatch)
+    : []
+  if (matching.length) {
+    useOAuthApp.value = true
+    oauthAppId.value = matching[0]?.id
+  } else {
+    useOAuthApp.value = false
+    oauthAppId.value = undefined
+  }
 }
 
 watch(open, async (visible, _, cleanup) => {
@@ -171,6 +202,8 @@ watch(open, async (visible, _, cleanup) => {
   name.value = props.credential?.name ?? ''
   typeId.value = props.credential?.type
   presetId.value = props.credential?.publicMeta.presetId || undefined
+  oauthAppId.value = props.credential?.oauthAppId || undefined
+  useOAuthApp.value = Boolean(props.credential?.oauthAppId)
   values.value = { ...props.credential?.publicMeta }
   externalFields.value = { ...props.credential?.externalFields }
   sources.value = {}
@@ -180,10 +213,14 @@ watch(open, async (visible, _, cleanup) => {
   error.value = ''
   loading.value = true
   try {
-    const list = await credentialClient.listCredentialTypes({}, { signal: controller.signal })
+    const [list, appList] = await Promise.all([
+      credentialClient.listCredentialTypes({}, { signal: controller.signal }),
+      credentialClient.listOAuthApps({}, { signal: controller.signal }).catch(() => ({ apps: [] as OAuthApp[] })),
+    ])
     if (controller.signal.aborted) return
     types.value = list.types
     presets.value = list.presets
+    oauthApps.value = appList.apps
     oauthRedirectUri.value = list.oauthRedirectUri
     if (!activeCredential.value) {
       const nodePreset = props.nodeType
@@ -216,11 +253,29 @@ function chooseSelection(selection: string | undefined) {
   }
   if (selection.startsWith('type:')) {
     presetId.value = undefined
+    useOAuthApp.value = false
+    oauthAppId.value = undefined
     scopeChoice.value = CUSTOM_SCOPE
     values.value = {}
     externalFields.value = {}
     sources.value = {}
     typeId.value = selection.slice('type:'.length)
+  }
+}
+
+function toggleCustomOAuthClient(custom: boolean) {
+  resetTest()
+  dirty.value = true
+  if (custom) {
+    useOAuthApp.value = false
+    oauthAppId.value = undefined
+  } else if (matchingOAuthApps.value.length) {
+    useOAuthApp.value = true
+    oauthAppId.value = matchingOAuthApps.value[0]?.id
+    delete values.value.clientId
+    delete values.value.clientSecret
+    delete externalFields.value.clientSecret
+    delete sources.value.clientSecret
   }
 }
 
@@ -273,6 +328,7 @@ async function copyRedirectUri() {
 function buildDraftPayload() {
   const credential = activeCredential.value
   const fields = Object.fromEntries(editableFields.value.flatMap((field) => {
+    if (usingOAuthApp.value && (field.name === 'clientId' || field.name === 'clientSecret')) return []
     if (credential && fixedFields.has(field.name)) return []
     if (sources.value[field.name] === 'external') return []
     const value = values.value[field.name]
@@ -281,7 +337,11 @@ function buildDraftPayload() {
     return value === undefined ? [] : [[field.name, value]]
   }))
   const references = Object.fromEntries(Object.entries(externalFields.value)
-    .filter(([field, alias]) => sources.value[field] === 'external' && alias !== credential?.externalFields[field]))
+    .filter(([field, alias]) =>
+      !(usingOAuthApp.value && field === 'clientSecret')
+      && sources.value[field] === 'external'
+      && alias !== credential?.externalFields[field],
+    ))
   return { fields, externalFields: references }
 }
 
@@ -300,6 +360,7 @@ async function persistCredential(): Promise<Credential | undefined> {
       : await credentialClient.createCredential({
         type: selected.value.type,
         presetId: presetId.value,
+        oauthAppId: usingOAuthApp.value ? oauthAppId.value : undefined,
         ...payload,
       })
     if (!response.credential) throw new Error('The server did not return the saved credential.')
@@ -576,7 +637,72 @@ async function submit() {
               OAuth authorization is unavailable because <code>WORMATION_PUBLIC_BASE_URL</code> is not configured on the server.
             </AlertDescription>
           </Alert>
-          <template v-else>
+          <div
+            v-if="usingOAuthApp"
+            class="grid gap-1.5 rounded-md border bg-muted/25 p-3"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label
+                for="credential-oauth-app"
+                class="text-sm font-medium"
+              >OAuth app</label>
+              <Button
+                v-if="!activeCredential"
+                type="button"
+                variant="link"
+                size="sm"
+                class="h-auto p-0 text-xs"
+                @click="toggleCustomOAuthClient(true)"
+              >
+                Use custom OAuth client
+              </Button>
+            </div>
+            <SimpleSelect
+              v-if="!activeCredential && matchingOAuthApps.length > 1"
+              id="credential-oauth-app"
+              v-model="oauthAppId"
+              :options="matchingOAuthApps.map((app) => ({ value: app.id, label: app.name }))"
+            />
+            <p
+              v-else
+              class="text-sm text-foreground"
+            >
+              {{ linkedOAuthApp?.name || 'Configured tenant OAuth app' }}
+            </p>
+            <span class="text-xs text-muted-foreground">
+              Uses this tenant's pre-configured OAuth client ID and secret.
+            </span>
+          </div>
+          <template v-else-if="oauthRedirectUri">
+            <div
+              v-if="!activeCredential && matchingOAuthApps.length"
+              class="flex items-center justify-between gap-2 rounded-md border bg-muted/25 px-3 py-2 text-xs"
+            >
+              <span class="text-muted-foreground">A reusable OAuth app is configured for this tenant.</span>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                class="h-auto p-0 text-xs"
+                @click="toggleCustomOAuthClient(false)"
+              >
+                Use OAuth app
+              </Button>
+            </div>
+            <p
+              v-else-if="!activeCredential && selectedPreset?.providerId"
+              class="text-xs text-muted-foreground"
+            >
+              Tip: Register a reusable app once in
+              <RouterLink
+                to="/admin/settings/oauth-apps"
+                class="font-medium text-primary-text hover:underline"
+                @click="open = false"
+              >
+                Admin settings → OAuth apps
+              </RouterLink>
+              to connect with one click next time.
+            </p>
             <label
               for="credential-oauth-redirect"
               class="text-sm font-medium"

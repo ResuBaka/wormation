@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Test credential connections directly inside the **New credential** and **Edit credential** dialogs before saving, including pre-save SFTP host key fingerprint discovery and connection tests for AI provider and MCP Server credentials.
 - Add a task-oriented **Install on a server with Docker** guide (published GHCR release images, `docker/compose.production.yml`, first login, TLS reverse proxy, credential keys, upgrades, scaling) linked from the docs overview and Quick Start; the deployment reference now covers the Compose stack's ports, volumes, environment variables, and upgrade path.
 
+### Changed
+
+- The XML **Values** output of **Format Parser** and **Parse XML** keys elements and attributes by local name instead of with the namespace URI in braces, so a sitemap's root is `urlset` instead of `{http://www.sitemaps.org/schemas/sitemap/0.9}urlset`. A key keeps the namespace URI only when one element has children or attributes with the same local name in different namespaces. Update expressions that use braced namespace keys, or select **DOM tree** to keep reading every namespace.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added

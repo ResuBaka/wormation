@@ -618,7 +618,10 @@ Repeating siblings with the same name become an array in document order; a singl
 Attributes are grouped under `@attributes`. When an element also has attributes or child elements, its direct text goes under `#text`.
 Indentation-only text around child elements is omitted, and the placement of text between elements is only retained in the DOM tree.
 Text and attribute values stay strings, so identifiers such as `042` keep their leading zeroes.
-Namespace-qualified keys include the namespace URI in braces, for example `+{urn:example}item+`. Namespace declarations themselves are omitted.
+Elements and attributes are keyed by local name without their namespace, so `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` becomes `urlset`.
+When the children or the attributes of one element use the same local name in different namespaces, those keys keep the namespace URI in braces, for example `+{urn:example}item+`, so that they stay separate.
+Namespace declarations themselves are omitted.
+Use *DOM tree* to read the namespace of every element.
 
 For example, `<order id="042"><item>Pen</item><item>Paper</item></order>` yields:
 
@@ -647,7 +650,7 @@ If an existing *Format Parser* workflow refers to `{{ $json.parsed }}`, update t
 Each successful item produces `{ "text": "..." }`. Use *UTF-8 Text File* to write a file if the next step expects one.
 
 * JSON and YAML accept structured values, including the parsed shapes of all five formats.
-* XML accepts the values shape or the XML DOM tree. Match *XML input format* on the writer to *Output format* on the parser.
+* XML accepts the values shape or the XML DOM tree. Match *XML input format* on the writer to *Output format* on the parser. In the values shape, only a key with a namespace URI in braces is written in that namespace, so XML written from parser output keeps namespaces only for keys that carry one.
 * HTML accepts an HTML document tree and CSS accepts a stylesheet rule list, as produced by their respective parsers.
 
 For example, to turn an XML response into YAML, select *XML* in *Format Parser* and *YAML* in *Write Document*.

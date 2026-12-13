@@ -1,4 +1,7 @@
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 
 use quick_xml::{Reader, events::Event};
 use roxmltree::{Document, Node, NodeType, ParsingOptions};
@@ -11,7 +14,10 @@ pub(super) fn parse_values(text: &str) -> ParseResult {
         let tag = root.tag_name();
         let key = value_key(tag.namespace(), tag.name(), budget)?;
         let value = element_value(root, budget)?;
-        Ok(Value::Object(Map::from_iter([(key, value)])))
+        Ok(Value::Object(local_keys(
+            Map::from_iter([(key, value)]),
+            budget,
+        )?))
     })
 }
 
@@ -147,7 +153,10 @@ fn element_value(node: Node<'_, '_>, budget: &mut MarkupBudget) -> ParseResult {
                 Ok((key, Value::from(attribute.value())))
             })
             .collect::<ParseResult<Map<_, _>>>()?;
-        fields.insert("@attributes".into(), Value::Object(attributes));
+        fields.insert(
+            "@attributes".into(),
+            Value::Object(local_keys(attributes, budget)?),
+        );
     }
     if fields.is_empty() {
         return Ok(Value::String(text));
@@ -156,7 +165,46 @@ fn element_value(node: Node<'_, '_>, budget: &mut MarkupBudget) -> ParseResult {
     if !text.is_empty() && !indentation {
         fields.insert("#text".into(), Value::String(text));
     }
-    Ok(Value::Object(fields))
+    Ok(Value::Object(local_keys(fields, budget)?))
+}
+
+// Values name elements and attributes by their local name. When the children
+// or the attributes of one element share a local name across namespaces, those
+// keys keep the namespace URI in braces, so that distinct names never merge.
+fn local_keys(
+    fields: Map<String, Value>,
+    budget: &mut MarkupBudget,
+) -> ParseResult<Map<String, Value>> {
+    if !fields.keys().any(|key| key.starts_with('{')) {
+        return Ok(fields);
+    }
+    let mut namespaces = HashMap::<&str, usize>::new();
+    for key in fields.keys() {
+        *namespaces.entry(local_name(key)).or_default() += 1;
+    }
+    let shared = namespaces
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .map(|(name, _)| name.to_owned())
+        .collect::<HashSet<String>>();
+    let mut keyed = Map::with_capacity(fields.len());
+    for (key, value) in fields {
+        let local = local_name(&key);
+        let namespace = &key[..key.len() - local.len()];
+        if namespace.is_empty() || shared.contains(local) {
+            budget.charge(namespace.len())?;
+            keyed.insert(key, value);
+        } else {
+            keyed.insert(local.to_owned(), value);
+        }
+    }
+    Ok(keyed)
+}
+
+fn local_name(key: &str) -> &str {
+    key.strip_prefix('{')
+        .and_then(|key| key.rsplit_once('}'))
+        .map_or(key, |(_, local)| local)
 }
 
 fn value_key(
@@ -164,16 +212,12 @@ fn value_key(
     local: &str,
     budget: &mut MarkupBudget,
 ) -> ParseResult<String> {
-    match namespace {
-        Some(namespace) => {
-            budget.charge(namespace.len() + local.len() + 2)?;
-            Ok(format!("{{{namespace}}}{local}"))
-        }
-        None => {
-            budget.charge(local.len())?;
-            Ok(local.to_owned())
-        }
-    }
+    // Only keys that keep their namespace are charged for it later.
+    budget.charge(local.len())?;
+    Ok(match namespace {
+        Some(namespace) => format!("{{{namespace}}}{local}"),
+        None => local.to_owned(),
+    })
 }
 
 fn element_tree(node: Node<'_, '_>, budget: &mut MarkupBudget) -> ParseResult {

@@ -104,16 +104,40 @@ fn xml_keeps_namespaces_and_mixed_content() {
 }
 
 #[test]
+fn xml_values_use_local_names_without_the_namespace_uri() {
+    let parsed = xml::parse_values(
+        r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+             <url><loc>https://example.dev/</loc><xhtml:link rel="alternate" hreflang="de" href="https://example.dev/de"/></url>
+             <url><loc>https://example.dev/blog</loc></url>
+           </urlset>"#,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed,
+        json!({
+            "urlset": {"url": [
+                {
+                    "loc": "https://example.dev/",
+                    "link": {"@attributes": {"rel": "alternate", "hreflang": "de", "href": "https://example.dev/de"}}
+                },
+                {"loc": "https://example.dev/blog"}
+            ]}
+        })
+    );
+}
+
+#[test]
 fn xml_values_group_by_namespace_and_preserve_decoded_text() {
     let parsed = xml::parse_values(
         r#"<r xmlns="urn:root" xmlns:a="urn:a" xmlns:b="urn:b" xmlns:c="urn:a"
               id="001" a:id="002">start &amp; <a:x>true</a:x><b:x/><c:x><![CDATA[ <raw> ]]></c:x> end&#33;</r>"#,
     )
     .unwrap();
+    // A name shared across namespaces keeps its namespace, alone or on its own.
     assert_eq!(
         parsed,
         json!({
-            "{urn:root}r": {
+            "r": {
                 "@attributes": {"id": "001", "{urn:a}id": "002"},
                 "{urn:a}x": ["true", " <raw> "],
                 "{urn:b}x": "",
@@ -125,19 +149,31 @@ fn xml_values_group_by_namespace_and_preserve_decoded_text() {
 
 #[test]
 fn repeated_xml_namespaces_are_bounded_during_conversion() {
-    let text = format!(
-        "<r xmlns=\"urn:{}\">{}</r>",
-        "x".repeat(65_536),
-        "<a/>".repeat(256)
-    );
+    let namespace = "x".repeat(65_536);
+    let text = format!("<r xmlns=\"urn:{namespace}\">{}</r>", "<a/>".repeat(256));
     assert!(text.len() < MAX_TEXT_BYTES);
-    for parse in [xml::parse_values as super::ParseFn, xml::parse_tree] {
-        assert!(
-            parse(&text)
-                .unwrap_err()
-                .contains("expanded markup text exceeds 16 MiB")
-        );
-    }
+    // Values omit a namespace that no sibling name shares.
+    assert_eq!(
+        xml::parse_values(&text).unwrap(),
+        json!({"r": {"a": vec![""; 256]}})
+    );
+    assert!(
+        xml::parse_tree(&text)
+            .unwrap_err()
+            .contains("expanded markup text exceeds 16 MiB")
+    );
+
+    // A namespace kept to tell shared names apart still counts, once per key.
+    let names = (0..200)
+        .map(|index| format!("<n{index}/><b:n{index}/>"))
+        .collect::<String>();
+    let text = format!("<r xmlns=\"urn:{namespace}\" xmlns:b=\"urn:other{namespace}\">{names}</r>");
+    assert!(text.len() < MAX_TEXT_BYTES);
+    let error = xml::parse_values(&text).unwrap_err();
+    assert!(
+        error.contains("expanded markup text exceeds 16 MiB"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -450,6 +486,12 @@ async fn document_nodes_round_trip_all_formats_and_legacy_parser_ids() {
             "xml",
             "values",
             r#"<order xmlns="urn:orders" xmlns:u="urn:unit"><item u:id="42">A &amp; B</item><item>C</item><other xmlns=""/></order>"#,
+        ),
+        (
+            "core.parseXml",
+            "xml",
+            "values",
+            r#"<feed xmlns="urn:feed" xmlns:atom="http://www.w3.org/2005/Atom"><link>https://example.dev</link><atom:link rel="self" href="https://example.dev/feed"/></feed>"#,
         ),
         (
             "core.parseXml",

@@ -494,6 +494,38 @@ test('load upstream input, complete an expression and test just the open node', 
   await expect(node(page, 'No Operation').getByRole('img', { name: 'succeeded' })).toHaveCount(0)
 })
 
+test('find Limit in both node pickers and save the last two items setting', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
+  await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByRole('button', { name: 'New flow', exact: true }).click()
+
+  const queries = ['limit items', 'maximum items']
+  const palette = page.getByRole('complementary', { name: 'Nodes' })
+  for (const query of queries) {
+    await palette.getByLabel('Search nodes').fill(query)
+    await expect(palette.getByText('Limit', { exact: true })).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Add a node after Start', exact: true }).click()
+  const limit = page.getByRole('option').filter({ has: page.getByText('Limit', { exact: true }) })
+  for (const query of queries) {
+    await page.getByRole('combobox', { name: 'Search nodes' }).fill(query)
+    await expect(limit).toBeVisible()
+  }
+  await limit.click()
+  const count = page.getByRole('spinbutton', { name: 'Maximum items' })
+  const last = page.getByRole('switch', { name: 'Keep last items' })
+  await count.fill('2')
+  await last.click()
+  await page.getByRole('button', { name: 'Save draft*', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
+  await page.reload()
+  await node(page, 'Limit').locator('.node-tile').click()
+  await expect(count).toHaveValue('2')
+  await expect(last).toBeChecked()
+})
+
 test('persist typed runtime parameters and restore their plain values', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')

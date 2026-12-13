@@ -67,6 +67,18 @@ export default {
       }],
     },
     {
+      title: 'Limit how many items reach the next step',
+      id: 'limit-items',
+      steps: [
+        'If one item contains an array, use Split Out to turn its entries into separate items. Add Sort first if you need a particular order, such as lowest score first.',
+        'Search for Limit in the node palette or use the plus after the previous node. Set Maximum items to 2 to keep the first two items. Turn on Keep last items to keep the final two in their original order.',
+        'Run the flow, select Limit and check Output before connecting a step that sends email or writes records.',
+      ],
+      paragraphs: [
+        'Limit defaults to 10 items. It passes shorter lists through unchanged. Set the maximum to 0 to pass nothing. The cap applies each time Limit runs. It does not reduce how much data earlier steps fetch.',
+      ],
+    },
+    {
       title: 'Map records between tables',
       id: 'map-fields',
       steps: [

@@ -243,8 +243,27 @@ impl Node for Sort {
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct LimitConfig {
+    #[serde(deserialize_with = "limit_count")]
     count: usize,
     keep_last: bool,
+}
+
+fn limit_count<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
+    let number = serde_json::Number::deserialize(deserializer)?;
+    if let Some(count) = number.as_u64().and_then(|n| usize::try_from(n).ok()) {
+        return Ok(count);
+    }
+    // Numeric fields from Edit Fields can reach a typed expression as 2.0.
+    if let Some(n) = number.as_f64()
+        && n >= 0.0
+        && n.fract() == 0.0
+        && n < (usize::MAX as f64 + 1.0)
+    {
+        return Ok(n as usize);
+    }
+    Err(serde::de::Error::custom(
+        "Maximum items must be a non-negative integer",
+    ))
 }
 
 impl Default for LimitConfig {
@@ -263,7 +282,7 @@ impl Node for Limit {
             "core.limit",
             "Limit",
             "Data",
-            "Keep only the first or last items.",
+            "Keep the first or last items up to a maximum count.",
             "list-end",
             schema::form(vec![
                 schema::with(
@@ -279,10 +298,19 @@ impl Node for Limit {
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         let cfg: LimitConfig = config(ctx.config)?;
         let mut items = ctx.take_main();
-        if cfg.keep_last {
-            items.drain(..items.len().saturating_sub(cfg.count));
+        let start = if cfg.keep_last {
+            items.len().saturating_sub(cfg.count)
         } else {
-            items.truncate(cfg.count);
+            0
+        };
+        items.drain(..start);
+        items.truncate(cfg.count);
+        let mut sources = ctx.output_sources();
+        if sources.track() {
+            for index in start..start + items.len() {
+                sources.record(MAIN, (0, index), None);
+            }
+            ctx.record_sources(sources);
         }
         Ok(NodeResult::main(items))
     }
@@ -553,6 +581,24 @@ mod tests {
 
     async fn apply(node: &dyn Node, config: Value, items: Items) -> Items {
         port(node.execute(ctx(&config, items)).await.unwrap(), MAIN)
+    }
+
+    #[tokio::test]
+    async fn limit_respects_bounds_and_rejects_invalid_counts() {
+        let items: Items = (0..12).map(|id| json!({"id": id})).collect();
+        assert_eq!(apply(&Limit, json!({}), items.clone()).await, items[..10]);
+        for last in [false, true] {
+            let config = |count| json!({"count": count, "keepLast": last});
+            assert_eq!(apply(&Limit, config(20), items.clone()).await, items);
+            assert!(apply(&Limit, config(0), items.clone()).await.is_empty());
+        }
+        for count in [json!(-1), json!(1.5)] {
+            let config = json!({"count": count});
+            assert!(matches!(
+                Limit.execute(ctx(&config, items.clone())).await,
+                Err(NodeError::Config(_))
+            ));
+        }
     }
 
     #[tokio::test]

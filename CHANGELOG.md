@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Limit** preserves links to the original input rows and accepts whole-number expression results such as `2.0`. Find it by searching for “maximum items” in the node palette or Quick Add.
+- Fix the Docker image build: the example Code plugin now passes the current time to date-aware expression function calls.
+
 ## [0.12.0] - 2026-12-13
 
 ### Added

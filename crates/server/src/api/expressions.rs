@@ -6,6 +6,12 @@ use wormation_expr::{FUNCTIONS, Scope, evaluate, is_template, referenced_nodes, 
 use super::{db_err, parse_id, pb};
 
 pub fn catalog() -> pb::ListExpressionFunctionsResponse {
+    static CATALOG: std::sync::LazyLock<pb::ListExpressionFunctionsResponse> =
+        std::sync::LazyLock::new(build_catalog);
+    CATALOG.clone()
+}
+
+fn build_catalog() -> pb::ListExpressionFunctionsResponse {
     pb::ListExpressionFunctionsResponse {
         functions: FUNCTIONS
             .iter()
@@ -15,6 +21,16 @@ pub fn catalog() -> pb::ListExpressionFunctionsResponse {
                 description: function.description.into(),
                 group: function.group.into(),
                 method_signature: function.method_signature().unwrap_or_default(),
+                result_type: function.result_type().into(),
+                parameters: function
+                    .parameters()
+                    .map(|(label, choices)| pb::ExpressionParameter {
+                        label: label.into(),
+                        choices: choices.iter().map(|s| s.to_string()).collect(),
+                    })
+                    .collect(),
+                example: function.example(),
+                example_result: function.example_result(),
             })
             .collect(),
     }
@@ -124,11 +140,56 @@ pub async fn preview(
         render(&request.expression, &scope)
     } else {
         evaluate(&request.expression, &scope)
-    }
-    .map_err(|error| Status::invalid_argument(error.to_string()))?;
+    };
+    preview_result(&request, result)
+}
+
+fn preview_result(
+    request: &pb::PreviewExpressionRequest,
+    result: Result<Value, wormation_expr::ExprError>,
+) -> Result<pb::PreviewExpressionResponse, Status> {
+    let result = match result {
+        Ok(v) => v,
+        Err(e) if request.diagnostics => {
+            let range = wormation_expr::syntax_range(&request.expression, &e);
+            return Ok(pb::PreviewExpressionResponse {
+                result_json: String::new(),
+                diagnostic: Some(pb::ExpressionDiagnostic {
+                    message: e.to_string(),
+                    start: range.map(|r| r.0),
+                    end: range.map(|r| r.1),
+                }),
+            });
+        }
+        Err(error) => return Err(Status::invalid_argument(error.to_string())),
+    };
     let result_json = result.to_string();
     if result_json.len() > 1024 * 1024 {
         return Err(Status::resource_exhausted("preview result exceeds 1 MiB"));
     }
-    Ok(pb::PreviewExpressionResponse { result_json })
+    Ok(pb::PreviewExpressionResponse {
+        result_json,
+        diagnostic: None,
+    })
+}
+
+#[test]
+fn preview_diagnostics_are_opt_in_and_count_utf16() {
+    let mut req = pb::PreviewExpressionRequest {
+        expression: "🍐 {{ 1 }} {{ 2 + }}".into(),
+        ..Default::default()
+    };
+    let scope = Scope::bare("", &Value::Null);
+    assert_eq!(
+        preview_result(&req, render(&req.expression, &scope))
+            .unwrap_err()
+            .code(),
+        tonic::Code::InvalidArgument
+    );
+    req.diagnostics = true;
+    let d = preview_result(&req, render(&req.expression, &scope))
+        .unwrap()
+        .diagnostic
+        .unwrap();
+    assert_eq!((d.start, d.end), (Some(14), Some(17)));
 }

@@ -320,12 +320,32 @@ export default {
       ],
     },
     {
+      title: 'Find and preview an expression',
+      id: 'expression-help',
+      steps: [
+        'Switch a field to Expression and expand it for a live preview. Select the text to replace, then choose Help or press F1 on a function. Search for “15 minutes ago” and choose Insert. You can also press Enter in the search box.',
+        'Change the selected amount or put the cursor in the unit and press Ctrl+Space. A calendar day keeps local time across daylight saving changes; 24 hours always counts elapsed hours. Specify the time zone on each local operation.',
+        'Check the preview type and sample. A single {{ $now.toUnix() }} returns a number. Adding a label makes it text. Use Go to error for highlighted syntax errors, or Ctrl+F (Command+F on Mac) to search the expanded editor.',
+        'Apply expression saves the field. Cancel discards dialog edits. Help works without running a node; use Retry if the function catalog is unavailable.',
+      ],
+    },
+    {
+      title: 'Transform text, extract matches and calculate values',
+      id: 'data-operations',
+      steps: [
+        'Add Transform Text, Regex or Math. Enter an Input field such as order.title. Output field defaults to result. Choose an unused name to preserve every original field.',
+        'For a URL slug, choose Slugify. For a product code like SKU-123, use Regex → Extract first with SKU-([0-9]+) and capture 1 to return 123 as text. No match returns null. Extract all returns a list.',
+        'In Math, choose Multiply and enter price as Input field and quantity as Second field. A Second field overrides the fixed Second value. Supply JSON numbers, not numeric strings.',
+      ],
+    },
+    {
       title: 'Summarize items with Compute Metrics',
       id: 'compute-metrics',
       steps: [
         'Add Compute Metrics after the node that supplies your rows. Set Numeric field to a number field such as order.amount, or leave it blank to count items only.',
         'To summarize each group separately, enter a Group by field such as region. Leave it blank for a single summary across all items.',
         'In Output, count includes all rows; numericCount and the numeric metrics use only JSON numbers. Raise Maximum groups if your input needs more groups, or narrow it before this node.',
+        'Enable Advanced statistics with a Numeric field for median, quartiles, mode, distinct count, population variance and standard deviation. Percentile defaults to 95. This mode accepts up to 100,000 numeric values across all groups.',
       ],
     },
     {

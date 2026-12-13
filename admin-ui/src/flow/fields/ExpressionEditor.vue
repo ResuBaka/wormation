@@ -15,17 +15,20 @@ function expressionCatalog() {
 
 <script setup lang="ts">
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { bracketMatching } from '@codemirror/language'
-import { EditorView, keymap, placeholder } from '@codemirror/view'
-import { computed, inject, onBeforeUnmount, useTemplateRef, watch } from 'vue'
+import { Compartment } from '@codemirror/state'
+import { Decoration, EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view'
+import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 
 import { errorMessage } from '@/api/client'
 import { DATA_FIELD, dataFields, expressionInputPage, expressionNodes, expressionRunFields } from '../dataMapping'
 import { codeAppearance, expressionAppearance } from './codeAppearance'
-import { activeExpression, expressionCompletion, expressionLanguage } from './expressionLanguage'
+import { activeCall, activeExpression, expressionCompletion, expressionLanguage, firstArgument } from './expressionLanguage'
+import ExpressionHelp from './ExpressionHelp.vue'
+import { Button } from '@/components/ui/button'
 
-const props = defineProps<{ label: string; inputId?: string; expanded?: boolean }>()
+const props = defineProps<{ label: string; inputId?: string; expanded?: boolean; raw?: boolean; range?: { from: number; to: number } }>()
 const model = defineModel<string>({ required: true })
 const emit = defineEmits<{ focus: []; catalogError: [message: string] }>()
 const input = inject(expressionInputPage)
@@ -34,7 +37,89 @@ const runFields = inject(expressionRunFields)
 const fields = computed(() => [...dataFields(input?.value?.items ?? []), ...(runFields?.value ?? [])])
 const container = useTemplateRef('container')
 let editor: EditorView | undefined
-let functions: ExpressionFunction[] = []
+const functions = shallowRef<ExpressionFunction[]>([])
+const help = ref(false)
+const symbol = ref('')
+const notice = ref('')
+const failed = ref(false)
+const hint = ref('')
+const searching = ref(false)
+const find = useTemplateRef('find')
+const underline = new Compartment()
+function load() {
+  failed.value = false
+  emit('catalogError', '')
+  void expressionCatalog().then((value) => { functions.value = value }).catch((error: unknown) => {
+    failed.value = true
+    if (editor) emit('catalogError', errorMessage(error))
+  })
+}
+
+function openHelp(contextual = false) {
+  if (!editor) return false
+  closeCompletion(editor)
+  const pos = editor.state.selection.main.head
+  symbol.value = contextual ? (editor.state.sliceDoc(0, pos).match(/[\w$]+$/u)?.[0] ?? '') +
+    (editor.state.sliceDoc(pos).match(/^[\w$]+/u)?.[0] ?? '') : ''
+  help.value = true
+  notice.value = ''
+  return true
+}
+
+function dismiss() {
+  if (editor && closeCompletion(editor)) return true
+  if (!help.value && !searching.value) return false
+  if (searching.value) searching.value = false
+  else help.value = false
+  notice.value = ''
+  editor?.focus()
+  return true
+}
+
+function findNext() {
+  const term = find.value?.value
+  if (!editor || !term) return
+  const text = editor.state.doc.toString()
+  let pos = text.indexOf(term, editor.state.selection.main.to)
+  if (pos < 0) pos = text.indexOf(term)
+  notice.value = pos < 0 ? 'No match in this expression.' : ''
+  if (pos >= 0) editor.dispatch({ selection: { anchor: pos, head: pos + term.length }, scrollIntoView: true })
+}
+
+function insertExample(example: string) {
+  if (!editor) return
+  const { from, to } = editor.state.selection.main
+  const before = editor.state.sliceDoc(0, from)
+  const inside = activeExpression(props.raw ? `{{${before}` : before)
+  const end = activeExpression(props.raw ? `{{${editor.state.sliceDoc(0, to)}` : editor.state.sliceDoc(0, to))
+  if (inside?.quote || end?.quote || inside?.start !== end?.start) {
+    notice.value = 'Select an expression or move the cursor outside the quoted string.'
+    return
+  }
+  const insert = inside ? example : `{{ ${example} }}`
+  const arg = firstArgument(example)
+  const anchor = from + (inside ? 0 : 3) + arg.start
+  const head = anchor + arg.end - arg.start
+  editor.dispatch({ changes: { from, to, insert }, selection: { anchor, head }, scrollIntoView: true,
+    annotations: isolateHistory.of('full'), userEvent: 'input.help' })
+  help.value = false
+  notice.value = ''
+  editor.focus()
+}
+
+function jump() {
+  if (!editor || !props.range) return
+  editor.dispatch({ selection: { anchor: props.range.from, head: props.range.to }, scrollIntoView: true })
+  editor.focus()
+}
+
+watch(() => props.range, (r) => {
+  if (!editor) return
+  const marks = r && r.from < r.to && r.to <= editor.state.doc.length
+    ? Decoration.set([Decoration.mark({ class: 'underline decoration-wavy decoration-destructive' }).range(r.from, r.to)])
+    : Decoration.none
+  editor.dispatch({ effects: underline.reconfigure(EditorView.decorations.of(marks)) })
+})
 
 function insert(expression: string) {
   if (!editor) return false
@@ -49,11 +134,18 @@ function insert(expression: string) {
 function insertPlaceholder() {
   if (!editor) return
   const { from, to } = editor.state.selection.main
+  const inside = activeExpression(editor.state.sliceDoc(0, from))
+  if (inside) {
+    notice.value = 'Move outside the current placeholder before adding another.'
+    editor.focus()
+    return
+  }
+  notice.value = ''
   editor.dispatch({ changes: { from, to, insert: '{{  }}' }, selection: { anchor: from + 3 } })
   editor.focus()
 }
 
-defineExpose({ insert, insertPlaceholder })
+defineExpose({ insert, insertPlaceholder, dismiss, jump })
 
 watch(container, (parent) => {
   if (!parent) return
@@ -62,9 +154,16 @@ watch(container, (parent) => {
     doc: model.value,
     extensions: [
       expressionLanguage, codeAppearance, expressionAppearance, bracketMatching(), history(),
+      underline.of([]),
+      props.expanded ? [lineNumbers(), keymap.of([{ key: 'Mod-f', run: () => {
+        searching.value = true
+        void nextTick(() => find.value?.select())
+        return true
+      } }])] : [],
+      keymap.of([{ key: 'F1', run: () => openHelp(true) }, { key: 'Escape', run: dismiss }]),
       keymap.of([...defaultKeymap, ...historyKeymap]),
       autocompletion({
-        override: [(context) => expressionCompletion(context, functions, fields.value, nodes?.value ?? [])],
+        override: [(context) => expressionCompletion(context, functions.value, fields.value, nodes?.value ?? [], props.raw)],
         maxRenderedOptions: 8,
         activateOnTypingDelay: 20,
         interactionDelay: 0,
@@ -74,6 +173,12 @@ watch(container, (parent) => {
       EditorView.contentAttributes.of({ 'aria-label': props.label, ...(props.inputId ? { id: props.inputId } : {}) }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) model.value = update.state.doc.toString()
+        if (update.docChanged || update.selectionSet) {
+          const text = update.state.sliceDoc(0, update.state.selection.main.head)
+          const active = activeExpression(text)
+          const call = activeCall(active ? text.slice(active.start) : props.raw ? text : '', functions.value)
+          hint.value = call ? `${call.signature}${call.parameter ? ` · ${call.parameter.label}` : ''}` : ''
+        }
       }),
       EditorView.domEventHandlers({
         focus: () => { emit('focus') },
@@ -93,9 +198,7 @@ watch(container, (parent) => {
       }),
     ],
   })
-  void expressionCatalog().then((value) => { functions = value }).catch((error: unknown) => {
-    if (editor) emit('catalogError', errorMessage(error))
-  })
+  load()
 })
 
 watch(model, (value) => {
@@ -114,10 +217,77 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    ref="container"
-    class="expression-editor rounded-md border bg-background"
-    :class="{ expanded }"
-  />
+    class="grid min-w-0 gap-1"
+    @keydown.esc="dismiss() && $event.stopPropagation()"
+  >
+    <div class="flex items-center justify-between gap-2">
+      <code class="min-w-0 break-words text-xs text-muted-foreground">{{ hint }}</code>
+      <Button
+        v-if="failed"
+        type="button"
+        size="sm"
+        variant="outline"
+        @click="load"
+      >
+        Retry
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        :aria-expanded="help"
+        title="Expression help (F1)"
+        @click="help ? dismiss() : openHelp()"
+      >
+        Help
+      </Button>
+    </div>
+    <div
+      v-if="searching"
+      class="flex gap-2"
+    >
+      <input
+        ref="find"
+        aria-label="Find in expression"
+        class="min-w-0 flex-1 border px-2"
+        @keydown.enter.prevent="findNext"
+      >
+      <Button
+        type="button"
+        size="sm"
+        @click="findNext"
+      >
+        Find next
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        @click="dismiss"
+      >
+        Close
+      </Button>
+    </div>
+    <div
+      ref="container"
+      class="expression-editor rounded-md border bg-background"
+      :class="{ expanded }"
+    />
+    <p
+      v-if="notice"
+      role="status"
+      class="text-xs text-destructive"
+    >
+      {{ notice }}
+    </p>
+    <ExpressionHelp
+      v-if="help"
+      :functions="functions"
+      :symbol="symbol"
+      @insert="insertExample"
+      @close="dismiss"
+    />
+  </div>
 </template>
 
 <style scoped>

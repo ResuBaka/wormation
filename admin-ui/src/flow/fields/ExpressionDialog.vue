@@ -20,6 +20,8 @@ const emit = defineEmits<{ apply: [value: string]; close: []; ask: [source: stri
 const source = ref(props.templateMode || props.value?.includes('{{') ? props.value ?? '' : `{{ ${props.value ? JSON.stringify(props.value) : '$json'} }}`)
 const editor = useTemplateRef('editor')
 const result = ref('')
+const resultType = ref('')
+const range = ref<{ from: number; to: number }>()
 const error = ref('')
 const hint = ref('')
 const pending = ref(true)
@@ -34,18 +36,28 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
   pending.value = true
   error.value = ''
   result.value = ''
+  range.value = undefined
+  resultType.value = ''
   const delay = setTimeout(async () => {
     try {
       if (props.templateMode && !source.includes('{{')) {
         result.value = JSON.stringify(source)
+        resultType.value = 'text'
         return
       }
       const response = await flowClient.previewExpression({
-        expression: source, runId, nodeId, environment,
+        expression: source, runId, nodeId, environment, diagnostics: true,
         sample: sample && { sourceNodeId: sample.sourceNodeId, sourcePort: sample.sourcePort, offset: sample.offset },
       }, { signal: request.signal })
       if (!request.signal.aborted) {
+        if (response.diagnostic) {
+          const { start, end, message } = response.diagnostic
+          if (start !== undefined && end !== undefined && start < end && end <= source.length) range.value = { from: start, to: end }
+          error.value = message
+          return
+        }
         const value: unknown = JSON.parse(response.resultJson)
+        resultType.value = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
         result.value = JSON.stringify(value, null, 2)
       }
     } catch (err) {
@@ -66,7 +78,10 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
     :open="true"
     @update:open="!$event && emit('close')"
   >
-    <DialogContent class="sm:max-w-2xl">
+    <DialogContent
+      class="max-h-[92dvh] overflow-y-auto sm:max-w-2xl"
+      @escape-key-down="editor?.dismiss() && $event.preventDefault()"
+    >
       <DialogHeader>
         <DialogTitle>Edit expression</DialogTitle>
         <DialogDescription>
@@ -77,6 +92,8 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
         ref="editor"
         v-model="source"
         label="Expression"
+        :raw="!templateMode && !source.includes('{{')"
+        :range="range"
         expanded
         @catalog-error="hint = $event"
       />
@@ -91,7 +108,7 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
       </Button>
       <div class="space-y-1">
         <h3 class="text-sm font-medium">
-          Preview
+          Preview{{ resultType ? ` · ${resultType}` : '' }}
         </h3>
         <p
           v-if="hint"
@@ -106,12 +123,27 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
           :class="error ? 'text-destructive' : 'text-muted-foreground'"
         >
           {{ error || 'Evaluating…' }}
+          <Button
+            v-if="range"
+            type="button"
+            size="sm"
+            variant="link"
+            @click="editor?.jump()"
+          >
+            Go to error
+          </Button>
         </p>
         <JsonView
           v-else
           class="max-h-48 overflow-auto rounded-md border bg-muted p-2 text-sm"
           :text="result"
         />
+        <p
+          v-if="!previewRunId && source.includes('$json')"
+          class="text-xs text-muted-foreground"
+        >
+          No sample is selected. Missing fields evaluate to null.
+        </p>
       </div>
       <DialogFooter>
         <Button

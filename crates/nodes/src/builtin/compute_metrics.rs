@@ -10,6 +10,7 @@ use crate::{Node, NodeContext, NodeDescriptor, NodeError, NodeResult, util::sche
 const MAX_GROUPS: usize = 1_000;
 const MAX_KEY_BYTES: usize = 1024;
 const DEFAULT_GROUPS: usize = 100;
+const MAX_VALUES: usize = 100_000;
 
 pub struct ComputeMetrics;
 
@@ -19,6 +20,8 @@ struct Config {
     value_field: String,
     group_by: String,
     max_groups: usize,
+    advanced: bool,
+    percentile: f64,
 }
 
 impl Default for Config {
@@ -27,6 +30,8 @@ impl Default for Config {
             value_field: String::new(),
             group_by: String::new(),
             max_groups: DEFAULT_GROUPS,
+            advanced: false,
+            percentile: 95.0,
         }
     }
 }
@@ -41,6 +46,13 @@ impl Config {
         if !(1..=MAX_GROUPS).contains(&config.max_groups) {
             return Err(format!("maximum groups must be from 1 to {MAX_GROUPS}"));
         }
+        if config.advanced
+            && (config.value_field.trim().is_empty() || !(0.0..=100.0).contains(&config.percentile))
+        {
+            return Err(
+                "advanced statistics require a numeric field and a percentile from 0 to 100".into(),
+            );
+        }
         Ok(config)
     }
 }
@@ -53,6 +65,7 @@ struct Metrics {
     correction: f64,
     min: Option<f64>,
     max: Option<f64>,
+    values: Vec<f64>,
 }
 
 impl Metrics {
@@ -78,8 +91,8 @@ impl Metrics {
         Ok(())
     }
 
-    fn output(self, include_numeric: bool) -> Result<Value, NodeError> {
-        if !include_numeric {
+    fn output(mut self, cfg: &Config) -> Result<Value, NodeError> {
+        if cfg.value_field.trim().is_empty() {
             return Ok(json!({"count": self.count}));
         }
         let sum = self.sum + self.correction;
@@ -88,13 +101,60 @@ impl Metrics {
                 "Compute Metrics sum exceeds the numeric range".into(),
             ));
         }
-        Ok(json!({
+        let mut result = json!({
             "count": self.count,
             "numericCount": self.numeric_count,
             "sum": sum,
             "average": (self.numeric_count != 0).then(|| sum / self.numeric_count as f64),
             "min": self.min, "max": self.max,
-        }))
+        });
+        if cfg.advanced {
+            self.values.sort_unstable_by(f64::total_cmp);
+            let values = &self.values;
+            let quantile = |p: f64| {
+                if values.is_empty() {
+                    return None;
+                }
+                let rank = (p / 100.0) * (values.len() - 1) as f64;
+                let weight = rank.fract();
+                Some(
+                    values[rank.floor() as usize] * (1.0 - weight)
+                        + values[rank.ceil() as usize] * weight,
+                )
+            };
+            let mut mode = None;
+            let mut frequency = 0;
+            let mut distinct = 0;
+            for run in values.chunk_by(|a, b| a == b) {
+                distinct += 1;
+                if run.len() > frequency {
+                    frequency = run.len();
+                    mode = Some(run[0]);
+                }
+            }
+            let variance = if values.is_empty() {
+                None
+            } else {
+                let n = values.len() as f64;
+                let mean = sum / n;
+                let v = values.iter().map(|x| (x - mean).powi(2) / n).sum::<f64>();
+                if !v.is_finite() {
+                    return Err(NodeError::Execution(
+                        "variance exceeds the numeric range".into(),
+                    ));
+                }
+                Some(v)
+            };
+            result["variance"] = json!(variance);
+            result["standardDeviation"] = json!(variance.map(f64::sqrt));
+            result["distinctCount"] = json!(distinct);
+            result["mode"] = json!(mode);
+            result["median"] = json!(quantile(50.0));
+            result["q1"] = json!(quantile(25.0));
+            result["q3"] = json!(quantile(75.0));
+            result["percentile"] = json!(quantile(cfg.percentile));
+        }
+        Ok(result)
     }
 }
 
@@ -133,6 +193,16 @@ impl Node for ComputeMetrics {
             schema::form(vec![
                 schema::field("valueField", "Numeric field (optional)", "string"),
                 schema::field("groupBy", "Group by field (optional)", "string"),
+                schema::field("advanced", "Advanced statistics", "boolean"),
+                schema::show_if(
+                    schema::with(
+                        schema::field("percentile", "Percentile (0–100)", "number"),
+                        "default",
+                        json!(95),
+                    ),
+                    "advanced",
+                    &["true"],
+                ),
                 schema::with(
                     schema::field("maxGroups", "Maximum groups (1–1,000)", "number"),
                     "default",
@@ -151,6 +221,7 @@ impl Node for ComputeMetrics {
         let numeric = cfg.value_field.trim();
         let group = cfg.group_by.trim();
         let mut groups = BTreeMap::<String, Metrics>::new();
+        let mut remaining = MAX_VALUES;
         for item in ctx.take_main() {
             let key = if group.is_empty() {
                 String::new()
@@ -172,10 +243,18 @@ impl Node for ComputeMetrics {
                 .then(|| field(&item, numeric).as_f64())
                 .flatten();
             metrics.add(value)?;
+            if cfg.advanced
+                && let Some(number) = value
+            {
+                remaining = remaining.checked_sub(1).ok_or_else(|| {
+                    NodeError::Execution("advanced statistics exceed 100,000 numeric values".into())
+                })?;
+                metrics.values.push(number);
+            }
         }
         let mut items = Vec::with_capacity(groups.len());
         for (key, metrics) in groups {
-            let mut item = metrics.output(!numeric.is_empty())?;
+            let mut item = metrics.output(&cfg)?;
             if !group.is_empty() {
                 item["group"] = serde_json::from_str(&key).expect("group key serialized from JSON");
             }
@@ -192,6 +271,38 @@ mod tests {
         BuiltinOptions, MAIN, Registry,
         builtin::test_support::{ctx, port},
     };
+
+    #[tokio::test]
+    async fn advanced_statistics_are_grouped_and_bounded() {
+        let cfg = json!({"valueField":"v","groupBy":"g","advanced":true,"percentile":90});
+        let rows = vec![
+            json!({"v":4}),
+            json!({"v":0}),
+            json!({"v":2}),
+            json!({"v":2}),
+            json!({"g":1,"v":"5"}),
+        ];
+        let out = port(ComputeMetrics.execute(ctx(&cfg, rows)).await.unwrap(), MAIN);
+        assert_eq!(out[0]["distinctCount"], 0);
+        assert!(out[0]["median"].is_null());
+        assert_eq!(out[1]["median"], 2.0);
+        assert_eq!(out[1]["mode"], 2.0);
+        assert_eq!(out[1]["q1"], 1.5);
+        assert_eq!(out[1]["q3"], 2.5);
+        assert_eq!(out[1]["variance"], 2.0);
+        assert_eq!(out[1]["standardDeviation"], 2f64.sqrt());
+        assert!((out[1]["percentile"].as_f64().unwrap() - 3.4).abs() < 1e-12);
+        let mut many = vec![json!({"v":1}); MAX_VALUES];
+        many.push(json!({"g":1,"v":0}));
+        assert!(
+            ComputeMetrics
+                .execute(ctx(&cfg, many))
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("100,000")
+        );
+    }
 
     #[tokio::test]
     async fn calculates_stable_grouped_and_ungrouped_metrics() {

@@ -185,6 +185,15 @@ message ExpressionFunction {
   string group = 4;
   // Signature when called as a method. Empty for functions without a receiver.
   string method_signature = 5;
+  string result_type = 6;
+  repeated ExpressionParameter parameters = 7;
+  string example = 8;
+  string example_result = 9;
+}
+
+message ExpressionParameter {
+  string label = 1;
+  repeated string choices = 2;
 }
 
 message ExpressionInputSample {
@@ -237,10 +246,19 @@ message PreviewExpressionRequest {
   string environment = 4;
   // Select an input item from a connected source port in the run snapshot.
   ExpressionInputSample sample = 5;
+  bool diagnostics = 6;
 }
 
 message PreviewExpressionResponse {
   string result_json = 1;
+  ExpressionDiagnostic diagnostic = 2;
+}
+
+message ExpressionDiagnostic {
+  string message = 1;
+  // Half-open UTF-16 offsets in the submitted text, when known.
+  optional uint32 start = 2;
+  optional uint32 end = 3;
 }
 
 message ListenForWebhookRequest {

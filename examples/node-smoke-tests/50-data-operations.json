@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "359ea92f-edca-437d-a274-629ee2994d28",
+    "name": "50 · Transform Text, Regex, Math and Compute Metrics",
+    "credentials": [],
+    "settings": {"tags": ["node-smoke-test"]},
+    "definition": {
+      "nodes": [
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"rows","type":"core.parseDocument","position":{"x":220,"y":0},"config":{"format":"yaml","text":"shops:\n- text: ' East Shop 01 '\n  price: 4\n  quantity: 2\n- text: 'EAST shop 02'\n  price: 3\n  quantity: 4"}},
+        {"id":"split","type":"core.splitOut","position":{"x":330,"y":180},"config":{"field":"shops","outputField":"shop"}},
+        {"id":"slug","type":"core.transformText","position":{"x":440,"y":0},"config":{"inputField":"shop.text","operation":"slug","outputField":"slug"}},
+        {"id":"region","type":"core.regex","position":{"x":660,"y":0},"config":{"inputField":"slug","pattern":"^(?<region>[a-z]+)-shop-","capture":"region","outputField":"region"}},
+        {"id":"total","type":"core.math","position":{"x":880,"y":0},"config":{"inputField":"shop.price","operation":"multiply","operandField":"shop.quantity","outputField":"total"}},
+        {"id":"summary","type":"core.computeMetrics","position":{"x":1100,"y":0},"config":{"groupBy":"region","valueField":"total","advanced":true}}
+      ],
+      "edges":[{"from":"start","to":"rows"},{"from":"rows","to":"split"},{"from":"split","to":"slug"},{"from":"slug","to":"region"},{"from":"region","to":"total"},{"from":"total","to":"summary"}]
+    }
+  }]
+}

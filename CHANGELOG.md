@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Transform text, extract or replace regex matches, and calculate per-item results with **Transform Text**, **Regex** and **Math**. Enable advanced statistics in **Compute Metrics** for quartiles, percentiles and population statistics.
+- Calculate relative dates and calendar boundaries, convert Unix timestamps, and use `clamp`, `compact`, `chunk`, `endsWith` and `defaultIfEmpty`. Search expression Help with F1, insert examples and jump to preview errors.
 - Load Internal Table columns on either side of Map Fields. Choose **Use mapped fields** on Create row or Update row to fill matching inputs while preserving existing assignments.
 
 ## [0.11.0] - 2026-12-13

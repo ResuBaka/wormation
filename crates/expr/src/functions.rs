@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::{ExprError, to_text};
+use chrono::{Datelike, Months, TimeDelta};
 
 pub const MAX_BYTES: usize = 1024 * 1024;
 pub const MAX_ITEMS: usize = 10_000;
@@ -51,6 +52,7 @@ macro_rules! catalog {
 
 catalog! {
     "Text" => {
+        endsWith(2) => "endsWith(text, suffix)", "Check for a literal, case-sensitive suffix.";
         upper(1) => "upper(text)", "Convert to uppercase.";
         lower(1) => "lower(text)", "Convert to lowercase.";
         trim(1) => "trim(text)", "Remove leading and trailing whitespace.";
@@ -66,6 +68,7 @@ catalog! {
         hash(1, 2) => "hash(text, algorithm?)", "Return a SHA-256 or MD5 hex digest.";
     }
     "Numbers" => {
+        clamp(3) => "clamp(number, low, high)", "Limit a number to inclusive bounds. Low must not exceed high.";
         round(1) => "round(number)", "Round to the nearest integer.";
         floor(1) => "floor(number)", "Round down.";
         ceil(1) => "ceil(number)", "Round up.";
@@ -76,6 +79,8 @@ catalog! {
         format(1, 2) => "format(number, decimals?)", "Format a number with fixed decimal places.";
     }
     "Arrays" => {
+        compact(1) => "compact(array)", "Remove only nulls, preserving order and duplicates.";
+        chunk(2) => "chunk(array, size)", "Group items by positive integer size, keeping a short final group.";
         first(1) => "first(array)", "Get the first item, or null.";
         last(1) => "last(array)", "Get the last item, or null.";
         join(1, 2) => "join(array, separator?)", "Join items as text.";
@@ -99,6 +104,10 @@ catalog! {
         omit(2) => "omit(object, keys)", "Remove the named keys.";
     }
     "Dates" => {
+        add(3, 4) => "add(date, amount, unit, timezone?)", "Shift by signed integer elapsed milliseconds through hours, or calendar days through years. Months clamp to the last day.";
+        startOf(2, 3) => "startOf(date, unit, timezone?)", "Local midnight at the start of a day, Monday week, month or year. UTC by default.";
+        toUnix(1, 2) => "toUnix(date, unit?)", "Floor to Unix seconds (default) or milliseconds.";
+        fromUnix(1, 2) => "fromUnix(integer, unit?)", "Convert safe integer Unix seconds (default) or milliseconds to UTC.";
         now(0) => "now()", "Current UTC date and time.";
         today(0, 1) => "today(timezone?)", "Current calendar date in a time zone.";
         parseDate(1, 3) => "parseDate(text, format?, timezone?)", "Parse a date to RFC 3339.";
@@ -108,6 +117,7 @@ catalog! {
         toIso(1) => "toIso(date)", "Return the date as an RFC 3339 UTC timestamp.";
     }
     "Types" => {
+        defaultIfEmpty(2) => "defaultIfEmpty(value, fallback)", "Eager fallback for null or empty text, array or object. Retains false, zero and whitespace. Use ?? for lazy null fallback.";
         isEmpty(1) => "isEmpty(value)", "Check for null or an empty string, array, or object.";
         isNumber(1) => "isNumber(value)", "Check whether a value is a number.";
         toString(1) => "toString(value)", "Convert a value to display text.";
@@ -281,7 +291,9 @@ pub fn shift_days(date: DateTime<Tz>, days: i64) -> Result<DateTime<Tz>, ExprErr
     } else {
         date.checked_add_days(duration)
     }
-    .ok_or_else(|| invalid("invalid date after shift"))
+    .ok_or_else(|| {
+        invalid("invalid date after shift: out of range, ambiguous or nonexistent local time")
+    })
 }
 
 pub fn value_size(value: &Value) -> Result<usize, ExprError> {
@@ -319,13 +331,114 @@ pub fn value_size(value: &Value) -> Result<usize, ExprError> {
     Ok(MAX_BYTES - remaining)
 }
 
-pub fn call(name: &str, args: &[Value]) -> Result<Value, ExprError> {
+fn safe_integer(value: &Value) -> Result<i64, ExprError> {
+    let n = integer(value)?;
+    if n.unsigned_abs() > 9_007_199_254_740_991 {
+        return Err(invalid("expected a safe JSON integer"));
+    }
+    Ok(n)
+}
+
+fn timestamp(dt: DateTime<impl TimeZone>) -> Result<Value, ExprError> {
+    let dt = dt.fixed_offset();
+    if !(0..=9999).contains(&dt.year()) {
+        return Err(invalid("date outside RFC 3339 range"));
+    }
+    Ok(dt.to_rfc3339().into())
+}
+
+fn shift(dt: DateTime<Tz>, n: i64, unit: &str) -> Result<Value, ExprError> {
+    let overflow = || invalid("date shift out of range or local time is ambiguous or nonexistent");
+    let ms = match unit {
+        "millisecond" | "milliseconds" => 1,
+        "second" | "seconds" => 1000,
+        "minute" | "minutes" => 60_000,
+        "hour" | "hours" => 3_600_000,
+        "day" | "days" => return timestamp(shift_days(dt, n)?),
+        "week" | "weeks" => {
+            return timestamp(shift_days(dt, n.checked_mul(7).ok_or_else(overflow)?)?);
+        }
+        "month" | "months" | "year" | "years" => {
+            let factor = if unit.starts_with('y') { 12 } else { 1 };
+            let count = u32::try_from(n.unsigned_abs())
+                .ok()
+                .and_then(|v| v.checked_mul(factor))
+                .ok_or_else(overflow)?;
+            let months = Months::new(count);
+            let target = if n < 0 {
+                dt.checked_sub_months(months)
+            } else {
+                dt.checked_add_months(months)
+            };
+            return timestamp(target.ok_or_else(overflow)?);
+        }
+        _ => {
+            return Err(invalid(
+                "unknown add unit; use milliseconds, seconds, minutes, hours, days, weeks, months or years",
+            ));
+        }
+    };
+    let delta = n
+        .checked_mul(ms)
+        .and_then(TimeDelta::try_milliseconds)
+        .ok_or_else(overflow)?;
+    timestamp(dt.checked_add_signed(delta).ok_or_else(overflow)?)
+}
+
+fn boundary(dt: DateTime<Tz>, unit: &str) -> Result<Value, ExprError> {
+    let day = dt.date_naive();
+    let start = match unit {
+        "day" | "days" => Some(day),
+        "week" | "weeks" => {
+            day.checked_sub_days(Days::new(day.weekday().num_days_from_monday().into()))
+        }
+        "month" | "months" => day.with_day(1),
+        "year" | "years" => day.with_ordinal(1),
+        _ => return Err(invalid("startOf requires day, week, month or year")),
+    }
+    .and_then(|d| d.and_hms_opt(0, 0, 0))
+    .and_then(|d| dt.timezone().from_local_datetime(&d).single());
+    timestamp(start.ok_or_else(|| invalid("local midnight is ambiguous or nonexistent"))?)
+}
+
+pub fn call(name: &str, args: &[Value], now: DateTime<Utc>) -> Result<Value, ExprError> {
     let (min, max) = arity(name).ok_or_else(|| invalid(format!("unknown function `{name}`")))?;
     if !(min..=max).contains(&args.len()) {
         return Err(invalid(format!("wrong number of arguments for `{name}`")));
     }
     let first = args.first().unwrap_or(&Value::Null);
     let out = match name {
+        "endsWith" => text(first)?.ends_with(text(&args[1])?).into(),
+        "clamp" => {
+            let (low, high) = (number(&args[1])?, number(&args[2])?);
+            if low > high {
+                return Err(invalid("clamp low must not exceed high"));
+            }
+            finite(number(first)?.clamp(low, high))?
+        }
+        "compact" => Value::Array(
+            array(first)?
+                .iter()
+                .filter(|v| !v.is_null())
+                .cloned()
+                .collect(),
+        ),
+        "chunk" => {
+            let size = usize::try_from(safe_integer(&args[1])?)
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| invalid("chunk size must be positive"))?;
+            let values = array(first)?;
+            if value_size(first)? + 3 * values.len().div_ceil(size) > MAX_BYTES {
+                return Err(ExprError::Limit("chunk output size"));
+            }
+            Value::Array(
+                values
+                    .chunks(size)
+                    .map(|v| Value::Array(v.to_vec()))
+                    .collect(),
+            )
+        }
         "lower" => text(first)?.to_lowercase().into(),
         "upper" => text(first)?.to_uppercase().into(),
         "trim" => text(first)?.trim().into(),
@@ -544,8 +657,41 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, ExprError> {
                     .collect(),
             )
         }
-        "now" => Utc::now().to_rfc3339().into(),
-        "today" => Utc::now()
+        "add" => shift(
+            date(text(first)?, None, timezone(args.get(3))?)?,
+            safe_integer(&args[1])?,
+            text(&args[2])?,
+        )?,
+        "startOf" => boundary(
+            date(text(first)?, None, timezone(args.get(2))?)?,
+            text(&args[1])?,
+        )?,
+        "toUnix" | "fromUnix" => {
+            let ms = match args.get(1).map(text).transpose()?.unwrap_or("seconds") {
+                "seconds" => false,
+                "milliseconds" => true,
+                _ => return Err(invalid("Unix unit must be seconds or milliseconds")),
+            };
+            if name == "toUnix" {
+                let dt = date(text(first)?, None, chrono_tz::UTC)?;
+                let n = if ms {
+                    dt.timestamp_millis()
+                } else {
+                    dt.timestamp()
+                };
+                safe_integer(&Value::from(n))?.into()
+            } else {
+                let n = safe_integer(first)?;
+                let dt = if ms {
+                    DateTime::from_timestamp_millis(n)
+                } else {
+                    DateTime::from_timestamp(n, 0)
+                };
+                timestamp(dt.ok_or_else(|| invalid("Unix timestamp out of range"))?)?
+            }
+        }
+        "now" => now.to_rfc3339().into(),
+        "today" => now
             .with_timezone(&timezone(args.first())?)
             .date_naive()
             .to_string()
@@ -587,14 +733,20 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, ExprError> {
         "toIso" => date(text(first)?, None, chrono_tz::UTC)?
             .to_rfc3339()
             .into(),
-        "isEmpty" => match first {
-            Value::Null => true,
-            Value::String(s) => s.is_empty(),
-            Value::Array(values) => values.is_empty(),
-            Value::Object(values) => values.is_empty(),
-            _ => false,
+        "isEmpty" | "defaultIfEmpty" => {
+            let empty = match first {
+                Value::Null => true,
+                Value::String(s) => s.is_empty(),
+                Value::Array(values) => values.is_empty(),
+                Value::Object(values) => values.is_empty(),
+                _ => false,
+            };
+            if name == "isEmpty" {
+                empty.into()
+            } else {
+                args[usize::from(empty)].clone()
+            }
         }
-        .into(),
         "isNumber" => first.is_number().into(),
         "toString" => to_text(first).into(),
         "toJson" => first.to_string().into(),

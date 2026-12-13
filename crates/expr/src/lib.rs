@@ -7,6 +7,7 @@
 //! * Conditions are structured data ([`ConditionGroup`]) rather than text, so
 //!   the UI can render them as forms.
 
+mod catalog;
 mod condition;
 mod eval;
 mod functions;
@@ -146,7 +147,15 @@ pub fn is_template(s: &str) -> bool {
 /// surrounding whitespace) returns the referenced value with its JSON type;
 /// otherwise the result is a string.
 pub fn render(template: &str, scope: &Scope) -> Result<Value, ExprError> {
-    render_with(template, |expression| evaluate(expression, scope))
+    render_at(template, scope, chrono::Utc::now())
+}
+
+fn render_at(
+    template: &str,
+    scope: &Scope,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Value, ExprError> {
+    render_with(template, |expression| evaluate_at(expression, scope, now))
 }
 
 fn render_with(
@@ -187,6 +196,36 @@ fn render_with(
     }
     out.push_str(rest);
     Ok(Value::String(out))
+}
+
+/// Locate the failing placeholder without guessing offsets from the error message.
+pub fn syntax_range(source: &str, error: &ExprError) -> Option<(u32, u32)> {
+    let mut rest = source;
+    let range = |start: usize, s: &str| {
+        let offset = source[..start].encode_utf16().count() as u32;
+        (offset, offset + s.encode_utf16().count() as u32)
+    };
+    if !is_template(source) {
+        return matches!(error, ExprError::Syntax(_))
+            .then(|| range(source.len() - source.trim_start().len(), source.trim()));
+    }
+    while let Some(i) = rest.find("{{") {
+        let open = source.len() - rest.len() + i;
+        let after = &rest[i + 2..];
+        let Some(end) = placeholder_end(after) else {
+            return matches!(error, ExprError::Unclosed).then(|| range(open, &rest[i..]));
+        };
+        let expr = after[..end].trim();
+        if matches!(error, ExprError::Syntax(s) if s == expr) {
+            return Some(if expr.is_empty() {
+                range(open, &rest[i..i + end + 4])
+            } else {
+                range(open + 2 + end - after[..end].trim_start().len(), expr)
+            });
+        }
+        rest = &after[end + 2..];
+    }
+    None
 }
 
 fn placeholder_end(input: &str) -> Option<usize> {
@@ -385,7 +424,8 @@ pub fn render_string(template: &str, scope: &Scope) -> Result<String, ExprError>
 
 /// Renders every string inside a JSON value.
 pub fn render_value(value: &Value, scope: &Scope) -> Result<Value, ExprError> {
-    render_value_with(value, &mut |template| render(template, scope))
+    let now = chrono::Utc::now();
+    render_value_with(value, &mut |template| render_at(template, scope, now))
 }
 
 /// Render JSON while charging each expanded value before assembling the result.
@@ -395,8 +435,9 @@ pub fn render_bounded_value(
     scope: &Scope,
     mut remaining_bytes: usize,
 ) -> Result<Value, ExprError> {
+    let now = chrono::Utc::now();
     render_value_with(value, &mut |template| {
-        let rendered = render(template, scope)?;
+        let rendered = render_at(template, scope, now)?;
         let bytes = serde_json::to_vec(&rendered)
             .expect("JSON values serialize")
             .len();
@@ -414,9 +455,10 @@ pub fn render_required_value(
     scope: &Scope,
     mut remaining_bytes: usize,
 ) -> Result<Value, ExprError> {
+    let now = chrono::Utc::now();
     render_value_with(value, &mut |template| {
         render_with(template, |expression| {
-            let result = evaluate(expression, scope)?;
+            let result = evaluate_at(expression, scope, now)?;
             if result.is_null() {
                 return Err(ExprError::Evaluation(
                     "filter expression returned no value".into(),
@@ -473,6 +515,14 @@ fn push_display(out: &mut String, value: &Value) {
 }
 
 pub fn evaluate(expr: &str, scope: &Scope) -> Result<Value, ExprError> {
+    evaluate_at(expr, scope, chrono::Utc::now())
+}
+
+fn evaluate_at(
+    expr: &str,
+    scope: &Scope,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Value, ExprError> {
     let expr = expr.trim();
     if expr.len() > parser::EXPRESSION_LIMIT {
         return Err(ExprError::Limit("expression length"));
@@ -492,7 +542,7 @@ pub fn evaluate(expr: &str, scope: &Scope) -> Result<Value, ExprError> {
         }
     }
     let Ok((root, accessors)) = parse_path(expr) else {
-        return eval::evaluate(expr, scope);
+        return eval::evaluate(expr, scope, now);
     };
     let mut path = accessors.iter();
     match root.as_str() {
@@ -518,9 +568,9 @@ pub fn evaluate(expr: &str, scope: &Scope) -> Result<Value, ExprError> {
             Some(Accessor::Key(k)) if k == "id" => Ok(scope.run_id.into()),
             _ => Err(ExprError::Syntax(expr.into())),
         },
-        "$now" => Ok(chrono::Utc::now().to_rfc3339().into()),
+        "$now" => Ok(now.to_rfc3339().into()),
         "$itemIndex" => Ok(scope.item_index.into()),
-        "$value" | "$index" => eval::evaluate(expr, scope),
+        "$value" | "$index" => eval::evaluate(expr, scope, now),
         other => Err(ExprError::UnknownRoot(other.into())),
     }
 }

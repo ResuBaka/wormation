@@ -94,6 +94,10 @@ Disabled by default, see xref:security.adoc[].
 |`main` → `main`
 |Collects all input items into an array, under `items` by default.
 
+|Transform Text (`core.transformText`), Regex (`core.regex`), Math (`core.math`)
+|`main` → `main`
+|Write one result per item. See <<data-operations>>.
+
 |Compute Metrics (`core.computeMetrics`)
 |`main` → `main`
 |Counts input items and summarizes a numeric field across all items or per group. See <<compute-metrics>>.
@@ -139,6 +143,21 @@ Disabled by default, see xref:security.adoc[].
 |Turn CSV into items or export items as a CSV binary object. See <<csv-nodes>>.
 |===
 
+[#data-operations]
+== Transform Text, Regex and Math
+
+Read a dot path from each item (`text` by default, or `value` for Math).
+The result replaces a single top-level field (`result` by default); other fields survive.
+Wrong input types and undefined calculations such as division by zero are item errors.
+New results are limited to 16 MiB per execution.
+
+* *Transform Text* trims by default. Normalize whitespace, change case, reverse or truncate Unicode characters, replace literals or convert words to camel, Pascal, snake or slug form. Slugs retain Unicode letters and digits.
+* *Regex* uses Rust regular expressions. Extract the first match (default, null if absent), all matches (an array), test for a match or replace all matches. Use a capture name or number to extract a subgroup. For example, `SKU-(?<id>[0-9]+)` with capture `id` extracts `42` from `SKU-42`. Replacement supports `$id`, `$1` and `$$` for a literal dollar sign.
+* *Math* uses double-precision JSON numbers. Choose arithmetic, powers, square root, rounding, absolute value or percentages. The second field overrides the constant (default zero). Percentage of input computes `a × b / 100`; percentage change computes `(b - a) / a × 100`.
+
+Text input is limited to 1 MiB per item. Pattern and replacement each allow 4,096 bytes.
+Extraction and replacement allow up to 1,000 matches per item.
+
 [#compute-metrics]
 == Compute Metrics
 
@@ -156,9 +175,14 @@ values share a group. Strings, booleans, and numbers remain distinct, and
 groups are sorted by their JSON representation. Objects and arrays cannot
 be group values. *Maximum groups* defaults to 100 and allows up to 1,000;
 group keys may occupy at most 1,024 bytes in JSON. The node fails rather than
-returning a partial summary if either limit is exceeded. It keeps only the
+returning a partial summary if either limit is exceeded. By default it keeps only the
 running statistics for each group. An empty upstream branch skips the node
 under the normal workflow rules.
+
+With a numeric field, *Advanced statistics* retains up to 100,000 numbers total across groups and fails above that limit.
+It adds population `variance` and `standardDeviation`, `distinctCount`, `mode` (smallest value on ties), `median`, `q1`, `q3` and `percentile` (default 95).
+Quantiles interpolate linearly at rank `(n - 1) × p / 100` in sorted order.
+Without numbers the distinct count is zero and other advanced results are null.
 
 [#faker]
 == Faker

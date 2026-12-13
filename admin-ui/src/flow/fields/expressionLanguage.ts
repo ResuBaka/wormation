@@ -102,17 +102,80 @@ function functionCompletion(fn: ExpressionFunction, method: boolean, prefix = ''
   }
 }
 
+// Select a complete literal (including quoted commas or nested collections) after insertion.
+export function firstArgument(example: string) {
+  const start = example.indexOf('(') + 1
+  if (!start) return { start: 0, end: example.length }
+  let quote = ''
+  let depth = 0
+  for (let i = start; i < example.length; i++) {
+    const c = example[i]
+    if (quote) {
+      if (c === '\\') i++
+      else if (c === quote) quote = ''
+    } else if (c === '"' || c === "'") quote = c
+    else if (!depth && (c === ',' || c === ')')) return { start, end: i }
+    else if (c === '[' || c === '{' || c === '(') depth++
+    else if (c === ']' || c === '}' || c === ')') depth--
+  }
+  return { start, end: example.length }
+}
+
+// Keep commas inside nested calls, arrays, objects and strings out of the parent argument count.
+export function activeCall(prefix: string, functions: readonly ExpressionFunction[]) {
+  const stack: { name: string; method: boolean; index: number; start: number }[] = []
+  let quote = ''
+  for (let i = 0; i < prefix.length; i++) {
+    const c = prefix[i]
+    if (quote) {
+      if (c === '\\') i++
+      else if (c === quote) quote = ''
+    } else if (c === '"' || c === "'") quote = c
+    else if (c === '(' || c === '[' || c === '{') {
+      let end = i
+      while (end && /\s/u.test(prefix[end - 1] ?? '')) end--
+      let start = end
+      while (start && /\w/u.test(prefix[start - 1] ?? '')) start--
+      stack.push({ name: c === '(' ? prefix.slice(start, end) : '', method: prefix[start - 1] === '.', index: 0, start: i + 1 })
+    } else if (c === ')' || c === ']' || c === '}') stack.pop()
+    else if (c === ',') {
+      const top = stack.at(-1)
+      if (top) { top.index++; top.start = i + 1 }
+    }
+  }
+  const call = stack.at(-1)
+  if (!call?.name) return
+  const fn = functions.find((f) => f.name === call.name)
+  if (!fn) return
+  const parameter = fn.parameters?.[call.index + Number(call.method)]
+  return { signature: call.method ? fn.methodSignature : fn.signature, parameter, argument: prefix.slice(call.start).trimStart() }
+}
+
 export function expressionCompletion(
   context: CompletionContext,
   functions: readonly ExpressionFunction[],
   fields: readonly DataField[],
   nodes: readonly { value: string; label: string }[],
+  raw = false,
 ): CompletionResult | null {
   if (context.pos > MAX_EXPRESSION_BYTES) return null
   const text = context.state.sliceDoc(0, context.pos)
-  const active = activeExpression(text)
+  const active = activeExpression(raw ? `{{${text}` : text)
   if (!active) return null
-  const prefix = text.slice(active.start)
+  const offset = raw ? 0 : active.start
+  const prefix = text.slice(offset)
+  const call = activeCall(prefix, functions)
+  if (call?.parameter?.choices.length && /^["']?\w*$/u.test(call.argument)) {
+    const typed = call.argument.replace(/^["']/u, '')
+    const after = context.state.sliceDoc(context.pos)
+    // The caret may be before the opening quote or already inside the unit.
+    const tail = after.match(call.argument ? /^\w*["']?/u : /^(?:["']\w*["']?|\w*)/u)?.[0] ?? ''
+    return {
+      from: context.pos - call.argument.length, to: context.pos + tail.length, filter: false,
+      options: call.parameter.choices.filter((label) => label.startsWith(typed))
+        .map((label) => ({ label, type: 'constant', apply: JSON.stringify(label) })),
+    }
+  }
   const reference = /\$\(\s*(["']?)([^"'(){}]*)$/u.exec(prefix)
   if (reference) {
     const entered = reference[2] ?? ''
@@ -130,8 +193,11 @@ export function expressionCompletion(
   if (active.quote && !path?.[2]?.startsWith('["')) return null
   const word = context.matchBefore(/[\p{L}\p{N}_$]*/u)
   if (!word) return null
-  const method = prefix.slice(0, word.from - active.start).endsWith('.')
-  const availableFunctions = functions.filter((fn) => !method || fn.methodSignature)
+  const receiver = prefix.slice(0, word.from - offset)
+  const method = receiver.endsWith('.')
+  const date = /(?:\$now|\b(?:now|add|addDays|startOf|fromUnix|parseDate|toIso)\([^()]*\))\.$/u.test(receiver)
+  const availableFunctions = functions.filter((fn) => !method || (fn.methodSignature &&
+    (!date || (fn.group === 'Dates' && !['today', 'fromUnix'].includes(fn.name)))))
   const parent = path?.[1]
   const suffix = path?.[2]
   if (parent && suffix) {

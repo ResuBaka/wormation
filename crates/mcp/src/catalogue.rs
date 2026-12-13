@@ -89,9 +89,15 @@ impl ServerHandler for Mcp {
                     include_str!("expressions.txt"),
                     wormation_expr::FUNCTIONS
                         .iter()
-                        .map(|function| function.signature)
+                        .map(|f| format!(
+                            "{} → {}: {} Example: {}",
+                            f.signature,
+                            f.result_type(),
+                            f.description,
+                            f.example()
+                        ))
                         .collect::<Vec<_>>()
-                        .join(", "),
+                        .join("\n"),
                 ),
             )
         } else if let Some(kind) = uri.strip_prefix(NODE_TYPE) {

@@ -145,6 +145,11 @@
     "kind": "core.mapFields"
   },
   {
+    "category": "Data",
+    "icon": "sigma",
+    "kind": "core.math"
+  },
+  {
     "category": "Flow",
     "icon": "merge",
     "kind": "core.merge"
@@ -200,6 +205,11 @@
     "kind": "core.readCsv"
   },
   {
+    "category": "Data",
+    "icon": "regex",
+    "kind": "core.regex"
+  },
+  {
     "category": "Network",
     "icon": "reply",
     "kind": "core.respond"
@@ -238,6 +248,11 @@
     "category": "Data",
     "icon": "file",
     "kind": "core.textFile"
+  },
+  {
+    "category": "Data",
+    "icon": "case-sensitive",
+    "kind": "core.transformText"
   },
   {
     "category": "Flow",

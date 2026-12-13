@@ -106,8 +106,12 @@ pub fn collect_refs(expression: &str, nodes: &mut NodeReferences) -> Result<(), 
     Ok(())
 }
 
-pub fn evaluate(source: &str, scope: &Scope<'_>) -> Result<Value, ExprError> {
-    CompiledExpression::parse(source)?.evaluate(scope)
+pub fn evaluate(
+    source: &str,
+    scope: &Scope<'_>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Value, ExprError> {
+    CompiledExpression::parse(source)?.evaluate_at(scope, now)
 }
 
 /// A single bounded expression reused across a batch, with fresh work limits per item.
@@ -119,7 +123,16 @@ impl<'a> CompiledExpression<'a> {
     }
 
     pub fn evaluate(&self, scope: &Scope<'_>) -> Result<Value, ExprError> {
+        self.evaluate_at(scope, chrono::Utc::now())
+    }
+
+    pub(crate) fn evaluate_at(
+        &self,
+        scope: &Scope<'_>,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Value, ExprError> {
         Eval {
+            now,
             scope,
             work: &mut Work::default(),
             element: None,
@@ -153,6 +166,7 @@ impl Work {
 }
 
 struct Eval<'a, 's, 'w> {
+    now: chrono::DateTime<chrono::Utc>,
     scope: &'a Scope<'s>,
     work: &'w mut Work,
     element: Option<(&'a Value, usize)>,
@@ -193,7 +207,7 @@ impl Eval<'_, '_, '_> {
             Expr::Variable("$json") => return self.copy(self.scope.json),
             Expr::Variable("$vars") => return self.copy(self.scope.variables),
             Expr::Variable("$input") => return self.copy_items(self.scope.input),
-            Expr::Variable("$now") => chrono::Utc::now().to_rfc3339().into(),
+            Expr::Variable("$now") => self.now.to_rfc3339().into(),
             Expr::Variable("$itemIndex") => self.scope.item_index.into(),
             Expr::Variable("$value") => {
                 let (value, _) = self.element.ok_or_else(|| missing_element("$value"))?;
@@ -273,7 +287,7 @@ impl Eval<'_, '_, '_> {
                         .map(|arg| self.evaluate(arg))
                         .collect::<Result<Vec<_>, _>>()?,
                 );
-                functions::call(name, &values)?
+                functions::call(name, &values, self.now)?
             }
         };
         self.work.charge(&result)?;
@@ -294,6 +308,7 @@ impl Eval<'_, '_, '_> {
         for (index, item) in items.into_iter().enumerate() {
             self.work.step()?;
             let result = Eval {
+                now: self.now,
                 scope: self.scope,
                 work: self.work,
                 element: Some((&item, index)),

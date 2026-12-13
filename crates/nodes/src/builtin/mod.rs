@@ -8,6 +8,7 @@ mod compare_datasets;
 mod compute_metrics;
 mod conditional;
 mod conversation;
+mod data_ops;
 mod document_chunks;
 mod document_transform;
 mod faker;
@@ -68,6 +69,13 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(transform::SplitOut));
     registry.register(Arc::new(transform::Aggregate));
     registry.register(Arc::new(compute_metrics::ComputeMetrics));
+    for node in [
+        data_ops::DataOp::Text,
+        data_ops::DataOp::Math,
+        data_ops::DataOp::Regex,
+    ] {
+        registry.register(Arc::new(node));
+    }
     registry.register(Arc::new(transform::Sort));
     registry.register(Arc::new(transform::Limit));
     registry.register(Arc::new(transform::Deduplicate));

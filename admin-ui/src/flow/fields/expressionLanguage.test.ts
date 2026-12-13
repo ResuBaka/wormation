@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ExpressionFunctionSchema } from '@/gen/wormation/v1/flow_pb'
-import { expressionCompletion } from './expressionLanguage'
+import { activeCall, expressionCompletion, firstArgument } from './expressionLanguage'
 
 const functions = [
   create(ExpressionFunctionSchema, {
@@ -17,6 +17,21 @@ const functions = [
 ]
 
 describe('Expression function completion', () => {
+  it('selects the complete first argument of inserted examples', () => {
+    const example = 'chunk(["a,b", 2], 2)'
+    const { start, end } = firstArgument(example)
+    expect(example.slice(start, end)).toBe('["a,b", 2]')
+  })
+  it('tracks the active parameter across nested method calls, arrays and quoted commas', () => {
+    const add = create(ExpressionFunctionSchema, {
+      name: 'add', methodSignature: 'add(amount, unit, timezone?)', group: 'Dates',
+      parameters: [{ label: 'date' }, { label: 'amount' }, { label: 'unit', choices: ['minutes', 'days'] }],
+    })
+    const hint = activeCall('$now.startOf("day").add(length(["a,b", 2]), "min', [add])
+    expect(hint?.parameter?.label).toBe('unit')
+    expect(hint?.argument).toBe('"min')
+    expect(hint?.signature).toBe(add.methodSignature)
+  })
   it.each([
     ['{{ toJ| }}', '{{ toJson(|) }}'],
     ['{{ upper(toJ|) }}', '{{ upper(toJson(|)) }}'],

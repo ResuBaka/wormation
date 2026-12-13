@@ -14,6 +14,7 @@ mod document_conversion;
 mod document_retrieval;
 mod durable_approvals;
 mod dynamic_subflows;
+mod expression_dates;
 mod file_conversion;
 mod flow_packages;
 mod interactive_debug;

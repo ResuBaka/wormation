@@ -26,6 +26,30 @@ order, independently of `$itemIndex`. Both return `null` for empty input.
 Paths use `.field`, `[0]` and `["field with spaces"]`.
 Missing fields evaluate to `null` rather than failing.
 
+== Relative dates and editor help
+
+Choose *Help* or press F1 in an expression. Search for `15 minutes ago` and insert the recipe at the selection.
+Ctrl+Space suggests functions and units. In the expanded editor, use Ctrl+F (Command+F on macOS) to search.
+Preview shows the current sample and result type. *Go to error* selects a failing placeholder when its range is known.
+
+[source]
+----
+{{ $now.add(-15, "minutes") }}
+{{ add($now, 2, "hours") }}
+{{ $now.startOf("month", "Europe/Berlin").add(1, "month", "Europe/Berlin") }}
+{{ diff($now, $json.createdAt, "minutes") > 30 }}
+{{ fromUnix(-1, "milliseconds").toUnix() }}
+----
+
+`$now`, `now()` and `today()` share an instant within a render. A new preview reads a fresh clock.
+`add` accepts signed integer milliseconds, seconds, minutes and hours as elapsed time.
+Days, weeks, months and years preserve local wall time; months and years clamp to the last valid day.
+`startOf` accepts day, week (Monday), month and year. Both functions accept singular and plural units.
+Use the next boundary as an exclusive upper limit. Supply an IANA zone at each step (default UTC).
+Offsets identify instants; ambiguous or nonexistent local times are rejected.
+`diff` subtracts its second date from its first. Unix units are `seconds` (default) or `milliseconds`;
+conversion to integers floors toward negative infinity. No unit guessing takes place.
+
 == Operators and functions
 
 Expressions support number, string, Boolean, null, array, and object literals. Use arithmetic (`+`, `-`, `*`, `/`, `%`), comparisons, `&&`, `||`, `!`, `??`, and the conditional operator `condition ? yes : no`.

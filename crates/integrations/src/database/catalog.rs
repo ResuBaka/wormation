@@ -62,7 +62,8 @@ async fn catalog_entries(
             let sql = match (namespace, relation) {
                 (Some(_), Some(_)) => concat!(
                     "SELECT a.attname::text AS name, pg_catalog.format_type(a.atttypid,a.atttypmod),
-                            NOT a.attnotnull, a.atthasdef, (a.attgenerated <> '' OR a.attidentity <> '')
+                            NOT a.attnotnull, (a.atthasdef OR a.attidentity = 'd'),
+                            (a.attgenerated <> '' OR a.attidentity = 'a')
                      FROM pg_catalog.pg_attribute a
                      JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
                      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -149,8 +150,9 @@ async fn catalog_entries(
                         name: name.clone(),
                         native_type: row.try_get(1)?,
                         nullable: row.try_get::<String, _>(2)? == "YES",
-                        has_default: row.try_get::<i64, _>(3)? != 0,
-                        generated: extra.contains("auto_increment") || extra.contains(" generated"),
+                        has_default: row.try_get::<i64, _>(3)? != 0
+                            || extra.contains("auto_increment"),
+                        generated: extra.contains(" generated"),
                     })
                 } else {
                     None

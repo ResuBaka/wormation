@@ -1,4 +1,6 @@
+mod managers;
 use std::{collections::BTreeMap, time::Duration};
+use wormation_db::secret_managers;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::DateTime;
@@ -310,12 +312,15 @@ impl CredentialService for CredentialApi {
             }
             None => None,
         };
-        let references = req.external_fields.into_iter().collect();
+        let managed = managers::bindings(&principal, req.managed_fields)?;
+        let references: wormation_credentials::ExternalFields =
+            req.external_fields.into_iter().collect();
+        let sources = managers::validation_sources(&references, &managed)?;
         let (mut public_meta, secrets) = kind
             .split_with_options(
                 req.fields.into_iter().collect(),
                 true,
-                &references,
+                &sources,
                 oauth_app.is_some(),
             )
             .map_err(invalid_field)?;
@@ -345,6 +350,7 @@ impl CredentialService for CredentialApi {
                 inbound_verifier: verifier.as_deref(),
             },
             &references,
+            &managed,
             oauth_app.as_ref().map(|app| app.id),
         )
         .await
@@ -381,17 +387,20 @@ impl CredentialService for CredentialApi {
         let name = validate_name(&req.name)?;
         let key = self.key()?;
         let key_id = key.id();
-        let references = req.external_fields.into_iter().collect();
+        let managed = managers::bindings(&principal, req.managed_fields)?;
+        let references: wormation_credentials::ExternalFields =
+            req.external_fields.into_iter().collect();
+        let sources = managers::validation_sources(&references, &managed)?;
         let (mut public_meta, secrets) = kind
             .split_with_options(
                 req.fields.into_iter().collect(),
                 false,
-                &references,
+                &sources,
                 current.oauth_app_id.is_some(),
             )
             .map_err(invalid_field)?;
         if let Some(expected) = req.replace_secrets_at {
-            if !req.name.is_empty() || !public_meta.is_empty() || !references.is_empty() {
+            if !req.name.is_empty() || !public_meta.is_empty() || !sources.is_empty() {
                 return Err(Status::invalid_argument(
                     "only secret fields can be supplied when replacing secrets",
                 ));
@@ -411,6 +420,7 @@ impl CredentialService for CredentialApi {
             {
                 if secrets.get(field.name).is_none()
                     && !current.external_fields.0.contains_key(field.name)
+                    && !current.managed_fields.0.contains_key(field.name)
                 {
                     return Err(invalid_field(Error::RequiredField(field.name)));
                 }
@@ -463,6 +473,7 @@ impl CredentialService for CredentialApi {
                 public: &public_meta,
                 inbound_verifier: verifier.as_deref(),
                 references: &references,
+                managed: &managed,
             },
         )
         .await
@@ -573,7 +584,7 @@ impl CredentialService for CredentialApi {
         &self,
         req: Request<pb::TestDraftCredentialRequest>,
     ) -> Result<Response<pb::TestDraftCredentialResponse>, Status> {
-        let principal = auth::principal(&req)?;
+        let principal = auth::principal(&req)?.clone();
         let tenant = principal.tenant_id;
         let input = req.into_inner();
         let kind = descriptor::by_id(&input.r#type)
@@ -612,12 +623,15 @@ impl CredentialService for CredentialApi {
             }
         };
         let key = self.key()?;
-        let references = input.external_fields.into_iter().collect();
+        let managed = managers::bindings(&principal, input.managed_fields)?;
+        let references: wormation_credentials::ExternalFields =
+            input.external_fields.into_iter().collect();
+        let sources = managers::validation_sources(&references, &managed)?;
         let (mut public_meta, secrets) = kind
             .split_with_options(
                 input.fields.into_iter().collect(),
                 current.is_none(),
-                &references,
+                &sources,
                 current.as_ref().is_some_and(|c| c.oauth_app_id.is_some()),
             )
             .map_err(invalid_field)?;
@@ -641,6 +655,8 @@ impl CredentialService for CredentialApi {
             kind: kind.id.into(),
             public_meta,
             external_fields: references,
+            managed_fields: managed,
+            probe: None,
         };
         credential_jobs::draft_test(
             pool,
@@ -914,6 +930,91 @@ impl CredentialService for CredentialApi {
         Ok(Response::new(ReceiverStream::new(receive)))
     }
 
+    async fn list_secret_managers(
+        &self,
+        req: Request<pb::ListSecretManagersRequest>,
+    ) -> Result<Response<pb::ListSecretManagersResponse>, Status> {
+        let p = auth::principal(&req)?;
+        managers::admin(p)?;
+        let managers = secret_managers::list(&self.state.pool, p.tenant_id)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(managers::metadata)
+            .collect();
+        let references = secret_managers::references(&self.state.pool, p.tenant_id)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(|r| pb::ManagedSecret {
+                id: r.id.to_string(),
+                manager_id: r.manager_id.to_string(),
+                path: r.path,
+                key: r.field_key,
+                label: r.label,
+                usage: r.usage,
+            })
+            .collect();
+        Ok(Response::new(pb::ListSecretManagersResponse {
+            managers,
+            references,
+        }))
+    }
+    async fn save_secret_manager(
+        &self,
+        req: Request<pb::SaveSecretManagerRequest>,
+    ) -> Result<Response<pb::SaveSecretManagerResponse>, Status> {
+        let p = auth::principal(&req)?.clone();
+        managers::admin(&p)?;
+        let (c, _) = self.prepare(p.tenant_id, req.into_inner()).await?;
+        let row = secret_managers::save(&self.state.pool, p.tenant_id, &c)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| {
+                Status::aborted("Name already in use or settings changed. Reload and retry.")
+            })?;
+        super::audit(&self.state.pool, &p, "secret_manager.save", Some(row.id)).await;
+        Ok(Response::new(pb::SaveSecretManagerResponse {
+            manager: Some(managers::metadata(row)),
+        }))
+    }
+    async fn delete_secret_manager(
+        &self,
+        req: Request<pb::DeleteSecretManagerRequest>,
+    ) -> Result<Response<pb::DeleteSecretManagerResponse>, Status> {
+        let p = auth::principal(&req)?;
+        managers::admin(p)?;
+        let r = req.get_ref();
+        let id = parse_id(&r.id)?;
+        if !secret_managers::delete(&self.state.pool, p.tenant_id, id, r.revision, r.reference)
+            .await
+            .map_err(db_err)?
+        {
+            return Err(Status::failed_precondition(
+                "Still in use or changed. Reload and check references.",
+            ));
+        }
+        super::audit(
+            &self.state.pool,
+            p,
+            if r.reference {
+                "secret_reference.delete"
+            } else {
+                "secret_manager.delete"
+            },
+            Some(id),
+        )
+        .await;
+        Ok(Response::new(pb::DeleteSecretManagerResponse {}))
+    }
+    async fn check_secret_manager(
+        &self,
+        req: Request<pb::CheckSecretManagerRequest>,
+    ) -> Result<Response<pb::CheckSecretManagerResponse>, Status> {
+        let p = auth::principal(&req)?.clone();
+        managers::admin(&p)?;
+        Ok(Response::new(self.probe(&p, req.into_inner()).await?))
+    }
     async fn list_o_auth_apps(
         &self,
         req: Request<pb::ListOAuthAppsRequest>,
@@ -956,12 +1057,18 @@ impl CredentialService for CredentialApi {
             tenant: principal.tenant_id,
             credential: Uuid::new_v4(),
         };
+        let managed = managers::oauth(
+            &principal,
+            input.managed_fields,
+            &input.client_secret,
+            input.external_secret_alias.as_deref(),
+        )?;
         let (sealed_fields, external_fields) = build_oauth_app_secret(
             key,
             address,
             &input.client_secret,
             input.external_secret_alias.as_deref(),
-            true,
+            managed.is_empty(),
         )?;
         let app = oauth_apps::create(
             &self.state.pool,
@@ -974,6 +1081,7 @@ impl CredentialService for CredentialApi {
                 key_id: &key_id,
                 sealed_fields: &sealed_fields,
                 external_fields: &external_fields,
+                managed: &managed,
                 public_meta: &BTreeMap::new(),
             },
         )
@@ -1009,7 +1117,10 @@ impl CredentialService for CredentialApi {
         let key = self.key()?;
         let key_id = key.id();
         if let Some(expected) = input.replace_secrets_at {
-            if !input.name.trim().is_empty() || input.external_secret_alias.is_some() {
+            if !input.name.trim().is_empty()
+                || input.external_secret_alias.is_some()
+                || !input.managed_fields.is_empty()
+            {
                 return Err(Status::invalid_argument(
                     "only the client secret can be supplied when replacing secrets",
                 ));
@@ -1045,6 +1156,12 @@ impl CredentialService for CredentialApi {
             }));
         }
         let name = validate_name(&input.name)?;
+        let managed = managers::oauth(
+            &principal,
+            input.managed_fields,
+            &input.client_secret,
+            input.external_secret_alias.as_deref(),
+        )?;
         let (sealed_fields, external_fields) = build_oauth_app_secret(
             key,
             address,
@@ -1063,6 +1180,7 @@ impl CredentialService for CredentialApi {
                 key_id: &key_id,
                 fields: &sealed_fields,
                 references: &external_fields,
+                managed: &managed,
             },
         )
         .await
@@ -1214,8 +1332,10 @@ fn require_flow_usage(principal: &auth::Principal) -> Result<(), Status> {
 
 fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
     use credential_inventory::{OAuthStatus, SecretStorage};
-    let storage =
-        SecretStorage::from_sources(row.has_sealed_fields, !row.external_fields.0.is_empty());
+    let storage = SecretStorage::from_sources(
+        row.has_sealed_fields,
+        !row.external_fields.0.is_empty() || !row.managed_fields.0.is_empty(),
+    );
     let oauth_status = OAuthStatus::from_tokens(
         &row.kind,
         row.has_oauth_access_token,
@@ -1230,6 +1350,7 @@ fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
         updated_at: row.updated_at.to_rfc3339(),
         encryption_key_mismatch: row.has_sealed_fields
             && key_id.is_some_and(|key_id| row.key_id != key_id),
+        managed_fields: managers::output(row.managed_fields.0),
         external_fields: row.external_fields.0.into_iter().collect(),
         secret_storage: match storage {
             SecretStorage::Local => pb::CredentialSecretStorage::Local,
@@ -1299,8 +1420,10 @@ fn build_oauth_app_secret(
 
 fn oauth_app_to_pb(row: oauth_apps::Metadata, key_id: Option<&str>) -> pb::OAuthApp {
     use credential_inventory::SecretStorage;
-    let storage =
-        SecretStorage::from_sources(row.has_sealed_fields, !row.external_fields.0.is_empty());
+    let storage = SecretStorage::from_sources(
+        row.has_sealed_fields,
+        !row.external_fields.0.is_empty() || !row.managed_fields.0.is_empty(),
+    );
     pb::OAuthApp {
         id: row.id.to_string(),
         provider_id: row.provider_id,
@@ -1313,6 +1436,7 @@ fn oauth_app_to_pb(row: oauth_apps::Metadata, key_id: Option<&str>) -> pb::OAuth
             SecretStorage::None => pb::CredentialSecretStorage::None,
         }
         .into(),
+        managed_fields: managers::output(row.managed_fields.0),
         external_fields: row.external_fields.0.into_iter().collect(),
         encryption_key_mismatch: row.has_sealed_fields
             && key_id.is_some_and(|key_id| row.key_id != key_id),
@@ -1555,6 +1679,7 @@ mod tests {
                     r#type: oauth::AUTHORIZATION_CODE.into(),
                     fields: HashMap::new(),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     credential_id: None,
                     preset_id: None,
                 },
@@ -1571,6 +1696,7 @@ mod tests {
                     r#type: "webhookBearer".into(),
                     fields: HashMap::from([("token".into(), "a-long-webhook-secret".into())]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     credential_id: None,
                     preset_id: None,
                 },
@@ -1591,6 +1717,7 @@ mod tests {
                         ("testPath".into(), "/v1/me".into()),
                     ]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     credential_id: None,
                     preset_id: None,
                 },
@@ -1651,6 +1778,7 @@ mod tests {
                         "https://other.example.invalid".into(),
                     )]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     credential_id: Some(address.credential.to_string()),
                     preset_id: None,
                 },
@@ -1666,6 +1794,7 @@ mod tests {
                     r#type: "httpBearer".into(),
                     fields: HashMap::from([("testPath".into(), "/check".into())]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     credential_id: Some(address.credential.to_string()),
                     preset_id: None,
                 },
@@ -1681,6 +1810,7 @@ mod tests {
                     r#type: "httpBearer".into(),
                     fields: HashMap::from([("testPath".into(), "/check".into())]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     credential_id: Some(address.credential.to_string()),
                     preset_id: None,
                 },
@@ -1767,6 +1897,7 @@ mod tests {
                         ("token".into(), "secret".into()),
                     ]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     preset_id: Some("google-calendar".into()),
                     oauth_app_id: None,
                 },
@@ -1800,6 +1931,7 @@ mod tests {
                         ),
                     ]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     preset_id: Some("google-calendar".into()),
                     oauth_app_id: None,
                 },
@@ -1830,6 +1962,207 @@ mod tests {
         assert_eq!(
             pairs.get("code_challenge_method").map(String::as_str),
             Some("S256")
+        );
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn managed_fields_are_atomic_tenant_bound_and_rotatable(pool: PgPool) {
+        let tenant_id = DEFAULT_TENANT_ID;
+        let user = users::create(
+            &pool,
+            tenant_id,
+            "oauth-app@example.invalid",
+            "OAuth Admin",
+            "unused",
+        )
+        .await
+        .unwrap();
+        let key = OpenKey::generate();
+        let redirect = url::Url::parse("https://wormation.example.test/oauth/callback").unwrap();
+        let api = CredentialApi::new(AppState {
+            pool: pool.clone(),
+            registry: wormation_nodes::Registry::with_builtins(&Default::default()),
+            plugins: Default::default(),
+            events: wormation_app::events::RunEvents::start(pool.clone()),
+            login_limiter: Arc::new(wormation_auth::RateLimiter::new(
+                10,
+                Duration::from_secs(60),
+            )),
+            credential_key: Some(Arc::new(key.public())),
+            oauth_redirect: Some(redirect),
+            oidc: None,
+            public_url: None,
+            webhook_max_body_bytes: 1024,
+            editor_trace_detail: false,
+            webhook_auth_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+            github_signing_keys: Default::default(),
+            node_preview_slots: Arc::new(tokio::sync::Semaphore::new(1)),
+        });
+        let principal = auth::Principal {
+            user_id: Some(user.id),
+            tenant_id,
+            email: user.email.clone(),
+            display_name: user.display_name.clone(),
+            api_token: None,
+            role: wormation_auth::Role::Admin,
+            super_admin: false,
+        };
+        fn req<T>(body: T, principal: &auth::Principal) -> Request<T> {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(principal.clone());
+            req
+        }
+
+        let draft = pb::SaveSecretManagerRequest {
+            manager: Some(pb::SecretManager {
+                name: "Production".into(),
+                origin: "https://bao.example.test".into(),
+                provider: "openbao".into(),
+                mount: "secret".into(),
+                ..Default::default()
+            }),
+            secret: "sentinel-login".into(),
+            ..Default::default()
+        };
+        let mut editor = principal.clone();
+        editor.role = wormation_auth::Role::Editor;
+        assert_eq!(
+            api.save_secret_manager(req(draft.clone(), &editor))
+                .await
+                .unwrap_err()
+                .code(),
+            tonic::Code::PermissionDenied
+        );
+        let m = api
+            .save_secret_manager(req(draft, &principal))
+            .await
+            .unwrap()
+            .into_inner()
+            .manager
+            .unwrap();
+        let id = parse_id(&m.id).unwrap();
+        let mut changed = m.clone();
+        changed.origin = "https://other.invalid".into();
+        assert!(
+            api.save_secret_manager(req(
+                pb::SaveSecretManagerRequest {
+                    manager: Some(changed),
+                    ..Default::default()
+                },
+                &principal
+            ))
+            .await
+            .is_err()
+        );
+        let fields = HashMap::from([(
+            "token".into(),
+            pb::ManagedSecret {
+                manager_id: m.id.clone(),
+                path: "orders/api".into(),
+                key: "token".into(),
+                label: "Orders".into(),
+                ..Default::default()
+            },
+        )]);
+        let input = pb::CreateCredentialRequest {
+            name: "Orders".into(),
+            r#type: "httpBearer".into(),
+            fields: HashMap::from([("origin".into(), "https://orders.example.test".into())]),
+            managed_fields: fields.clone(),
+            ..Default::default()
+        };
+        let forged = pb::TestDraftCredentialRequest {
+            r#type: input.r#type.clone(),
+            fields: input.fields.clone(),
+            managed_fields: fields,
+            ..Default::default()
+        };
+        assert_eq!(
+            api.test_draft_credential(req(forged, &editor))
+                .await
+                .unwrap_err()
+                .code(),
+            tonic::Code::PermissionDenied
+        );
+        let cred = api
+            .create_credential(req(input, &principal))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        let rid = parse_id(&cred.managed_fields["token"].id).unwrap();
+        assert_eq!(
+            cred.secret_storage,
+            pb::CredentialSecretStorage::External as i32
+        );
+        assert!(
+            secret_managers::lookup(&pool, Uuid::new_v4(), rid)
+                .await
+                .is_err()
+        );
+        assert!(
+            !secret_managers::delete(&pool, tenant_id, rid, 0, true)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !secret_managers::delete(&pool, tenant_id, id, 1, false)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            secret_managers::references(&pool, tenant_id).await.unwrap()[0].usage,
+            vec!["Orders"]
+        );
+        let next = OpenKey::generate();
+        credentials::rotate(&pool, &key, &next).await.unwrap();
+        let c = secret_managers::get(&pool, tenant_id, id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            next.open_fields(
+                Address {
+                    tenant: tenant_id,
+                    credential: id
+                },
+                &c.sealed_fields.0
+            )
+            .unwrap()
+            .get("secret"),
+            Some("sentinel-login")
+        );
+        let updated = api
+            .update_credential(req(
+                pb::UpdateCredentialRequest {
+                    id: cred.id,
+                    external_fields: HashMap::from([("token".into(), "file-token".into())]),
+                    ..Default::default()
+                },
+                &principal,
+            ))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert!(updated.managed_fields.is_empty());
+        assert!(
+            secret_managers::delete(&pool, tenant_id, rid, 0, true)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !secret_managers::delete(&pool, tenant_id, id, 1, false)
+                .await
+                .unwrap()
+        );
+        assert!(
+            secret_managers::delete(&pool, tenant_id, id, c.config.revision, false)
+                .await
+                .unwrap()
         );
     }
 
@@ -1889,6 +2222,7 @@ mod tests {
                     name: "Workspace Google".into(),
                     client_id: "google-app-cid".into(),
                     client_secret: "google-app-secret".into(),
+                    managed_fields: Default::default(),
                     external_secret_alias: None,
                 },
                 &principal,
@@ -1920,6 +2254,7 @@ mod tests {
                         ("clientSecret".into(), "should-not-be-here".into()),
                     ]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     preset_id: Some("google-calendar".into()),
                     oauth_app_id: Some(app.id.clone()),
                 },
@@ -1951,6 +2286,7 @@ mod tests {
                         ),
                     ]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     preset_id: Some("google-calendar".into()),
                     oauth_app_id: Some(app.id.clone()),
                 },
@@ -2081,6 +2417,7 @@ mod tests {
                         ("token".into(), "secret".into()),
                     ]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     preset_id: None,
                     oauth_app_id: None,
                 },
@@ -2116,6 +2453,7 @@ mod tests {
                         ("clientSecret".into(), "csec".into()),
                     ]),
                     external_fields: HashMap::new(),
+                    managed_fields: Default::default(),
                     preset_id: Some("google-calendar".into()),
                     oauth_app_id: None,
                 },

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ManagedSecretPicker from '@/components/ManagedSecretPicker.vue'
+import type { ManagedSecret } from '@/gen/wormation/v1/credential_pb'
 import { Activity, Check, Copy, ExternalLink, KeyRound } from '@lucide/vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 
@@ -47,8 +49,9 @@ const useOAuthApp = ref(false)
 const oauthAppId = ref<string>()
 const scopeChoice = ref<string>(CUSTOM_SCOPE)
 const values = ref<Record<string, string>>({})
+const managedFields = ref<Record<string, ManagedSecret | undefined>>({})
 const externalFields = ref<Record<string, string>>({})
-const sources = ref<Record<string, 'sealed' | 'external'>>({})
+const sources = ref<Record<string, 'sealed' | 'external' | 'managed'>>({})
 const dirty = ref(false)
 const error = ref('')
 const loading = ref(false)
@@ -83,7 +86,8 @@ const selectorValue = computed(() => presetId.value ? `preset:${presetId.value}`
 const replacingSecrets = computed(() => activeCredential.value?.encryptionKeyMismatch ?? false)
 const sourceOptions = [
   { value: 'sealed', label: 'Stored in Wormation' },
-  { value: 'external', label: 'External secret alias' },
+  { value: 'managed', label: 'Secret manager' },
+  { value: 'external', label: 'Deployment alias' },
 ]
 const editableFields = computed(() => selected.value?.fields.filter((field) => !replacingSecrets.value || field.secret) ?? [])
 const presetFixedFieldNames = computed(() => new Set(Object.keys(selectedPreset.value?.fixedFields ?? {})))
@@ -199,6 +203,7 @@ function applyPresetDefaults(preset: CredentialPreset) {
   typeId.value = preset.credentialType
   values.value = { ...preset.defaultFields, ...preset.fixedFields }
   externalFields.value = {}
+  managedFields.value = {}
   sources.value = {}
   if (preset.scopeOptions.length) {
     const initial = preset.defaultFields.scope || preset.scopeOptions[0]?.value || ''
@@ -239,6 +244,8 @@ watch(open, async (visible, _, cleanup) => {
   values.value = { ...props.credential?.publicMeta }
   externalFields.value = { ...props.credential?.externalFields }
   sources.value = {}
+  managedFields.value = { ...props.credential?.managedFields }
+  for (const field of Object.keys(managedFields.value)) sources.value[field] = 'managed'
   for (const field of Object.keys(externalFields.value)) sources.value[field] = 'external'
   scopeChoice.value = CUSTOM_SCOPE
   dirty.value = false
@@ -290,6 +297,7 @@ function chooseSelection(selection: string | undefined) {
     scopeChoice.value = CUSTOM_SCOPE
     values.value = {}
     externalFields.value = {}
+  managedFields.value = {}
     sources.value = {}
     typeId.value = selection.slice('type:'.length)
   }
@@ -322,7 +330,7 @@ function chooseScopeOption(choice: string | undefined) {
 }
 
 function changeSource(field: string, value?: string) {
-  if (value !== 'sealed' && value !== 'external') return
+  if (value !== 'sealed' && value !== 'external' && value !== 'managed') return
   resetTest()
   dirty.value = true
   sources.value[field] = value
@@ -362,7 +370,7 @@ function buildDraftPayload() {
   const fields = Object.fromEntries(editableFields.value.flatMap((field) => {
     if (usingOAuthApp.value && (field.name === 'clientId' || field.name === 'clientSecret')) return []
     if (credential && fixedFields.has(field.name)) return []
-    if (sources.value[field.name] === 'external') return []
+    if (sources.value[field.name] === 'external' || sources.value[field.name] === 'managed') return []
     const value = values.value[field.name]
     if (credential && field.name === 'protocolVersion'
       && (value ?? '3.1.1') === (credential.publicMeta[field.name] ?? '3.1.1')) return []
@@ -374,7 +382,14 @@ function buildDraftPayload() {
       && sources.value[field] === 'external'
       && alias !== credential?.externalFields[field],
     ))
-  return { fields, externalFields: references }
+  const bindings: Record<string, ManagedSecret> = {}
+  for (const [field, source] of Object.entries(sources.value)) {
+    if (source !== 'managed' || (usingOAuthApp.value && field === 'clientSecret')) continue
+    const r = managedFields.value[field]
+    if (!r) throw new Error('Choose a saved secret or check a new key first.')
+    if (r.id !== credential?.managedFields[field]?.id || !r.id) bindings[field] = r
+  }
+  return { fields, externalFields: references, managedFields: bindings }
 }
 
 async function persistCredential(): Promise<Credential | undefined> {
@@ -434,6 +449,7 @@ async function testConnection(approval?: HostKeyApproval) {
         type: selected.value.type,
         fields: payload.fields,
         externalFields: payload.externalFields,
+        managedFields: payload.managedFields,
         credentialId: credential?.id,
         presetId: credential ? undefined : presetId.value,
       }, options)).jobId
@@ -817,7 +833,13 @@ async function submit() {
             :options="sourceOptions"
             @update:model-value="changeSource(field.name, $event)"
           />
-          <template v-if="sources[field.name] === 'external'">
+          <ManagedSecretPicker
+            v-if="sources[field.name] === 'managed' && !replacingSecrets"
+            v-model="managedFields[field.name]"
+            @update:model-value="resetTest(); dirty=true"
+          />
+          <span v-else-if="sources[field.name] === 'managed'">Secret manager · retained</span>
+          <template v-else-if="sources[field.name] === 'external'">
             <Input
               :id="`credential-${field.name}`"
               :model-value="externalFields[field.name] ?? ''"
@@ -851,7 +873,7 @@ async function submit() {
             :model-value="values[field.name] ?? ''"
             :type="field.secret ? 'password' : 'text'"
             :autocomplete="field.secret ? 'new-password' : 'off'"
-            :required="!!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
+            :required="!!activeCredential?.managedFields[field.name] || !!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
             :disabled="!!activeCredential && fixedFields.has(field.name)"
             :placeholder="activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
             @update:model-value="setFieldValue(field.name, String($event))"

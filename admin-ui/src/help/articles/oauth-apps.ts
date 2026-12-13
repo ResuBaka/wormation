@@ -7,7 +7,7 @@ export default {
       title: 'Add a reusable OAuth app',
       steps: [
         'Copy the OAuth callback URL shown at the top of the page and register it as an authorized redirect URI in your provider’s developer console (such as Google Cloud Console or GitHub Developer Settings).',
-        'Select New OAuth app, choose the provider, enter a recognizable name, and paste the Client ID and Client secret (or choose an External secret alias configured by your deployment operator).',
+        'Select New OAuth app, choose the provider, enter a recognizable name, and paste the Client ID and Client secret (or choose Secret manager to select a KV v2 key, or Deployment alias for an operator-managed file).',
         'Save the OAuth app. When creating a matching service credential in Credentials or the Flow editor, Wormation selects the app automatically so you only choose scopes and click Save & Connect.',
       ],
     },

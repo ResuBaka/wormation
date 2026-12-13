@@ -44,6 +44,7 @@ async fn external_alias_replaces_a_sealed_field_and_can_switch_back(pool: PgPool
         &pool,
         address,
         credentials::Changes {
+            managed: &Default::default(),
             name: "",
             key_id: &key_id,
             fields: &BTreeMap::new(),

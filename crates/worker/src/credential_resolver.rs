@@ -110,6 +110,12 @@ impl Resolver<'_> {
                 .open_fields(address, &encrypted.sealed_fields.0)
                 .map_err(|_| ResolveError::Invalid)?;
         }
+        secrets.extend(
+            self.managed(crate::managed::approved(
+                encrypted.metadata.managed_fields.0,
+            ))
+            .await?,
+        );
         let refs = &encrypted.metadata.external_fields.0;
         if !refs.is_empty() {
             secrets.extend(self.services.external.resolve(address.tenant, refs).await?);
@@ -154,6 +160,10 @@ impl Resolver<'_> {
                 .open_fields(app_address, &app.sealed_fields.0)
                 .map_err(|_| ResolveError::Invalid)?;
         }
+        app_secrets.extend(
+            self.managed(crate::managed::approved(app.metadata.managed_fields.0))
+                .await?,
+        );
         if !app.metadata.external_fields.0.is_empty() {
             app_secrets.extend(
                 self.services
@@ -174,6 +184,7 @@ impl Resolver<'_> {
         public_override: wormation_credentials::PublicMeta,
         sealed_override: SecretFields,
         external_override: wormation_credentials::ExternalFields,
+        managed_override: wormation_db::secret_managers::Bindings,
     ) -> Result<Resolved, ResolveError> {
         let mut credential = match credential_id {
             Some(id) => {
@@ -200,6 +211,7 @@ impl Resolver<'_> {
                 }
                 if sealed_override.get("clientSecret").is_some()
                     || external_override.contains_key("clientSecret")
+                    || managed_override.contains_key("clientSecret")
                 {
                     secrets.remove("accessToken");
                     secrets.remove("expiresAt");
@@ -208,6 +220,16 @@ impl Resolver<'_> {
                 for field in sealed_override.keys() {
                     effective_external.remove(field);
                 }
+                let mut managed = crate::managed::approved(encrypted.metadata.managed_fields.0);
+                managed.retain(|field, _| {
+                    sealed_override.get(field).is_none() && !external_override.contains_key(field)
+                });
+                for field in managed_override.keys() {
+                    effective_external.remove(field);
+                    secrets.remove(field);
+                }
+                managed.extend(managed_override);
+                secrets.extend(self.managed(managed).await?);
                 for field in external_override.keys() {
                     secrets.remove(field);
                 }
@@ -235,6 +257,7 @@ impl Resolver<'_> {
             }
             None => {
                 let mut secrets = SecretFields::default();
+                secrets.extend(self.managed(managed_override).await?);
                 if !external_override.is_empty() {
                     secrets.extend(
                         self.services

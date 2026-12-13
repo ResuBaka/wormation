@@ -314,7 +314,7 @@ fn parse_fields(payload: Option<Value>) -> Result<SecretFields, ResolveError> {
     ))
 }
 
-fn vault_path(path: &str) -> bool {
+pub fn vault_path(path: &str) -> bool {
     path.len() <= 1024
         && path.split('/').all(|segment| {
             !segment.is_empty()

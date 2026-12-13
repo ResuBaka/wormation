@@ -14,11 +14,12 @@ export default {
     {
       title: 'Check where secrets are stored',
       paragraphs: [
-        'Secret storage shows Stored in Wormation for encrypted values kept in the platform, External secret for values fetched via external aliases, and Mixed when a credential uses both. No secret stored means the credential has neither.',
+        'Secret storage shows Stored in Wormation for encrypted values kept in the platform, External secret for values fetched via a secret manager or deployment alias, and Mixed when a credential uses both. No secret stored means the credential has neither.',
         'The label describes where secrets are kept, regardless of whether they can be read or the connection works. Use the secret storage filter to find credentials with a particular storage source.',
         'OAuth 2 Authorization Code credentials also display a connection badge (Connected, Not connected, or Connected · no refresh token) in Credentials, inside the credential editor, and in node credential pickers.',
       ],
     },
+    { title: 'Use a secret manager', paragraphs: ['For an eligible secret field choose Secret manager. Connect OpenBao or Vault inline, then select an approved label or enter a relative path and key. Check & use verifies access without showing the value. Save to make the reference reusable. Deployment alias remains available for operator-managed files.'] },
     { title: 'Create a credential', steps: ['Select New credential and choose a service preset (such as Google Calendar, Google Drive, YouTube, Todoist, or Home Assistant) or a generic credential type. Creating a credential from a node pre-selects its matching service preset.', 'Enter a recognizable name and the required fields. For OAuth 2 services, copy the displayed callback URL into your provider settings, choose an access scope, and select Save & Connect to authorize inline.', 'For testable types, select Test connection to verify the settings on a worker before closing the dialog.'] },
     { title: 'Update or remove a credential', paragraphs: ['Administrators can use the credential’s actions menu to edit, test, authorize, or delete it, depending on the credential type. Before removing it, check where it is used and switch those flows to a replacement. Credentials belong to the current tenant. Use Environments for non-secret workflow variables.'] },
   ],

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ManagedSecretPicker from '@/components/ManagedSecretPicker.vue'
+import type { ManagedSecret } from '@/gen/wormation/v1/credential_pb'
 import { Check, Copy, KeyRound, Pencil, Plus, Trash2 } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
@@ -29,7 +31,8 @@ const editing = ref<OAuthApp>()
 const formName = ref('')
 const formProvider = ref('google')
 const formClientId = ref('')
-const formSecretSource = ref<'sealed' | 'external'>('sealed')
+const managed = ref<ManagedSecret>()
+const formSecretSource = ref<'sealed' | 'external' | 'managed'>('sealed')
 const formClientSecret = ref('')
 const formExternalAlias = ref('')
 const formError = ref('')
@@ -43,7 +46,8 @@ const providerOptions = computed(() => [
 ])
 const sourceOptions = [
   { value: 'sealed', label: 'Stored in Wormation' },
-  { value: 'external', label: 'External secret alias' },
+  { value: 'managed', label: 'Secret manager' },
+  { value: 'external', label: 'Deployment alias' },
 ]
 const replacingSecrets = computed(() => editing.value?.encryptionKeyMismatch ?? false)
 
@@ -101,7 +105,8 @@ function openDialog(app?: OAuthApp) {
   formProvider.value = app?.providerId ?? providers.value[0]?.id ?? 'google'
   formClientId.value = app?.clientId ?? ''
   const alias = app?.externalFields.clientSecret ?? ''
-  formSecretSource.value = alias ? 'external' : 'sealed'
+  managed.value = app?.managedFields.clientSecret
+  formSecretSource.value = managed.value ? 'managed' : alias ? 'external' : 'sealed'
   formExternalAlias.value = alias
   formClientSecret.value = ''
   formError.value = ''
@@ -109,7 +114,7 @@ function openDialog(app?: OAuthApp) {
 }
 
 function changeSecretSource(source: string | undefined) {
-  if (source !== 'sealed' && source !== 'external') return
+  if (source !== 'sealed' && source !== 'external' && source !== 'managed') return
   formSecretSource.value = source
   formClientSecret.value = ''
   if (source === 'sealed') formExternalAlias.value = ''
@@ -121,6 +126,8 @@ async function submit() {
   formError.value = ''
   try {
     const app = editing.value
+    if (formSecretSource.value === 'managed' && !managed.value) throw new Error('Choose a saved secret or check a new key first.')
+    const managedFields = formSecretSource.value === 'managed' && managed.value ? {clientSecret:managed.value} : undefined
     if (app) {
       if (replacingSecrets.value) {
         await credentialClient.updateOAuthApp({
@@ -133,6 +140,7 @@ async function submit() {
           id: app.id,
           name: formName.value.trim(),
           clientSecret: formSecretSource.value === 'sealed' ? formClientSecret.value : '',
+          managedFields,
           externalSecretAlias: formSecretSource.value === 'external' ? formExternalAlias.value.trim() : undefined,
         })
       }
@@ -143,7 +151,8 @@ async function submit() {
         name: formName.value.trim(),
         clientId: formClientId.value.trim(),
         clientSecret: formSecretSource.value === 'sealed' ? formClientSecret.value : '',
-        externalSecretAlias: formSecretSource.value === 'external' ? formExternalAlias.value.trim() : undefined,
+        managedFields,
+          externalSecretAlias: formSecretSource.value === 'external' ? formExternalAlias.value.trim() : undefined,
       })
       toast.success('OAuth app saved')
     }
@@ -332,7 +341,7 @@ function rowActions(app: OAuthApp): RowAction[] {
         <DialogHeader>
           <DialogTitle>{{ replacingSecrets ? 'Re-enter OAuth app secret' : editing ? 'Edit OAuth app' : 'New OAuth app' }}</DialogTitle>
           <DialogDescription>
-            Client secrets are sealed with the worker encryption key or resolved from an external secret alias.
+            Client secrets are sealed with the worker encryption key or resolved from an secret manager or deployment alias.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -393,8 +402,12 @@ function rowActions(app: OAuthApp): RowAction[] {
               :options="sourceOptions"
               @update:model-value="changeSecretSource"
             />
+            <ManagedSecretPicker
+              v-if="formSecretSource === 'managed' && !replacingSecrets"
+              v-model="managed"
+            />
             <Input
-              v-if="formSecretSource === 'external' && !replacingSecrets"
+              v-else-if="formSecretSource === 'external' && !replacingSecrets"
               id="oauth-app-secret"
               v-model="formExternalAlias"
               required
@@ -409,7 +422,7 @@ function rowActions(app: OAuthApp): RowAction[] {
               v-model="formClientSecret"
               type="password"
               autocomplete="new-password"
-              :required="!editing || replacingSecrets || !!editing.externalFields.clientSecret"
+              :required="!editing || replacingSecrets || !!editing.managedFields.clientSecret || !!editing.externalFields.clientSecret"
               :placeholder="editing && !replacingSecrets ? 'Leave blank to keep current secret' : undefined"
             />
           </div>

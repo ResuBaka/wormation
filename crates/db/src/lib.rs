@@ -33,6 +33,7 @@ pub mod resource_icons;
 pub mod retention;
 pub mod runs;
 pub mod search;
+pub mod secret_managers;
 pub mod sessions;
 pub mod subflows;
 pub mod team;

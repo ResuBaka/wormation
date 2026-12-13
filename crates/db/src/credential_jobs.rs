@@ -8,8 +8,12 @@ use crate::{PgPool, Result, Uuid};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct DraftTestMeta {
+    #[serde(default)]
+    pub probe: Option<crate::secret_managers::Probe>,
     pub kind: String,
     pub public_meta: PublicMeta,
+    #[serde(default)]
+    pub managed_fields: crate::secret_managers::Bindings,
     pub external_fields: ExternalFields,
 }
 

@@ -6,6 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { AuthService } from '../src/gen/wormation/v1/auth_pb'
 import { CredentialSecretStorage, CredentialService } from '../src/gen/wormation/v1/credential_pb'
 import { FlowNodeSchema, FlowService } from '../src/gen/wormation/v1/flow_pb'
+import { RunService } from '../src/gen/wormation/v1/run_pb'
 import { TeamService } from '../src/gen/wormation/v1/team_pb'
 import { VersionService } from '../src/gen/wormation/v1/version_pb'
 
@@ -363,4 +364,78 @@ test('register a reusable tenant OAuth app and connect with one click', async ({
   await expect(editAuthorized.getByText('Connected', { exact: true })).toBeVisible()
   await expect(editAuthorized.getByRole('button', { name: 'Test connection' })).toBeEnabled()
   await editAuthorized.getByRole('button', { name: 'Cancel' }).click()
+})
+
+test('connect a manager inline, preserve the draft and reject a private origin', async ({page, baseURL}) => {
+  await signIn(page)
+  await page.getByRole('button', {name:'New credential'}).click()
+  const dialog = page.getByRole('dialog',{name:'New credential'})
+  await dialog.getByLabel('Name').fill('Managed HTTP')
+  await dialog.getByRole('combobox',{name:'Type'}).click()
+  await page.getByRole('option',{name:'HTTP Bearer',exact:true}).click()
+  await dialog.getByLabel('Allowed origin').fill('https://127.0.0.1:19451')
+  await dialog.getByLabel('Test endpoint path (optional)').fill('/protected')
+  await dialog.getByRole('combobox',{name:'Bearer token source'}).click()
+  await page.getByRole('option',{name:'Secret manager',exact:true}).click()
+  await dialog.getByText('Connect a secret manager').click()
+  const setup = page.getByRole('dialog',{name:'Add secret manager'})
+  await setup.getByLabel('Server URL').fill('https://127.0.0.1:19452')
+  await setup.getByLabel('Token',{exact:true}).fill('fixture-only')
+  await setup.getByRole('button',{name:'Test connection'}).click()
+  await expect(setup.getByRole('status')).toContainText('blocked')
+  const token=process.env.E2E_BAO_TEST_TOKEN
+  if(!token){
+    await setup.getByRole('button',{name:'Cancel'}).click()
+    await expect(dialog.getByLabel('Name')).toHaveValue('Managed HTTP')
+    return
+  }
+  await setup.getByLabel('Server URL').fill('https://127.0.0.1:19451')
+  await setup.getByLabel('Token',{exact:true}).fill(token)
+  await setup.getByRole('button',{name:'Test connection'}).click()
+  await expect(setup.getByRole('status')).toHaveText('Authenticated')
+  await setup.getByRole('button',{name:'Save'}).click()
+  await dialog.getByLabel('Secret path',{exact:false}).fill('orders/api')
+  await dialog.getByLabel('Key',{exact:true}).fill('token')
+  await dialog.getByText('Check & use').click()
+  await expect(dialog.getByText('Key is readable')).toBeVisible()
+  await dialog.getByRole('button',{name:'Test connection'}).click()
+  await expect(dialog.getByText('Connection test passed')).toBeVisible()
+  await dialog.getByRole('button',{name:'Save credential'}).click()
+  await expect(dialog).toBeHidden()
+  await page.goto('/admin/settings/secret-managers')
+  await expect(page.getByText('Used by Managed HTTP')).toBeVisible()
+  await expect(page.getByRole('button',{name:'Remove reference'})).toBeDisabled()
+
+  if (!baseURL) throw new Error('Missing base URL')
+  const transport = createGrpcWebTransport({baseUrl:baseURL})
+  const {token:session} = await createClient(AuthService,transport).login(admin)
+  const options = {headers:{Authorization:`Bearer ${session}`}}
+  const credentials = createClient(CredentialService,transport)
+  const {managers,references} = await credentials.listSecretManagers({},options)
+  const manager = managers.find(m=>m.name==='Production')
+  const reference = references.find(r=>r.managerId===manager?.id)
+  if (!manager || !reference) throw new Error('Expected saved reference')
+  const {credential} = await credentials.createCredential({type:'httpBearer',name:'Reused key',fields:{origin:manager.origin},managedFields:{token:{id:reference.id}}},options)
+  if (!credential) throw new Error('Expected saved credential')
+  const {flow} = await createClient(FlowService,transport).saveFlow({flow:{name:'Managed read',nodes:[
+    {id:'start',type:'trigger.start',configJson:'{}'},
+    {id:'call',type:'core.http',configJson:JSON.stringify({url:`${manager.origin}/protected`,authMode:'credential',credential:credential.id})},
+  ],edges:[{from:'start',to:'call'}]}},options)
+  if (!flow) throw new Error('Expected saved flow')
+  const runs = createClient(RunService,transport)
+  async function run() {
+    const {runId}=await runs.startRun({flowId:flow?.id,draft:flow},options)
+    await expect.poll(async()=> (await runs.getRun({runId},options)).state?.run?.status).toBe('succeeded')
+  }
+  await run()
+  const roleId=process.env.E2E_BAO_TEST_ROLE
+  const secret=process.env.E2E_BAO_TEST_SECRET
+  if (roleId && secret) {
+    const draft={manager:{...manager,authMount:'team',mount:'orders'},roleId,secret}
+    const result=await credentials.checkSecretManager({draft,path:'api',key:'token'},options)
+    expect(result.result).toBe('Key is readable')
+    await credentials.saveSecretManager(draft,options)
+    await credentials.updateCredential({id:credential.id,managedFields:{token:{managerId:manager.id,path:'api',key:'token',label:'AppRole'}}},options)
+    await run()
+  }
 })

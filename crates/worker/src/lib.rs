@@ -5,6 +5,7 @@ mod credential_resolver;
 mod executor;
 mod git_jobs;
 mod keys;
+mod managed;
 mod registration;
 
 use std::{net::SocketAddr, path::PathBuf, time::Duration};

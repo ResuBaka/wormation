@@ -55,6 +55,21 @@ async fn execute(
             .draft_meta
             .as_ref()
             .ok_or("draft credential metadata missing")?;
+        if let Some(probe) = &draft.0.probe {
+            let auth = key
+                .open_fields(
+                    wormation_credentials::Address {
+                        tenant: job.tenant_id,
+                        credential: probe.id,
+                    },
+                    &job.sealed_payload.0,
+                )
+                .map_err(|_| "Cannot open secret manager login. Check the worker key.")?;
+            crate::managed::check(probe, &auth).await?;
+            return credential_jobs::finish(resolver.pool, job, None)
+                .await
+                .map_err(|_| "Could not record check".into());
+        }
         let sealed = key
             .open_fields(job.payload(), &job.sealed_payload.0)
             .map_err(|err| err.to_string())?;
@@ -65,6 +80,7 @@ async fn execute(
                 draft.0.public_meta.clone(),
                 sealed,
                 draft.0.external_fields.clone(),
+                draft.0.managed_fields.clone(),
             )
             .await
             .map_err(|err| err.to_string())?;
@@ -667,6 +683,8 @@ mod tests {
             None,
             id,
             &credential_jobs::DraftTestMeta {
+                probe: None,
+                managed_fields: Default::default(),
                 kind: "httpBearer".into(),
                 public_meta: [
                     ("origin".into(), origin.clone()),
@@ -712,6 +730,8 @@ mod tests {
             None,
             oauth_id,
             &credential_jobs::DraftTestMeta {
+                probe: None,
+                managed_fields: Default::default(),
                 kind: oauth::CLIENT_CREDENTIALS.into(),
                 public_meta: [
                     ("origin".into(), origin.clone()),
@@ -760,6 +780,8 @@ mod tests {
             Some(saved_addr.credential),
             edit_id,
             &credential_jobs::DraftTestMeta {
+                probe: None,
+                managed_fields: Default::default(),
                 kind: "httpBearer".into(),
                 public_meta: [("testPath".into(), "/check".into())].into(),
                 external_fields: Default::default(),
@@ -793,6 +815,8 @@ mod tests {
                 None,
                 ai_id,
                 &credential_jobs::DraftTestMeta {
+                    probe: None,
+                    managed_fields: Default::default(),
                     kind: "openAiApi".into(),
                     public_meta: [("baseUrl".into(), format!("{origin}/v1"))].into(),
                     external_fields: Default::default(),
@@ -831,6 +855,8 @@ mod tests {
             None,
             mcp_id,
             &credential_jobs::DraftTestMeta {
+                probe: None,
+                managed_fields: Default::default(),
                 kind: "mcpServer".into(),
                 public_meta: [("baseUrl".into(), format!("{origin}/mcp"))].into(),
                 external_fields: Default::default(),
@@ -880,6 +906,8 @@ mod tests {
             None,
             ha_id,
             &credential_jobs::DraftTestMeta {
+                probe: None,
+                managed_fields: Default::default(),
                 kind: "httpBearer".into(),
                 public_meta: [
                     ("origin".into(), ha_origin),
@@ -952,6 +980,7 @@ mod tests {
         wormation_db::oauth_apps::create(
             &pool,
             wormation_db::oauth_apps::Create {
+                managed: &Default::default(),
                 address: app_addr,
                 owner: user.id,
                 provider_id: "google",
@@ -999,6 +1028,7 @@ mod tests {
                 inbound_verifier: None,
             },
             &Default::default(),
+            &Default::default(),
             Some(app_addr.credential),
         )
         .await
@@ -1026,6 +1056,7 @@ mod tests {
             &pool,
             app_addr,
             wormation_db::oauth_apps::Changes {
+                managed: &Default::default(),
                 name: "",
                 key_id: &public.id(),
                 fields: &public.seal_fields(app_addr, &v2_secret).unwrap(),

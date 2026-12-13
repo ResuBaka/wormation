@@ -21,6 +21,7 @@ pub struct Metadata {
     pub has_oauth_refresh_token: bool,
     pub oauth_authorized_at: Option<DateTime<Utc>>,
     pub external_fields: Json<ExternalFields>,
+    pub managed_fields: Json<crate::secret_managers::Approved>,
     pub oauth_app_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -36,7 +37,7 @@ pub struct Encrypted {
 macro_rules! meta_columns {
     () => {
         "id, name, type AS kind, public_meta, key_id, created_at, updated_at,
-         external_fields, oauth_app_id, oauth_authorized_at,
+         external_fields, managed_fields, oauth_app_id, oauth_authorized_at,
          sealed_fields <> '{}'::jsonb AS has_sealed_fields,
          sealed_fields ? 'accessToken' AS has_oauth_access_token,
          sealed_fields ? 'refreshToken' AS has_oauth_refresh_token"
@@ -85,7 +86,7 @@ pub async fn list_page(pool: &PgPool, tenant: Uuid, offset: i64, limit: i64) -> 
     Ok(sqlx::query_as(
         "SELECT id, name, type AS kind,
                 sealed_fields <> '{}'::jsonb AS has_sealed_fields,
-                external_fields <> '{}'::jsonb AS has_external_fields,
+                (external_fields <> '{}'::jsonb OR managed_fields <> '{}'::jsonb) AS has_external_fields,
                 sealed_fields ? 'accessToken' AS has_oauth_access_token,
                 sealed_fields ? 'refreshToken' AS has_oauth_refresh_token,
                 NULLIF(public_meta->>'presetId', '') AS preset_id
@@ -201,19 +202,22 @@ pub async fn create_with_sources(
     credential: Create<'_>,
     references: &ExternalFields,
 ) -> Result<Metadata> {
-    create_with_sources_and_app(pool, credential, references, None).await
+    create_with_sources_and_app(pool, credential, references, &Default::default(), None).await
 }
 
 pub async fn create_with_sources_and_app(
     pool: &PgPool,
     credential: Create<'_>,
     references: &ExternalFields,
+    managed: &crate::secret_managers::Bindings,
     oauth_app_id: Option<Uuid>,
 ) -> Result<Metadata> {
-    Ok(sqlx::query_as(concat!(
+    let mut tx = pool.begin().await?;
+    let managed = crate::secret_managers::bind(&mut tx, credential.address.tenant, managed).await?;
+    let row=sqlx::query_as(concat!(
         "INSERT INTO credentials (tenant_id, id, created_by, name, type, key_id, sealed_fields,
-                                  public_meta, inbound_verifier, external_fields, oauth_app_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ",
+                                  public_meta, inbound_verifier, external_fields, oauth_app_id,managed_fields)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,$12) RETURNING ",
         meta_columns!()
     ))
     .bind(credential.address.tenant)
@@ -226,9 +230,10 @@ pub async fn create_with_sources_and_app(
     .bind(Json(credential.public_meta))
     .bind(credential.inbound_verifier)
     .bind(Json(references))
-    .bind(oauth_app_id)
-    .fetch_one(pool)
-    .await?)
+    .bind(oauth_app_id).bind(Json(managed))
+    .fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(row)
 }
 
 /// Atomically merges public and write-only fields. A key ID mismatch requires
@@ -252,6 +257,7 @@ pub async fn update(
             public,
             inbound_verifier,
             references: &ExternalFields::new(),
+            managed: &Default::default(),
         },
     )
     .await
@@ -263,6 +269,7 @@ pub struct Changes<'a> {
     pub fields: &'a SealedFields,
     pub public: &'a PublicMeta,
     pub inbound_verifier: Option<&'a str>,
+    pub managed: &'a crate::secret_managers::Bindings,
     pub references: &'a ExternalFields,
 }
 
@@ -271,13 +278,16 @@ pub async fn update_sources(
     address: Address,
     changes: Changes<'_>,
 ) -> Result<Option<Metadata>> {
+    let mut tx = pool.begin().await?;
+    let managed = crate::secret_managers::bind(&mut tx, address.tenant, changes.managed).await?;
     let update = sqlx::query_as(concat!(
         "UPDATE credentials SET name = coalesce(nullif($3, ''), name),
               key_id = CASE WHEN sealed_fields = '{}'::jsonb THEN $4 ELSE key_id END,
-              sealed_fields = ((CASE WHEN $5::jsonb ? 'clientSecret' OR $8::jsonb ? 'clientSecret'
+              sealed_fields = ((CASE WHEN $5::jsonb ? 'clientSecret' OR $8::jsonb ? 'clientSecret' OR $9::jsonb ? 'clientSecret'
                                     THEN sealed_fields - 'accessToken' - 'expiresAt'
-                                    ELSE sealed_fields END) - ARRAY(SELECT jsonb_object_keys($8))) || $5,
-              external_fields = (external_fields - ARRAY(SELECT jsonb_object_keys($5))) || $8,
+                                    ELSE sealed_fields END) - ARRAY(SELECT jsonb_object_keys($8::jsonb || $9::jsonb))) || $5,
+              external_fields = (external_fields - ARRAY(SELECT jsonb_object_keys($5 || $9::jsonb))) || $8,
+              managed_fields = (managed_fields - ARRAY(SELECT jsonb_object_keys($5 || $8::jsonb))) || $9,
                public_meta = public_meta || $6, inbound_verifier = coalesce($7, inbound_verifier),
                updated_at = clock_timestamp()
           WHERE tenant_id = $1 AND id = $2
@@ -292,12 +302,14 @@ pub async fn update_sources(
     .bind(Json(changes.fields))
     .bind(Json(changes.public))
     .bind(changes.inbound_verifier)
-    .bind(Json(changes.references));
+    .bind(Json(changes.references)).bind(Json(managed));
     let Some(version) = changes.public.get(MQTT_PROTOCOL_VERSION) else {
-        return Ok(update.fetch_optional(pool).await?);
+        let row = update.fetch_optional(&mut *tx).await?;
+        if row.is_some() {
+            tx.commit().await?;
+        }
+        return Ok(row);
     };
-
-    let mut tx = pool.begin().await?;
     let previous: Option<String> = sqlx::query_scalar(
         "SELECT coalesce(public_meta->>$3::text, $4) FROM credentials
          WHERE tenant_id = $1 AND id = $2 AND type = 'mqtt' FOR NO KEY UPDATE",
@@ -312,7 +324,9 @@ pub async fn update_sources(
     if metadata.is_some() && previous.is_some_and(|previous| &previous != version) {
         crate::event_triggers::restart_mqtt_sessions(&mut tx, address).await?;
     }
-    tx.commit().await?;
+    if metadata.is_some() {
+        tx.commit().await?;
+    }
     Ok(metadata)
 }
 
@@ -329,6 +343,7 @@ pub async fn replace_secrets(
     Ok(sqlx::query_as(concat!(
         "UPDATE credentials SET key_id = $4, sealed_fields = $5, inbound_verifier = $6,
                                 external_fields = external_fields - ARRAY(SELECT jsonb_object_keys($5)),
+                managed_fields = managed_fields - ARRAY(SELECT jsonb_object_keys($5)),
                                 oauth_authorized_at = NULL,
                                 updated_at = clock_timestamp()
          WHERE tenant_id = $1 AND id = $2 AND updated_at = $3 AND key_id <> $4
@@ -460,7 +475,8 @@ pub async fn rotate(pool: &PgPool, old: &OpenKey, new: &OpenKey) -> Result<u64> 
             after = Some((credential, tenant));
         }
     }
-    count += crate::oauth_apps::rotate_in_tx(&mut tx, old, new).await?;
+    count += crate::oauth_apps::rotate_in_tx(&mut tx, old, new, false).await?;
+    count += crate::oauth_apps::rotate_in_tx(&mut tx, old, new, true).await?;
     tx.commit().await?;
     Ok(count)
 }

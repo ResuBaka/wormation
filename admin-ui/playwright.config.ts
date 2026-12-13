@@ -36,6 +36,7 @@ export default defineConfig({
         `WORMATION_CREDENTIALS_PUBLIC_KEY=${credentialPublicKey}`,
         `WORMATION_CREDENTIALS_PRIVATE_KEY=${credentialPrivateKey}`,
         'WORMATION_EDITOR_TRACE_DETAIL=true',
+        'WORMATION_SECRET_MANAGER_PRIVATE_ORIGINS=https://127.0.0.1:19451',
         'RUST_LOG=info "$E2E_SERVER" all',
       ].join(' '),
       url: `${api}/readyz`,

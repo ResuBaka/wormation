@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "45647982-b909-48ad-bef6-336f62161787",
+    "name": "49 · MySQL customers to PostgreSQL contacts",
+    "credentials": [{"type":"mysql","name":"Source MySQL"},{"type":"postgres","name":"Target PostgreSQL"}],
+    "settings": {"tags": ["node-smoke-test"]},
+    "definition": {
+      "nodes": [
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"customers","type":"integration.mysql","position":{"x":220,"y":0},"config":{
+          "operation":"select","namespace":"shop","relation":"customers","credential":"rustmation:credential:0","limit":100
+        }},
+        {"id":"map","type":"core.mapFields","position":{"x":440,"y":0},"config":{
+          "version":1,"rules":[
+            {"from":["customer_id"],"to":["customerId"]},
+            {"from":["email"],"to":["email"]},
+            {"expr":"{{ $json.given_name + ' ' + $json.family_name }}","to":["full_name"]}
+          ]
+        }},
+        {"id":"contacts","type":"integration.postgres","position":{"x":660,"y":0},"config":{
+          "operation":"upsert","namespace":"public","relation":"contacts","credential":"rustmation:credential:1","values":"{{ $json }}","keys":"customerId"
+        }}
+      ],
+      "edges":[{"from":"start","to":"customers"},{"from":"customers","to":"map"},{"from":"map","to":"contacts"}]
+    }
+  }]
+}

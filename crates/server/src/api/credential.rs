@@ -818,11 +818,21 @@ impl CredentialService for CredentialApi {
         )
         .await
         .map_err(app_err)?;
-        let (names, next_offset) = job
+        let (names, next_offset, columns) = job
             .page
-            .map(|page| (page.0.names, page.0.next_offset))
+            .map(|page| (page.0.names, page.0.next_offset, page.0.columns))
             .unwrap_or_default();
         Ok(Response::new(pb::GetDatabaseCatalogResponse {
+            columns: columns
+                .into_iter()
+                .map(|column| pb::DatabaseColumn {
+                    name: column.name,
+                    native_type: column.native_type,
+                    nullable: column.nullable,
+                    has_default: column.has_default,
+                    generated: column.generated,
+                })
+                .collect(),
             status: job.status,
             error: job.error.unwrap_or_default(),
             names,

@@ -45,6 +45,8 @@ service FlowService {
   rpc ListExpressionFunctions(ListExpressionFunctionsRequest) returns (ListExpressionFunctionsResponse);
   rpc PreviewExpression(PreviewExpressionRequest) returns (PreviewExpressionResponse);
   rpc PreviewDocument(PreviewDocumentRequest) returns (PreviewDocumentResponse);
+  rpc PreviewMapping(PreviewMappingRequest) returns (PreviewMappingResponse);
+  rpc SuggestMapping(SuggestMappingRequest) returns (SuggestMappingResponse);
 }
 
 message ListPublishedFleetRequest {
@@ -189,6 +191,24 @@ message ExpressionInputSample {
   string source_node_id = 1;
   string source_port = 2;
   uint32 offset = 3;
+}
+
+message PreviewMappingRequest {
+  string config_json = 1;
+  string rows_json = 2;
+}
+
+message PreviewMappingResponse {
+  string results_json = 1;
+}
+
+message SuggestMappingRequest {
+  string flow_id = 1;
+  string fields_json = 2;
+}
+
+message SuggestMappingResponse {
+  string suggestions_json = 1;
 }
 
 message PreviewDocumentRequest {

@@ -38,8 +38,17 @@ impl TestCredential {
 
     async fn execute(&self, mut config: Value, input: Vec<Value>) -> Result<PortItems, NodeError> {
         config["credential"] = json!(Uuid::nil());
+        self.run_node(&self.db, config, input).await
+    }
+
+    async fn run_node(
+        &self,
+        node: &dyn Node,
+        config: Value,
+        input: Vec<Value>,
+    ) -> Result<PortItems, NodeError> {
         match execute_with_parameters(
-            &self.db,
+            node,
             NodeContext {
                 node_id: "database",
                 config: &config,
@@ -81,6 +90,94 @@ impl TestCredential {
 impl CredentialResolver for TestCredential {
     async fn resolve(&self, _: Uuid) -> Result<Resolved, ResolveError> {
         Ok(self.resolved())
+    }
+}
+
+#[tokio::test]
+async fn live_mysql_to_postgres_mapping() {
+    let (Ok(mysql), Ok(pg)) = (
+        std::env::var("WORMATION_TEST_DATABASE_MYSQL_PORT"),
+        std::env::var("WORMATION_TEST_DATABASE_POSTGRES_PORT"),
+    ) else {
+        return;
+    };
+    let source = TestCredential {
+        db: Database::Mysql,
+        port: mysql,
+    };
+    let target = TestCredential {
+        db: Database::Postgres,
+        port: pg,
+    };
+    let table = format!("map_{}", Uuid::new_v4().simple());
+    source.sql("execute",&format!("CREATE TABLE {table} (customer_id VARCHAR(8), email VARCHAR(50), given_name VARCHAR(50), family_name VARCHAR(50))")).await;
+    source
+        .sql(
+            "execute",
+            &format!("INSERT INTO {table} VALUES ('007','a@b.test','Ada','L.')"),
+        )
+        .await;
+    target.sql("execute",&format!("CREATE TABLE {table} (\"customerId\" text PRIMARY KEY, email text NOT NULL, full_name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), sequence_number bigint GENERATED ALWAYS AS IDENTITY)")).await;
+    let page = browse(
+        &target.resolved(),
+        &DatabaseCatalogRequest {
+            namespace: Some("public".into()),
+            relation: Some(table.clone()),
+            search: String::new(),
+            offset: 0,
+            limit: 50,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        page.columns
+            .iter()
+            .any(|c| c.name == "created_at" && c.has_default)
+    );
+    assert!(
+        page.columns
+            .iter()
+            .any(|c| c.name == "sequence_number" && c.generated)
+    );
+    let rows = source
+        .execute(
+            json!({"operation":"select","namespace":"wormation_test","relation":table}),
+            vec![json!({})],
+        )
+        .await
+        .unwrap()
+        .remove("main")
+        .unwrap();
+    let config = json!({"version":1,"rules":[{"from":["customer_id"],"to":["customerId"]},{"from":["email"],"to":["email"]},{"expr":"{{ $json.given_name + ' ' + $json.family_name }}","to":["full_name"]}]});
+    let preview = wormation_nodes::preview_mapping(&config, &rows).unwrap();
+    assert!(target.sql("query", &format!("SELECT * FROM {table}")).await["main"].is_empty());
+    let registry = Registry::with_builtins(&wormation_nodes::BuiltinOptions::default());
+    let mapper = registry.get("core.mapFields").unwrap();
+    let mapped = source
+        .run_node(mapper.as_ref(), config, rows)
+        .await
+        .unwrap()
+        .remove("main")
+        .unwrap();
+    assert_eq!(preview[0]["value"], mapped[0]);
+    for _ in 0..2 {
+        target.execute(json!({"operation":"upsert","namespace":"public","relation":table,"keys":"customerId","values":"{{ $json }}"}),mapped.clone()).await.unwrap();
+    }
+    let persisted = target
+        .sql(
+            "query",
+            &format!(
+                "SELECT \"customerId\",email,full_name FROM {table} WHERE created_at IS NOT NULL"
+            ),
+        )
+        .await;
+    assert_eq!(
+        persisted["main"],
+        vec![json!({"customerId":"007","email":"a@b.test","full_name":"Ada L."})]
+    );
+    for db in [&source, &target] {
+        db.sql("execute", &format!("DROP TABLE {table}")).await;
     }
 }
 
@@ -331,6 +428,10 @@ async fn live(db: Database, port_var: &str) {
     request.limit = 2;
     let page = browse(&fixture.resolved(), &request).await.unwrap();
     assert_eq!(page.names, ["amount", "id"]);
+    assert_eq!(page.columns.len(), 2);
+    assert_eq!(page.columns[1].name, "id");
+    assert!(!page.columns[1].nullable);
+    assert!(!page.columns[0].native_type.is_empty());
     request.offset = page.next_offset.unwrap();
     let last = browse(&fixture.resolved(), &request).await.unwrap();
     assert_eq!(last.names, ["name", "sort group"]);

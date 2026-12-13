@@ -14,6 +14,7 @@ pub use functions::call as call_function;
 mod parser;
 
 pub use condition::{Combinator, Condition, ConditionGroup, Operator};
+pub use eval::CompiledExpression;
 pub use functions::{FUNCTIONS, compare, date, format_date, shift_days, value_size};
 
 use std::collections::{BTreeMap, BTreeSet};

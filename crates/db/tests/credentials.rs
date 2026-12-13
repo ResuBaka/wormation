@@ -147,6 +147,7 @@ async fn database_catalog_results_are_scoped_to_the_current_credential(pool: PgP
         &job,
         &credential_jobs::DatabaseCatalogPage {
             names: vec!["public".into()],
+            columns: vec![],
             next_offset: None,
         },
     )

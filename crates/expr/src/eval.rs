@@ -107,13 +107,25 @@ pub fn collect_refs(expression: &str, nodes: &mut NodeReferences) -> Result<(), 
 }
 
 pub fn evaluate(source: &str, scope: &Scope<'_>) -> Result<Value, ExprError> {
-    let expression = parser::parse(source)?;
-    Eval {
-        scope,
-        work: &mut Work::default(),
-        element: None,
+    CompiledExpression::parse(source)?.evaluate(scope)
+}
+
+/// A single bounded expression reused across a batch, with fresh work limits per item.
+pub struct CompiledExpression<'a>(Expr<'a>);
+
+impl<'a> CompiledExpression<'a> {
+    pub fn parse(source: &'a str) -> Result<Self, ExprError> {
+        parser::parse(source).map(Self)
     }
-    .evaluate(&expression)
+
+    pub fn evaluate(&self, scope: &Scope<'_>) -> Result<Value, ExprError> {
+        Eval {
+            scope,
+            work: &mut Work::default(),
+            element: None,
+        }
+        .evaluate(&self.0)
+    }
 }
 
 #[derive(Default)]

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Map records visually with **Map Fields**, including database column discovery, offline auto-matching, optional AI suggestions and a row preview before writing.
 - Convert documents in **Format Parser** and preview the source, parsed data and next item side by side. Choose structured values or JSON, YAML, XML, HTML or CSS text.
 - Configure, test and activate OpenID Connect from **Admin settings → Authentication**. Tenant owners can require SSO after verifying a fresh owner sign-in.
 - Connect OpenBao or HashiCorp Vault KV v2 in **Admin settings → Secret managers**, test Token or AppRole access from a worker, and reuse keys in credentials and OAuth apps without editing worker files.

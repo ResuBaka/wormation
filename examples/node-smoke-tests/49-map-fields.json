@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "94ee4040-455d-4c44-9189-6d3ce6d490e2",
+    "name": "49 · Map Fields",
+    "credentials": [],
+    "settings": {"tags": ["node-smoke-test"]},
+    "definition": {
+      "nodes": [
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"customer","type":"core.parseDocument","position":{"x":220,"y":0},"config":{
+          "format":"yaml","text":"customer_id: \"007\"\ngiven_name: Ada\nfamily_name: L.\nemail: a@b.test\nlegacy_note: unused"
+        }},
+        {"id":"contact","type":"core.mapFields","position":{"x":440,"y":0},"config":{
+          "version":1,"rules":[
+            {"from":["customer_id"],"to":["customerId"]},
+            {"from":["email"],"to":["email"]},
+            {"expr":"{{ $json.given_name + ' ' + $json.family_name }}","to":["full_name"]}
+          ]
+        }}
+      ],
+      "edges":[{"from":"start","to":"customer"},{"from":"customer","to":"contact"}]
+    }
+  }]
+}

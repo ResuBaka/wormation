@@ -80,6 +80,7 @@ import {
   Send,
   ShieldCheck,
   Shuffle,
+  Cable,
   Signpost,
   Sparkles,
   Split,
@@ -158,6 +159,7 @@ export const NODE_ICONS: Record<string, Component> = {
   'table-2': Table2,
   'file-text': FileText,
   shuffle: Shuffle,
+  cable: Cable,
   paintbrush: Paintbrush,
   // Network, integrations, utility
   'cloud-upload': CloudUpload,

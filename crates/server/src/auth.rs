@@ -99,6 +99,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/DeleteFlowListView" => session && scoped(Scope::FlowsRead),
         "/wormation.v1.AssistantService/GetAssistantSettings"
         | "/wormation.v1.AssistantService/Chat"
+        | "/wormation.v1.FlowService/SuggestMapping"
         | "/wormation.v1.AssistantService/ApplyProposal" => session && scoped(Scope::FlowsWrite),
         "/wormation.v1.CredentialService/BeginModelList"
         | "/wormation.v1.CredentialService/WatchCredentialJob" => {
@@ -124,6 +125,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.VersionService/ListVersions"
         | "/wormation.v1.VersionService/CompareVersions"
         | "/wormation.v1.FlowService/PreviewDocument"
+        | "/wormation.v1.FlowService/PreviewMapping"
         | "/wormation.v1.FlowService/PreviewExpression" => scoped(Scope::FlowsRead),
         "/wormation.v1.FlowService/ListPublishedFleet" => {
             scoped(Scope::FlowsRead) && scoped(Scope::RunsRead)

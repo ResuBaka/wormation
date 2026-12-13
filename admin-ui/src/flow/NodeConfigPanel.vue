@@ -25,6 +25,7 @@ import { conversationSessionKey } from './workflowChat'
 const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptField.vue'))
 const AgentLibrary = defineAsyncComponent(() => import('./fields/AgentLibrary.vue'))
 const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vue'))
+const MappingEditor = defineAsyncComponent(() => import('./fields/MappingEditor.vue'))
 const documentOpen = ref(false)
 const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean }>()
 const emit = defineEmits<{ 'update:config': [Config] }>()
@@ -148,8 +149,16 @@ function applyJson() {
       :disabled="readonly"
       class="fields"
     >
+      <MappingEditor
+        v-if="!showJson && nodeType?.type === 'core.mapFields'"
+        :key="nodeId"
+        :node-id="nodeId"
+        :config="config"
+        :run-id="runId"
+        @apply="change"
+      />
       <InternalTableNodeConfig
-        v-if="!showJson && nodeType?.type === 'core.internal_table'"
+        v-else-if="!showJson && nodeType?.type === 'core.internal_table'"
         :model-value="config"
         :readonly="readonly"
         @update:model-value="emit('update:config', $event)"

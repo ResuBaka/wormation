@@ -80,9 +80,20 @@ pub fn valid_database_identifier(value: &str) -> bool {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub struct DatabaseColumn {
+    pub name: String,
+    pub native_type: String,
+    pub nullable: bool,
+    pub has_default: bool,
+    pub generated: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct DatabaseCatalogPage {
     pub names: Vec<String>,
     pub next_offset: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<DatabaseColumn>,
 }
 
 #[derive(sqlx::FromRow)]

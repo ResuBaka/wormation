@@ -1,6 +1,6 @@
-use sqlx::AssertSqlSafe;
+use sqlx::{AssertSqlSafe, Row};
 use wormation_credentials::Resolved;
-use wormation_db::credential_jobs::{DatabaseCatalogPage, DatabaseCatalogRequest};
+use wormation_db::credential_jobs::{DatabaseCatalogPage, DatabaseCatalogRequest, DatabaseColumn};
 
 use super::{Database, DbConnection, DbTransaction, db_error};
 
@@ -15,14 +15,23 @@ pub async fn browse(
     };
     let fetch = async {
         let mut connection = db.connect(credential).await?;
-        let mut names = catalog_names(&mut connection, request)
+        let mut entries = catalog_entries(&mut connection, request)
             .await
             .map_err(db_error)?;
-        let next_offset = (names.len() > request.limit as usize)
+        let next_offset = (entries.len() > request.limit as usize)
             .then_some(request.offset + request.limit)
             .filter(|offset| *offset <= 1_000_000);
-        names.truncate(request.limit as usize);
-        Ok(DatabaseCatalogPage { names, next_offset })
+        entries.truncate(request.limit as usize);
+        let names = entries.iter().map(|(name, _)| name.clone()).collect();
+        let columns = entries
+            .into_iter()
+            .filter_map(|(_, column)| column)
+            .collect();
+        Ok(DatabaseCatalogPage {
+            names,
+            next_offset,
+            columns,
+        })
     };
     tokio::time::timeout(std::time::Duration::from_secs(10), fetch)
         .await
@@ -39,10 +48,10 @@ macro_rules! pg_visible_relation {
     };
 }
 
-async fn catalog_names(
+async fn catalog_entries(
     conn: &mut DbConnection,
     request: &DatabaseCatalogRequest,
-) -> Result<Vec<String>, sqlx::Error> {
+) -> Result<Vec<(String, Option<DatabaseColumn>)>, sqlx::Error> {
     let namespace = request.namespace.as_deref();
     let relation = request.relation.as_deref();
     let search = &request.search;
@@ -52,7 +61,8 @@ async fn catalog_names(
         DbConnection::Postgres(conn) => {
             let sql = match (namespace, relation) {
                 (Some(_), Some(_)) => concat!(
-                    "SELECT a.attname::text AS name
+                    "SELECT a.attname::text AS name, pg_catalog.format_type(a.atttypid,a.atttypmod),
+                            NOT a.attnotnull, a.atthasdef, (a.attgenerated <> '' OR a.attidentity <> '')
                      FROM pg_catalog.pg_attribute a
                      JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
                      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -76,8 +86,8 @@ async fn catalog_names(
                         AND has_schema_privilege(n.oid, 'USAGE')"
                 }
             };
-            sqlx::query_scalar(AssertSqlSafe(format!(
-                "SELECT name FROM ({sql}) catalog WHERE strpos(lower(name), lower($3)) > 0
+            sqlx::query(AssertSqlSafe(format!(
+                "SELECT * FROM ({sql}) catalog WHERE strpos(lower(name), lower($3)) > 0
                  ORDER BY name COLLATE \"C\" LIMIT $4 OFFSET $5"
             )))
             .bind(namespace)
@@ -85,13 +95,29 @@ async fn catalog_names(
             .bind(search)
             .bind(limit)
             .bind(offset)
+            .try_map(|row: sqlx::postgres::PgRow| {
+                let name: String = row.try_get(0)?;
+                let column = if row.len() > 1 {
+                    Some(DatabaseColumn {
+                        name: name.clone(),
+                        native_type: row.try_get(1)?,
+                        nullable: row.try_get(2)?,
+                        has_default: row.try_get(3)?,
+                        generated: row.try_get(4)?,
+                    })
+                } else {
+                    None
+                };
+                Ok((name, column))
+            })
             .fetch_all(conn)
             .await
         }
         DbConnection::Mysql(conn) => {
             let sql = match (namespace, relation) {
                 (Some(_), Some(_)) => {
-                    "SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.COLUMNS
+                    "SELECT COLUMN_NAME AS name, DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT IS NOT NULL AS has_default, EXTRA
+                     FROM INFORMATION_SCHEMA.COLUMNS
                      WHERE CAST(TABLE_SCHEMA AS BINARY) = CAST(? AS BINARY)
                        AND CAST(TABLE_NAME AS BINARY) = CAST(? AS BINARY)"
                 }
@@ -106,8 +132,8 @@ async fn catalog_names(
                        AND SCHEMA_NAME NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys')"
                 }
             };
-            sqlx::query_scalar(AssertSqlSafe(format!(
-                "SELECT name FROM ({sql}) catalog WHERE LOCATE(LOWER(?), LOWER(name)) > 0
+            sqlx::query(AssertSqlSafe(format!(
+                "SELECT * FROM ({sql}) catalog WHERE LOCATE(LOWER(?), LOWER(name)) > 0
                  ORDER BY CAST(name AS BINARY) LIMIT ? OFFSET ?"
             )))
             .bind(namespace)
@@ -115,6 +141,22 @@ async fn catalog_names(
             .bind(search)
             .bind(limit)
             .bind(offset)
+            .try_map(|row: sqlx::mysql::MySqlRow| {
+                let name: String = row.try_get(0)?;
+                let column = if row.len() > 1 {
+                    let extra = row.try_get::<String, _>(4)?.to_ascii_lowercase();
+                    Some(DatabaseColumn {
+                        name: name.clone(),
+                        native_type: row.try_get(1)?,
+                        nullable: row.try_get::<String, _>(2)? == "YES",
+                        has_default: row.try_get::<i64, _>(3)? != 0,
+                        generated: extra.contains("auto_increment") || extra.contains(" generated"),
+                    })
+                } else {
+                    None
+                };
+                Ok((name, column))
+            })
             .fetch_all(conn)
             .await
         }

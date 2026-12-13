@@ -2,6 +2,12 @@
 
 Import these flow bundles using **Flows → Import JSON** or **Environments → Flow bundles → Import bundle**.
 
+## Map Fields
+
+Run [49 · Map Fields](49-map-fields.json) with no input. Expect one item with `customerId` `"007"`, `email` `"a@b.test"` and `full_name` `"Ada L."`. The `legacy_note` field is omitted.
+
+For the [database migration example](fixtures/49-mysql-to-postgres.json), bind `Source MySQL` and `Target PostgreSQL` to test databases. Create `shop.customers` with text fields `customer_id`, `email`, `given_name`, `family_name` and `public.contacts` with `"customerId" text PRIMARY KEY`, `email text`, `full_name text`, `created_at timestamptz DEFAULT now()`. Run twice with the same source data. Expect one contact per customer ID, with its original creation time.
+
 ## SSH Command loopback fixture
 
 Set up the following before importing [`26-ssh-command-loopback.json`](26-ssh-command-loopback.json):

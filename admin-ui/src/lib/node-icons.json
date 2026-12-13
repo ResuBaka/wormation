@@ -140,6 +140,11 @@
     "kind": "core.loremIpsum"
   },
   {
+    "category": "Data",
+    "icon": "cable",
+    "kind": "core.mapFields"
+  },
+  {
     "category": "Flow",
     "icon": "merge",
     "kind": "core.merge"

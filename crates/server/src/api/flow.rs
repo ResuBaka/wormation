@@ -1101,6 +1101,45 @@ impl FlowService for FlowApi {
         Ok(Response::new(super::expressions::catalog()))
     }
 
+    async fn preview_mapping(
+        &self,
+        req: Request<pb::PreviewMappingRequest>,
+    ) -> Result<Response<pb::PreviewMappingResponse>, Status> {
+        auth::tenant(&req)?;
+        let input = req.into_inner();
+        let config = serde_json::from_str(&input.config_json)
+            .map_err(|_| Status::invalid_argument("invalid mapping"))?;
+        let rows = serde_json::from_str(&input.rows_json)
+            .map_err(|_| Status::invalid_argument("invalid rows"))?;
+        let results = wormation_app::mapping::preview(config, rows)
+            .await
+            .map_err(app_err)?;
+        Ok(Response::new(pb::PreviewMappingResponse {
+            results_json: results.to_string(),
+        }))
+    }
+
+    async fn suggest_mapping(
+        &self,
+        req: Request<pb::SuggestMappingRequest>,
+    ) -> Result<Response<pb::SuggestMappingResponse>, Status> {
+        let input = req.get_ref();
+        let fields = serde_json::from_str(&input.fields_json)
+            .map_err(|_| Status::invalid_argument("invalid fields"))?;
+        let suggestions = wormation_app::mapping::suggest(
+            &self.state.pool,
+            auth::tenant(&req)?,
+            auth::session_user(&req)?,
+            parse_id(&input.flow_id)?,
+            fields,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::SuggestMappingResponse {
+            suggestions_json: suggestions.to_string(),
+        }))
+    }
+
     async fn preview_document(
         &self,
         req: Request<pb::PreviewDocumentRequest>,

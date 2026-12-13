@@ -17,6 +17,7 @@ export type FieldType =
   | 'keyValue'
   | 'conditions'
   | 'assignments'
+  | 'mapping'
   | 'fakerFields'
   | 'rules'
   | 'credential'

@@ -114,6 +114,10 @@ Disabled by default, see xref:security.adoc[].
 |`main` → `main`
 |Formats, shifts, or extracts parts of a date. An empty input format accepts ISO dates and timestamps. Custom formats use strftime and the time zone is an IANA name.
 
+|Map Fields (`core.mapFields`)
+|`main` → `main`
+|Project each item into a target object with explicit rules. See <<map-fields>>.
+
 |Format Parser (`core.parseDocument`), Write Document (`core.writeDocument`)
 |`main` → `main`
 |Read and write JSON, YAML, XML, HTML, and CSS. See <<parser-nodes>> for formats, output shapes, and limits.
@@ -570,6 +574,47 @@ unexpanded. It makes no network requests and does not resolve custom zones.
 Each calendar is limited to 1 MiB. A node invocation returns at most 1,000
 events and 16 MiB of JSON. Malformed calendars and over-limit documents follow
 the node's normal per-item error policy.
+
+[#map-fields]
+== Map Fields
+
+Use *Edit field mapping* between Select Rows and Insert or Upsert, or between two ordinary nodes.
+Use *Refresh from table* to inspect adjacent MySQL, MariaDB or PostgreSQL tables through the credential catalog.
+This reads column metadata, not rows. Review the differences and choose *Use schema*.
+Generated columns are skipped. A star marks a required column without a default.
+You can also define fields manually or infer paths from temporary JSON examples.
+
+*Auto-map* prefers an exact path, then a unique name ignoring case, spaces, underscores and hyphens.
+Review ambiguous names and type mismatches. Drag a connection or select source then target.
+To combine two fields, connect one, select another and choose *Join with selected field*.
+For *Suggest with AI*, review the schema first. Only the displayed paths and types are sent to the
+configured assistant alongside the matching instructions. Suggestions require explicit selection.
+Runs use the saved rules without calling the assistant or refreshing the schema.
+
+[source,json]
+----
+{"version":1,"rules":[
+  {"from":["customer_id"],"to":["customerId"]},
+  {"from":["email"],"to":["email"]},
+  {"expr":"{{ $json.given_name + ' ' + $json.family_name }}","to":["full_name"]}
+]}
+----
+
+Each of 1–128 rules supplies exactly one `from`, `literal` or `expr` evaluated on the original input.
+Paths have 1–32 segments: `["a.b"]` names one column, `["a","b"]` writes a nested field.
+Targets cannot overlap. Arrays copy intact. `type` defaults to `copy`; alternatives are `string`,
+`integer` (signed 64-bit), `decimal-string` and `boolean` (`true` or `false`).
+`missing` defaults to `error`; alternatives are `omit`, `null` and `fallback`.
+Explicit `null` defaults to `keep`, with `error` and `fallback` available.
+Supply a JSON `fallback` for either fallback policy. Omission allows a database default; null writes null.
+Only mapped fields are emitted, in input order. Item errors follow the node error policy. Output is bounded to 8 MiB.
+
+Preview accepts up to ten rows, 1 MiB input and 1 MiB output. It does not execute adjacent nodes.
+MCP `preview_mapping` accepts `config` and `rows`; pass an empty list for validation.
+`suggest_mapping` requires a user-bound token with `flows:write`, a `flow_id` and explicit
+`fields` containing `sources` and `targets` arrays of `path` and `type` only.
+For the example, configure PostgreSQL Upsert with `{{ $json }}` as column values and
+`customerId` as its unique key. Use separate batches for large migrations.
 
 == Document conversion
 

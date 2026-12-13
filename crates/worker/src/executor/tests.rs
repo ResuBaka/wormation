@@ -18,6 +18,7 @@ mod file_conversion;
 mod flow_packages;
 mod interactive_debug;
 mod internal_tables;
+mod mapping;
 mod postiz;
 mod screen_text;
 mod serial_batches;

@@ -67,6 +67,17 @@ export default {
       }],
     },
     {
+      title: 'Map records between tables',
+      id: 'map-fields',
+      steps: [
+        'Connect Select Rows → Map Fields → Upsert. Open Edit field mapping. Use Refresh from table on each side and review the columns before choosing Use schema. You can also paste sample JSON or define fields manually.',
+        'Choose Auto-map to match names locally. Review types and tick the connections to keep. To connect a field manually, drag it to its target or select the source and then the target with Enter.',
+        'To join two names, connect the first name, select the second source field and choose Join with selected field on the rule. Use Missing and null values to omit missing columns that have database defaults.',
+        'With the flow assistant enabled, Suggest with AI shows the names and types first. Send schema contacts the provider. Select suggestions and apply them to the draft, or discard them.',
+        'Preview up to ten rows without writing. Apply mapping, then set the Upsert column values to {{ $json }} and enter the conflict key. Running the flow writes the mapped rows.',
+      ],
+    },
+    {
       title: 'Convert a document',
       id: 'convert-document',
       steps: [

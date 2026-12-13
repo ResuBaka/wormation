@@ -16,6 +16,7 @@ mod http;
 pub(crate) mod http_auth;
 mod internal_table;
 mod lorem_ipsum;
+pub(crate) mod mapping;
 mod merge;
 pub(crate) mod parsers;
 mod screen_text;
@@ -58,6 +59,7 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(basic::Note));
     registry.register(Arc::new(basic::Log));
     registry.register(Arc::new(set::Set));
+    registry.register(Arc::new(mapping::MapFields));
     registry.register(Arc::new(conditional::If));
     registry.register(Arc::new(conditional::Filter));
     registry.register(Arc::new(conditional::Switch));

@@ -633,6 +633,20 @@ impl Page {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct MappingPreview {
+    /// Map Fields version 1 configuration. Pass an empty rows list to validate.
+    config: Value,
+    rows: Vec<Value>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct MappingSuggestions {
+    flow_id: String,
+    /// Approved sources and targets arrays containing only {path: string[], type: string}.
+    fields: Value,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct DocumentPreview {
     /// Format Parser settings: format, outputFormat, targetFormat and targetXmlShape.
     config: Value,
@@ -2361,6 +2375,45 @@ impl Mcp {
             .await
             .map_err(app_error)?;
         output(flow_info(&flow))
+    }
+
+    #[tool(
+        description = "Validate Map Fields and preview up to ten rows without database writes.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn preview_mapping(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<MappingPreview>,
+    ) -> Tool {
+        tenant(&parts, Scope::FlowsRead)?;
+        output(
+            json!({"rows":wormation_app::mapping::preview(input.config,input.rows).await.map_err(app_error)?}),
+        )
+    }
+
+    #[tool(
+        description = "Send explicitly approved field paths and types to the tenant AI assistant for mapping suggestions. Requires a user-bound flows:write token. Never send samples, credentials or SQL.",
+        annotations(read_only_hint = false, open_world_hint = true)
+    )]
+    async fn suggest_mapping(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<MappingSuggestions>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let user = actor(&parts)
+            .ok_or_else(|| ErrorData::invalid_request("user-bound token required", None))?;
+        let suggestions = wormation_app::mapping::suggest(
+            &self.pool,
+            tenant,
+            user,
+            id(&input.flow_id)?,
+            input.fields,
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({"suggestions":suggestions}))
     }
 
     #[tool(

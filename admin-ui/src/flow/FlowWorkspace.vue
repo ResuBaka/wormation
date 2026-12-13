@@ -56,6 +56,7 @@ import { dataPolicies } from './dataPolicy'
 import { debugEntries, debugLogNames, edgeItems, failedNode, formatTime, LOG_NODE_TYPE, totalItems } from './runview'
 import { editorEnvironment } from './environment'
 import { type AssistantEntry, editorAssistant } from './assistant'
+import { mappingContext, type Table } from './fields/mapping'
 import { connectionAvailable, insertionPorts, sameConnection, splitEdge } from './connections'
 import { copyGraph, duplicateGraph, EditorHistory, layoutGraph, preservesTrigger } from './editorCommands'
 import { type Config, DRAG_TYPE, bypassPort, defaultConfig, hasRuntimePorts, inputPorts, outputPorts } from './schema'
@@ -101,6 +102,20 @@ const activating = ref(false)
 const nodes = ref<Node<NodeData>[]>([])
 const nodeWarnings = useNodeDiagnostics(nodes)
 const edges = ref<Edge<EdgeData>[]>([])
+provide(mappingContext, computed(() => {
+  const tables: Table[] = []
+  for (const node of nodes.value) {
+    if (!['integration.mysql', 'integration.mariadb', 'integration.postgres'].includes(node.data.type)) continue
+    const config = node.data.config
+    const direction = config.operation === 'select' ? 'source' : 'target'
+    if (direction === 'target' && config.operation !== 'insert' && config.operation !== 'upsert') continue
+    if (!edges.value.some(edge => direction === 'source'
+      ? edge.source === node.id && edge.target === selectedId.value
+      : edge.target === node.id && edge.source === selectedId.value)) continue
+    tables.push({ id: node.id, name: node.data.name || node.id, config, direction })
+  }
+  return { flowId: props.id, tables }
+}))
 const breakpoints = shallowRef(new Set<string>())
 const honorBreakpoints = ref(false)
 const markedNodeIds = computed(() => nodes.value.filter((node) => breakpoints.value.has(node.id)).map((node) => node.id))

@@ -9,6 +9,7 @@ pub mod flow_directory;
 pub mod flows;
 pub mod git;
 pub mod internal_tables;
+pub mod mapping;
 pub mod mcp_workflows;
 pub mod node_diagnostics;
 pub mod packages;

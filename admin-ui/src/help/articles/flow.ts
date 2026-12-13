@@ -4,6 +4,15 @@ export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
     {
+      title: 'Run one event at a time for each customer or record',
+      id: 'keyed-run-admission',
+      steps: [
+        'In Flow settings, find Serialize triggered runs by input key. Enter a dotted path such as body.customer_id for incoming JSON that contains a customer ID in the webhook body. Save and publish the flow.',
+        'Runs with the same key wait for the preceding run to finish, including when that run is waiting or retrying. Runs for other keys can proceed within your concurrency limits.',
+        'The selected input must be a non-blank string or number of at most 256 bytes. Missing or invalid keys create a failed execution. Editor runs bypass this setting.',
+      ],
+    },
+    {
       title: 'Run an editor action from the keyboard',
       paragraphs: [
         'Press Ctrl+K (⌘+K on macOS) to open the Quick menu. Flow editor actions can open the node picker, tidy the layout, save the current draft, or execute or test it when the equivalent editor control is available.',

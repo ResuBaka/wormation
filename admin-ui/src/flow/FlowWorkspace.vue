@@ -2518,6 +2518,28 @@ registerQuickActions('Flow editor actions', [
             Runs above the limit wait in the queue.
           </p>
         </div>
+        <div
+          v-if="!packageName"
+          class="space-y-2"
+        >
+          <label
+            for="flow-admission-key"
+            class="text-sm font-medium"
+          >Serialize triggered runs by input key</label>
+          <Input
+            id="flow-admission-key"
+            v-model="pendingSettings.admissionKeyPath"
+            maxlength="256"
+            placeholder="body.customer_id"
+            aria-describedby="flow-admission-key-description"
+          />
+          <p
+            id="flow-admission-key-description"
+            class="text-sm text-muted-foreground"
+          >
+            Use a dotted path to a string or number in the trigger input. Published runs with the same key wait for the preceding run to finish. Leave empty to turn off keyed ordering.
+          </p>
+        </div>
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-3">
             <label

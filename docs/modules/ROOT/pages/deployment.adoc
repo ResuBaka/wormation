@@ -198,8 +198,24 @@ Workers rotate between tenants with runnable work. Within a tenant, editor runs 
 claimed before synchronous webhooks, other triggers, and retries. A tenant can cap its
 total concurrency using `wormation-server concurrency --tenant default --max-running 8`;
 `--max-running 0` removes the cap. A flow can set its own cap in *Flow settings*. Waiting
-runs do not hold capacity. A Webhook node can set *Requests per minute*: the limit is
+runs do not count toward those concurrency caps. A Webhook node can set *Requests per minute*: the limit is
 shared across API replicas and requests above it receive HTTP 429.
+
+In *Flow settings*, set *Serialize triggered runs by input key* and publish the
+flow to order production runs by a business identifier. For example, use
+`body.customer_id` for a JSON Webhook body containing `customer_id`. The path
+must select a non-blank string or number of at most 256 bytes; a missing or
+invalid value is recorded as a failed admission before any nodes or error
+workflow are started. String and numeric keys are distinct. Keys are scoped
+to one flow in one tenant.
+
+For each key, PostgreSQL admits committed runs in enqueue order. An earlier
+committed run blocks its successors even if it is not eligible yet. A run
+holds the key while waiting, backing off, or being reclaimed after a worker
+failure. Finishing or cancelling it releases the key. Runs
+with other keys remain eligible within the tenant and flow caps. Manual,
+editor, and child runs bypass keyed admission. Changes to the path apply to
+new runs after publication; already enqueued runs keep their original keys.
 
 Run status streams and synchronous webhook responses work across replicas through
 Postgres. Cron, retention and stale-run recovery use advisory locks. The password-login

@@ -1,15 +1,24 @@
 use serde_json::json;
 use wormation_db::{
-    DEFAULT_TENANT_ID, PgPool, RunStatus, Uuid, flows, queue, retention::FlowSettings,
+    DEFAULT_TENANT_ID, PgPool, RunStatus, Uuid, flows, queue, retention::FlowSettings, runs,
 };
 use wormation_engine::FlowDefinition;
 use wormation_triggers::ResponseMode;
 
 async fn flow(pool: &PgPool, tenant: Uuid, name: &str, limit: Option<u32>) -> Uuid {
-    let settings = FlowSettings {
-        max_concurrent_runs: limit,
-        ..Default::default()
-    };
+    save_flow(
+        pool,
+        tenant,
+        name,
+        FlowSettings {
+            max_concurrent_runs: limit,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+async fn save_flow(pool: &PgPool, tenant: Uuid, name: &str, settings: FlowSettings) -> Uuid {
     flows::save(
         pool,
         tenant,
@@ -29,11 +38,203 @@ async fn flow(pool: &PgPool, tenant: Uuid, name: &str, limit: Option<u32>) -> Uu
     .id
 }
 
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn dispatch_serializes_each_key_through_wait_reclaim_and_cancellation(pool: PgPool) {
+    let tenant = DEFAULT_TENANT_ID;
+    let flow = save_flow(
+        &pool,
+        tenant,
+        "Keyed",
+        FlowSettings {
+            admission_key_path: Some("body.customer".to_owned().try_into().unwrap()),
+            ..Default::default()
+        },
+    )
+    .await;
+    let trigger = || queue::Start::new("webhook", queue::RunMode::Trigger);
+    let event = |customer: &str| {
+        let input = json!({"body":{"customer":customer}});
+        let pool = &pool;
+        async move {
+            queue::enqueue(pool, tenant, flow, trigger(), &input, None)
+                .await
+                .unwrap()
+                .unwrap()
+        }
+    };
+    let first = event("A").await;
+    let second = queue::enqueue(
+        &pool,
+        tenant,
+        flow,
+        queue::Start {
+            response: Some((ResponseMode::WhenFinished, 30)),
+            ..trigger()
+        },
+        &json!({"body":{"customer":"A"}}),
+        None,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let cancelled = event("A").await;
+    let last = event("A").await;
+    let unrelated = event("B").await;
+    let invalid = enqueue(&pool, tenant, flow, trigger()).await;
+    let invalid = runs::get(&pool, tenant, invalid)
+        .await
+        .unwrap()
+        .unwrap()
+        .summary;
+    assert_eq!(invalid.status, RunStatus::Failed);
+    assert!(
+        invalid
+            .error
+            .unwrap()
+            .contains("Run admission key is missing or invalid")
+    );
+
+    let (a, b) = tokio::join!(queue::claim_next(&pool, "a"), queue::claim_next(&pool, "b"));
+    let mut claims: Vec<_> = [a.unwrap(), b.unwrap()].into_iter().flatten().collect();
+    if claims.len() == 1 {
+        claims.push(queue::claim_next(&pool, "b").await.unwrap().unwrap());
+    }
+    let first_claim = claims.iter().find(|run| run.id == first).unwrap().claim();
+    let unrelated_claim = claims
+        .iter()
+        .find(|run| run.id == unrelated)
+        .unwrap()
+        .claim();
+    queue::finish(&pool, unrelated_claim, RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+    assert!(queue::claim_next(&pool, "b").await.unwrap().is_none());
+
+    let manual = enqueue(
+        &pool,
+        tenant,
+        flow,
+        queue::Start::new("manual", queue::RunMode::Manual),
+    )
+    .await;
+    let manual_claim = queue::claim_next(&pool, "b").await.unwrap().unwrap();
+    assert_eq!(manual_claim.id, manual);
+    queue::finish(&pool, manual_claim.claim(), RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+
+    sqlx::query("UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE id = $1 AND tenant_id = $2")
+        .bind(first).bind(tenant).execute(&pool).await.unwrap();
+    assert_eq!(queue::requeue_stale(&pool, 30, 5).await.unwrap(), 1);
+    let reclaimed = queue::claim_next(&pool, "replacement")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(reclaimed.id, first);
+    assert_eq!(reclaimed.attempts, 2);
+    queue::finish(&pool, first_claim, RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+    assert!(queue::claim_next(&pool, "b").await.unwrap().is_none());
+
+    queue::node_started(&pool, reclaimed.claim(), "wait")
+        .await
+        .unwrap();
+    queue::node_delayed(
+        &pool,
+        reclaimed.claim(),
+        "wait",
+        chrono::Utc::now() + chrono::Duration::minutes(10),
+        None,
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(queue::claim_next(&pool, "b").await.unwrap().is_none());
+    assert_eq!(
+        runs::request_cancel(&pool, tenant, first).await.unwrap(),
+        Some(RunStatus::Cancelled)
+    );
+    assert_eq!(
+        runs::request_cancel(&pool, tenant, cancelled)
+            .await
+            .unwrap(),
+        Some(RunStatus::Cancelled)
+    );
+
+    let next = queue::claim_next(&pool, "b").await.unwrap().unwrap();
+    assert_eq!(next.id, second);
+    queue::finish(
+        &pool,
+        next.claim(),
+        RunStatus::Failed,
+        Some("fixture failure"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        queue::claim_next(&pool, "a").await.unwrap().unwrap().id,
+        last
+    );
+}
+
 async fn enqueue(pool: &PgPool, tenant: Uuid, flow: Uuid, start: queue::Start<'_>) -> Uuid {
     queue::enqueue(pool, tenant, flow, start, &json!({}), None)
         .await
         .unwrap()
         .unwrap()
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn existing_concurrency_limits_cannot_order_distinct_events_by_customer(pool: PgPool) {
+    let tenant = DEFAULT_TENANT_ID;
+    for limit in [None, Some(1)] {
+        let flow = flow(&pool, tenant, "Customer updates", limit).await;
+        let mut ids = Vec::new();
+        for (customer, revision) in [("A", 1), ("A", 2), ("B", 1)] {
+            ids.push(
+                queue::enqueue(
+                    &pool,
+                    tenant,
+                    flow,
+                    queue::Start::new("webhook", queue::RunMode::Trigger),
+                    &json!({"body":{"customer":customer,"revision":revision}}),
+                    None,
+                )
+                .await
+                .unwrap()
+                .unwrap(),
+            );
+        }
+        let first = queue::claim_next(&pool, "first-worker")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.id, ids[0]);
+        let second = queue::claim_next(&pool, "second-worker").await.unwrap();
+        if limit.is_none() {
+            let second = second.unwrap();
+            assert_eq!(
+                second.id, ids[1],
+                "the second revision overlaps the first for A"
+            );
+            queue::finish(&pool, second.claim(), RunStatus::Succeeded, None)
+                .await
+                .unwrap();
+        } else {
+            assert!(second.is_none(), "serializing the whole flow also blocks B");
+        }
+        queue::finish(&pool, first.claim(), RunStatus::Succeeded, None)
+            .await
+            .unwrap();
+        while let Some(run) = queue::claim_next(&pool, "fixture-cleanup").await.unwrap() {
+            queue::finish(&pool, run.claim(), RunStatus::Succeeded, None)
+                .await
+                .unwrap();
+        }
+    }
 }
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]

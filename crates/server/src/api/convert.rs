@@ -277,6 +277,11 @@ pub fn settings_from_pb(settings: &pb::FlowSettings) -> Result<FlowSettings, Sta
         wormation_app::environments::validate_name(&settings.environment)
             .map_err(super::app_err)?;
     }
+    let admission_key_path = settings.admission_key_path.trim();
+    let admission_key_path = (!admission_key_path.is_empty())
+        .then(|| admission_key_path.to_owned().try_into())
+        .transpose()
+        .map_err(Status::invalid_argument)?;
     Ok(FlowSettings {
         data_policy,
         error_flow_id,
@@ -287,6 +292,7 @@ pub fn settings_from_pb(settings: &pb::FlowSettings) -> Result<FlowSettings, Sta
             .then_some(settings.max_concurrent_runs),
         environment: (!settings.environment.is_empty()).then(|| settings.environment.clone()),
         parallel_nodes: settings.parallel_nodes,
+        admission_key_path,
     })
 }
 
@@ -306,6 +312,9 @@ pub fn settings_to_pb(settings: FlowSettings) -> pb::FlowSettings {
         max_concurrent_runs: settings.max_concurrent_runs.unwrap_or_default(),
         environment: settings.environment.unwrap_or_default(),
         parallel_nodes: settings.parallel_nodes,
+        admission_key_path: settings
+            .admission_key_path
+            .map_or_else(String::new, |path| path.as_str().to_owned()),
     }
 }
 

@@ -317,6 +317,8 @@ message FlowSettings {
   string environment = 7;
   // Allow independent nodes to overlap on workers with spare parallel node slots.
   bool parallel_nodes = 8;
+  // Optional dotted input path for serial admission of production runs by key.
+  string admission_key_path = 9;
 }
 
 enum DataPolicy {

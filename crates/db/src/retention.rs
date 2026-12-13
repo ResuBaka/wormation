@@ -28,6 +28,37 @@ impl DataPolicy {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct AdmissionKeyPath(String);
+
+impl AdmissionKeyPath {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for AdmissionKeyPath {
+    type Error = &'static str;
+
+    fn try_from(path: String) -> std::result::Result<Self, Self::Error> {
+        if path.len() > 256
+            || path.split('.').count() > 16
+            || !path.split('.').all(|segment| {
+                !segment.is_empty()
+                    && segment
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            })
+        {
+            return Err(
+                "use a dotted admission key path such as body.customer_id (at most 16 segments and 256 characters)",
+            );
+        }
+        Ok(Self(path))
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowSettings {
     /// Omit to use the tenant default.
@@ -47,6 +78,8 @@ pub struct FlowSettings {
     pub environment: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parallel_nodes: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admission_key_path: Option<AdmissionKeyPath>,
 }
 
 #[derive(Debug, Clone, Copy, sqlx::FromRow)]

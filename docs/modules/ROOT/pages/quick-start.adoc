@@ -1,5 +1,9 @@
 = Quick Start
 
+NOTE: This quick start builds Wormation from source for development.
+To run a released version on your own server with Docker instead — no Rust or
+Node.js toolchain needed — see xref:install-docker.adoc[Install on a server with Docker].
+
 .Prerequisites
 * Rust (stable), Node.js 24, pnpm, `just`, Docker
 

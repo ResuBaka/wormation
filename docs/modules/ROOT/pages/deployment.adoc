@@ -127,49 +127,64 @@ For installations already using UUID-based tenant schema names, the naming
 migration renames those schemas in place without moving rows. Update any external
 queries, grants scripts, or backup filters that refer to the old schema names.
 
+[#release-images]
 == Release container images
 
-Pushing a new `v*` Git tag publishes Linux x86-64 images to GitHub Container Registry.
-Each image uses the exact Git tag as its image tag. Use the same version for all three images:
+Pushing a new `v*` Git tag publishes Linux x86-64 images to GitHub Container Registry
+(`.github/workflows/images_publish.yml`). Each image uses the exact Git tag as its
+image tag, and the server and workers must run the same version:
 
 * `ghcr.io/wormation/wormation-server:<tag>`
 * `ghcr.io/wormation/wormation-worker:<tag>`
 * `ghcr.io/wormation/wormation-admin-ui:<tag>`
 
 New packages are private by default in GitHub Container Registry. Pulling a private
-image requires read access to that package.
+image requires read access to that package: sign in with `docker login ghcr.io` using a
+token with `read:packages`. To make the images pullable without login, mark the three
+packages public in the GitHub package settings.
 
 == Production Docker Compose
 
 `docker/compose.production.yml` runs the server, worker, Admin UI, and PostgreSQL on
-a single Linux x86-64 Docker host. It pulls release images without building from source.
-From the repository root, copy the production example to a private environment file:
+a single Linux x86-64 Docker host and pulls the release images above without building
+from source. For a guided setup — downloading the files, filling in `.env`, first
+login, TLS reverse proxy, upgrades — see xref:install-docker.adoc[Install on a server
+with Docker]. From the repository root, the same stack starts with:
 
 [source,shell]
 ----
 umask 077
-cp docker/.env.production.example docker/.env
-----
-
-Set `POSTGRES_PASSWORD` to a URL-safe secret (for example, generate one with
-`openssl rand -hex 32`). Set the bootstrap admin email and password for a new database.
-If the images are private, sign in with `docker login ghcr.io` using a token with package
-read access. Once the images are published, start the stack:
-
-[source,shell]
-----
+cp docker/.env.production.example docker/.env   # set POSTGRES_PASSWORD and the bootstrap admin
 docker compose --env-file docker/.env -f docker/compose.production.yml up -d --wait
 ----
 
-The Admin UI and its API proxy listen on `127.0.0.1:8000` by default. For external
-access, point a TLS reverse proxy at that address and set `WORMATION_PUBLIC_BASE_URL`
-and `WORMATION_MCP_ALLOWED_HOSTS` as shown in the example. PostgreSQL and the server
-have no published host ports.
+Reference for the Compose stack:
 
-The `wormation-prod` project keeps PostgreSQL data in its `pgdata` volume across
-container replacements. After the first login, clear the two bootstrap variables in
-`docker/.env` and rerun the `up` command. To store encrypted flow credentials, configure
-a matching key pair in `docker/.env`; see xref:credentials.adoc#_configure_keys[Configure keys].
+* The `wormation-prod` project keeps PostgreSQL data in its `pgdata` volume across
+  container replacements. `docker compose ... down` keeps the volume; `down --volumes`
+  deletes all data. Back up the database with `pg_dump` (xref:backup-restore.adoc[]).
+* Only the Admin UI publishes a host port: `WORMATION_HTTP_BIND:WORMATION_HTTP_PORT`
+  (`127.0.0.1:8000` by default), and its nginx proxies the gRPC-Web API, `/hooks`,
+  OAuth callbacks, and `/mcp` to the server. PostgreSQL and the server (`:8080`) have
+  no published host ports. For external access, point a TLS reverse proxy at that
+  address and set `WORMATION_PUBLIC_BASE_URL` and `WORMATION_MCP_ALLOWED_HOSTS` as
+  shown in `docker/.env.production.example`.
+* The server reads `WORMATION_BOOTSTRAP_ADMIN_EMAIL`/`_PASSWORD` (first user on an
+  empty database only), `WORMATION_CREDENTIALS_PUBLIC_KEY`, `WORMATION_PUBLIC_BASE_URL`
+  and `WORMATION_MCP_ALLOWED_HOSTS`. The worker reads `WORMATION_CREDENTIALS_PRIVATE_KEY`,
+  `WORMATION_HTTP_DENY_PRIVATE_NETWORKS` (`true` by default),
+  `WORMATION_WORKER_CONCURRENCY` (`4`) and `WORMATION_WORKER_PARALLEL_NODE_SLOTS` (`0`).
+  All variables are documented in `docker/.env.production.example`.
+* After the first login, clear the two bootstrap variables in the environment file and
+  rerun `up`. To seal flow credentials, configure a matching key pair; see
+  xref:credentials.adoc#_configure_keys[Configure keys].
+* Upgrade by pointing the three image tags at the new release and rerunning `pull` +
+  `up -d --wait`; the server applies migrations on startup before reporting healthy.
+  Scale workers with `up -d --scale worker=N`; each container registers with its own
+  worker ID.
+* To build the images from a source checkout instead, use
+  `docker compose -f docker/compose.yml --profile stack up -d --build` (`just stack`),
+  which serves the UI on `:8000` and the API on `:8080`.
 
 == Kubernetes
 

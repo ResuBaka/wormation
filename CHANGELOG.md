@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add **Admin settings → OAuth apps** so tenant administrators can register reusable OAuth 2.0 client credentials once per provider (sealed or external secret alias, rotated atomically with `credentials rotate`) for one-click **Save & Connect** flows on matching service presets.
 - Add guided third-party service presets (including Google Calendar, Google Drive, YouTube, Gmail, GitHub, Todoist, Capacities, Postiz, NocoDB, Home Assistant, Discord Bot, and Telegram Bot) with node-aware pre-selection, copyable OAuth callback URL, built-in read-only test endpoints, and an inline **Save & Connect** 3-legged OAuth flow inside the credential editor.
 - Test credential connections directly inside the **New credential** and **Edit credential** dialogs before saving, including pre-save SFTP host key fingerprint discovery and connection tests for AI provider and MCP Server credentials.
+- Add a task-oriented **Install on a server with Docker** guide (published GHCR release images, `docker/compose.production.yml`, first login, TLS reverse proxy, credential keys, upgrades, scaling) linked from the docs overview and Quick Start; the deployment reference now covers the Compose stack's ports, volumes, environment variables, and upgrade path.
 
 ## [0.10.0] - 2026-12-13
 

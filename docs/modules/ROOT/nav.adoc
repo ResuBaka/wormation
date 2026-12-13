@@ -1,5 +1,6 @@
 * xref:index.adoc[Overview]
 * xref:quick-start.adoc[Quick Start]
+* xref:install-docker.adoc[Install on a server (Docker)]
 * Build flows
 ** xref:editor-tools.adoc[Editor tools]
 ** xref:nodes.adoc[Nodes]

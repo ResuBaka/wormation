@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-13
+
 ### Added
 
 - Transform text, extract or replace regex matches, and calculate per-item results with **Transform Text**, **Regex** and **Math**. Enable advanced statistics in **Compute Metrics** for quartiles, percentiles and population statistics.
@@ -314,7 +316,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.11.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.12.0...main
+[0.12.0]: https://github.com/wormation/wormation/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/wormation/wormation/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/wormation/wormation/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wormation/wormation/compare/v0.8.0...v0.9.0

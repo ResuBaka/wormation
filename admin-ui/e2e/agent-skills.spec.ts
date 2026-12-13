@@ -42,7 +42,9 @@ test('discover an MCP tool, pin a skill and execute the agent', async ({ page, b
   await page.getByRole('button', { name: 'Find tools' }).click()
   await page.getByRole('button', { name: 'lookup', exact: true }).click()
   await page.getByRole('button', { name: 'Allow tool' }).click()
+  const libraryResponse = page.waitForResponse(response => response.url().endsWith('/AgentLibrary'))
   await page.getByText('Skill library', { exact: true }).click()
+  await libraryResponse
   const library = page.locator('details').filter({ has: page.getByText('Skill library', { exact: true }) }).last()
   await library.getByLabel('Name', { exact: true }).fill('order-support')
   await library.getByLabel('When to use it').fill('Order status requests')

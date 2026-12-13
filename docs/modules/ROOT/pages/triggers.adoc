@@ -117,7 +117,7 @@ deduplicates equivalent notifications for 24 hours. Strava does not sign the
 POST body: the claimed athlete ID, activity ID, event time, aspect, and updates
 are hints. For current activity data, use an *HTTP Request* node with an
 origin-bound OAuth 2 Authorization Code credential from the same authorized
-athlete and read `GET https://www.strava.com/api/v3/activities/{id}`. Use
+athlete and read `GET https://www.strava.com/api/v3/activities/\{id}`. Use
 `activity:read` (or `activity:read_all` if the workflow needs private activities)
 and verify the returned athlete and activity IDs before acting on the data.
 Handle a missing activity or revoked grant without assuming that a deletion

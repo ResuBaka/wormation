@@ -120,7 +120,7 @@
     "kind": "core.if"
   },
   {
-    "category": "data",
+    "category": "Data",
     "icon": "table-2",
     "kind": "core.internal_table"
   },

@@ -1,3 +1,4 @@
+pub mod agent_library;
 pub mod bundles;
 pub mod credential_inventory;
 pub mod database_catalog;
@@ -8,6 +9,7 @@ pub mod flows;
 pub mod git;
 pub mod internal_tables;
 pub mod mcp_workflows;
+pub mod node_diagnostics;
 pub mod packages;
 pub mod published_fleet;
 pub mod run_trace;
@@ -40,6 +42,7 @@ impl From<DbError> for Error {
     fn from(error: DbError) -> Self {
         match error {
             DbError::InvalidCredentialReference
+            | DbError::InvalidSkill
             | DbError::InvalidErrorFlow
             | DbError::Trigger(_) => Self::Invalid(error.to_string()),
             DbError::WebhookPathTaken => {

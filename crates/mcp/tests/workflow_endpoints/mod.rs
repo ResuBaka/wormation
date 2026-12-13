@@ -120,6 +120,22 @@ async fn workflow_endpoints_use_published_versions_and_only_return_the_selected_
                 .auth_header(token.to_owned()),
         )
     };
+    let second = wormation_mcp::router(
+        pool.clone(),
+        Registry::with_builtins(&BuiltinOptions::default()),
+        RunEvents::start(pool.clone()),
+        vec![],
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let replica = format!("http://{}", listener.local_addr().unwrap());
+    let second_server = tokio::spawn(async move { axum::serve(listener, second).await.unwrap() });
+    super::wire_matrix(
+        &format!("{base}/mcp"),
+        &format!("{replica}/mcp"),
+        &admin,
+        "list_workflow_endpoints",
+    )
+    .await;
     let admin = ().serve(transport("/mcp", &admin)).await.unwrap();
     let flow = save(&pool, &owner, None, "first").await;
     let mut ids = Vec::new();
@@ -142,6 +158,14 @@ async fn workflow_endpoints_use_published_versions_and_only_return_the_selected_
     let main_path = format!("/mcp/workflows/{}/{endpoint}", owner.tenant_id);
     let other_path = format!("/mcp/workflows/{}/{}", owner.tenant_id, ids[1]);
     let main_token = access(&pool, &owner, endpoint).await;
+    super::wire_matrix(
+        &format!("{base}{main_path}"),
+        &format!("{replica}{main_path}"),
+        &main_token,
+        "lookup_article",
+    )
+    .await;
+    second_server.abort();
     let other_token = access(&pool, &owner, ids[1]).await;
     assert!(().serve(transport(&other_path, &main_token)).await.is_err());
     assert!(

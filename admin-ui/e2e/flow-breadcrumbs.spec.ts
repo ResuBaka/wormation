@@ -100,7 +100,7 @@ test('follow sub-flow breadcrumbs and protect unsaved changes', async ({ baseURL
   await page.getByRole('button', { name: 'Close Debug' }).click()
   await expect(debug).toBeFocused()
   await expect(debug).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByRole('button', { name: 'Flow assistant' })).toHaveText('')
+  await expect(page.getByRole('button', { name: 'Flow assistant' })).toHaveCount(0)
   const versions = page.getByRole('button', { name: 'Version history' })
   await expect(versions).toHaveText('')
   await versions.click()

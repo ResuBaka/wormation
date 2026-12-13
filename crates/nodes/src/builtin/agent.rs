@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use reqwest::{Method, Url};
 use rmcp::{
-    ServiceExt,
-    model::CallToolRequestParams,
+    ClientLifecycleMode, ClientServiceExt,
+    model::{CallToolRequestParams, PaginatedRequestParams, ProtocolVersion},
     transport::{
         StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
     },
@@ -64,6 +64,7 @@ struct Config {
     max_tokens: Option<u64>,
     max_seconds: Option<i64>,
     tools: Value,
+    skills: Value,
     output_schema: Value,
     repair_output: bool,
 }
@@ -138,7 +139,11 @@ enum Action {
     Mcp {
         credential: String,
         remote_tool: String,
+        #[serde(default)]
+        pinned: bool,
     },
+    #[serde(skip)]
+    LoadSkill(Vec<wormation_ai::SkillBinding>),
 }
 
 fn object_schema() -> Value {
@@ -174,6 +179,49 @@ fn tools(value: &Value) -> Result<Vec<ToolSpec>, NodeError> {
     Ok(specs)
 }
 
+fn agent_tools(value: &Value, skills: &Value) -> Result<Vec<ToolSpec>, NodeError> {
+    let mut allowed = tools(value)?;
+    for tool in &allowed {
+        if matches!(tool.action, Action::Mcp { pinned: true, .. })
+            && (tool.schema["type"] != "object"
+                || serde_json::from_value::<Schema>(tool.schema.clone()).is_err())
+        {
+            return Err(NodeError::Config(format!(
+                "unsupported MCP input schema for `{}`",
+                tool.name
+            )));
+        }
+    }
+    let bindings = wormation_ai::skill_bindings(skills).map_err(NodeError::Config)?;
+    if bindings.is_empty() {
+        return Ok(allowed);
+    }
+    if allowed.len() >= 16 || allowed.iter().any(|t| t.name == "load_skill") {
+        return Err(NodeError::Config(
+            "skills reserve one tool slot and the name load_skill".into(),
+        ));
+    }
+    if bindings
+        .iter()
+        .flat_map(|b| b.bindings.values())
+        .any(|name| !allowed.iter().any(|t| &t.name == name))
+    {
+        return Err(NodeError::Config(
+            "bind skill aliases to configured tools".into(),
+        ));
+    }
+    allowed.push(ToolSpec {
+        name: "load_skill".into(),
+        description: String::new(),
+        schema: json!({
+            "type":"object", "properties":{"id":{"type":"string"}},
+            "required":["id"], "additionalProperties":false
+        }),
+        action: Action::LoadSkill(bindings),
+    });
+    Ok(allowed)
+}
+
 #[async_trait]
 impl Node for Agent {
     fn descriptor(&self) -> NodeDescriptor {
@@ -207,6 +255,11 @@ impl Node for Agent {
                 ),
                 schema::field("tools", "Allowed tools (JSON)", "code"),
                 schema::with(
+                    schema::field("skills", "Skill bindings (JSON)", "code"),
+                    "runtimeExpression",
+                    json!(false),
+                ),
+                schema::with(
                     schema::field(
                         "outputSchema",
                         "Final result JSON schema (optional)",
@@ -230,6 +283,7 @@ impl Node for Agent {
     }
 
     fn check_config(&self, value: &Value) -> Result<(), String> {
+        agent_tools(&value["tools"], &value["skills"]).map_err(|e| e.to_string())?;
         StructuredResult::parse(&value["outputSchema"], value["repairOutput"] == true).map(|_| ())
     }
 
@@ -293,7 +347,7 @@ impl Node for Agent {
         if model.len() > 200 {
             return Err(NodeError::Config("model name exceeds 200 bytes".into()));
         }
-        let allowed = tools(&cfg.tools)?;
+        let allowed = agent_tools(&cfg.tools, &cfg.skills)?;
         let mut definitions = Vec::new();
         for tool in &allowed {
             let definition = if let Action::Flow { flow_id } = &tool.action {
@@ -301,6 +355,19 @@ impl Node for Agent {
                     .flow_tool(flow_id, &tool.name)
                     .await
                     .map_err(execution)?
+            } else if let Action::LoadSkill(bindings) = &tool.action {
+                let mut catalogue = Vec::new();
+                for binding in bindings {
+                    catalogue.push(runtime.skill(binding, false).await.map_err(execution)?);
+                }
+                Tool {
+                    name: tool.name.clone(),
+                    description: format!(
+                        "Load a relevant procedure by id only when needed. Available skills: {}",
+                        json!(catalogue)
+                    ),
+                    schema: tool.schema.clone(),
+                }
             } else {
                 Tool {
                     name: tool.name.clone(),
@@ -339,6 +406,9 @@ impl Node for Agent {
             client: &client,
             model,
             tools: &allowed,
+            checked: (0..allowed.len())
+                .map(|_| tokio::sync::OnceCell::new())
+                .collect(),
             definitions: &definitions,
             schemas: &schemas,
             structured: structured.as_ref(),
@@ -381,6 +451,8 @@ struct ItemSession<'a> {
     client: &'a Client,
     model: &'a str,
     tools: &'a [ToolSpec],
+    // At most 16 flags per execution attempt. Never retain a server catalogue.
+    checked: Vec<tokio::sync::OnceCell<()>>,
     definitions: &'a [Tool],
     schemas: &'a [Schema],
     structured: Option<&'a StructuredResult>,
@@ -405,8 +477,14 @@ impl ItemSession<'_> {
     ) -> Result<ItemResult, NodeError> {
         let mut history = self.runtime.steps(item).await.map_err(execution)?;
         if history.is_empty() {
-            self.append(item, &mut history, Message::User { text: prompt }, None)
-                .await?;
+            self.append(
+                item,
+                &mut history,
+                Message::User { text: prompt },
+                None,
+                None,
+            )
+            .await?;
         }
         let deadline = history[0].created_at + chrono::Duration::seconds(self.seconds);
         let mut messages = if key.is_empty() {
@@ -496,17 +574,35 @@ impl ItemSession<'_> {
                 let remaining = calls.iter().skip(consumed).cloned().collect::<Vec<_>>();
                 for call in &remaining {
                     let ordinal = history.len();
+                    let started = std::time::Instant::now();
+                    let mut trace = json!({"alias":call.name});
                     let result = tokio::time::timeout(
                         remaining_time(deadline)?,
-                        self.run_tool(ctx, item, ordinal, call, deadline),
+                        self.run_tool(ctx, item, ordinal, call, deadline, &mut trace),
                     )
                     .await
                     .map_err(|_| execution("agent reached its wall-time limit"))?;
                     let result = match result {
                         Ok(FlowToolResult::Waiting) => return Ok(ItemResult::Waiting),
                         Ok(FlowToolResult::Output(items)) => json!(items),
+                        Err(error)
+                            if self.tools.iter().any(|t| {
+                                t.name == call.name
+                                    && matches!(t.action, Action::Mcp { .. } | Action::Http { .. })
+                            }) =>
+                        {
+                            return Err(error);
+                        }
                         Err(error) => json!({"error": error.to_string()}),
                     };
+                    trace["duration_ms"] = json!(started.elapsed().as_millis());
+                    trace["outcome"] = json!(if result.get("error").is_some()
+                        || result[0]["isError"] == true
+                    {
+                        "error"
+                    } else {
+                        "ok"
+                    });
                     let result = result.to_string();
                     let content = if result.len() > MAX_TOOL_BYTES {
                         json!({"truncated": true, "serialized_bytes":result.len()}).to_string()
@@ -517,7 +613,7 @@ impl ItemSession<'_> {
                         id: call.id.clone(),
                         content,
                     };
-                    self.append(item, &mut history, message.clone(), None)
+                    self.append(item, &mut history, message.clone(), None, Some(trace))
                         .await?;
                     messages.push(message);
                 }
@@ -555,7 +651,7 @@ impl ItemSession<'_> {
                 text: reply.text,
                 calls: reply.calls,
             };
-            self.append(item, &mut history, message.clone(), Some(reply.usage))
+            self.append(item, &mut history, message.clone(), Some(reply.usage), None)
                 .await?;
             messages.push(message);
             model_steps += 1;
@@ -601,6 +697,7 @@ impl ItemSession<'_> {
                 text: "Repair the final structured result".into(),
             },
             None,
+            None,
         )
         .await?;
         let reply = self.complete(deadline, Chat {
@@ -627,6 +724,7 @@ impl ItemSession<'_> {
                 calls: Vec::new(),
             },
             Some(reply.usage.clone()),
+            None,
         )
         .await?;
         if unexpected_tool {
@@ -643,11 +741,13 @@ impl ItemSession<'_> {
         history: &mut Vec<Step>,
         message: Message,
         usage: Option<Usage>,
+        tool: Option<Value>,
     ) -> Result<(), NodeError> {
         let step = Step {
             message,
             created_at: Utc::now(),
             usage,
+            tool,
         };
         let len = serde_json::to_vec(&step).map_or(usize::MAX, |data| data.len());
         let prior = serde_json::to_vec(history).map_or(usize::MAX, |data| data.len());
@@ -669,6 +769,7 @@ impl ItemSession<'_> {
         ordinal: usize,
         call: &ToolCall,
         deadline: DateTime<Utc>,
+        trace: &mut Value,
     ) -> Result<FlowToolResult, NodeError> {
         let index = self
             .tools
@@ -679,6 +780,20 @@ impl ItemSession<'_> {
             .check(&call.arguments)
             .map_err(execution)?;
         match &self.tools[index].action {
+            Action::LoadSkill(bindings) => {
+                let binding = bindings
+                    .iter()
+                    .find(|b| call.arguments["id"] == b.id)
+                    .ok_or_else(|| execution("skill is not attached"))?;
+                let mut skill = self.runtime.skill(binding, true).await.map_err(execution)?;
+                trace["skill"] =
+                    json!({"id":skill["id"],"name":skill["name"],"revision":skill["revision"]});
+                skill["bindings"] = json!(binding.bindings);
+                if json!([skill]).to_string().len() > MAX_TOOL_BYTES {
+                    return Err(execution("skill and bindings exceed 16 KiB"));
+                }
+                Ok(FlowToolResult::Output(vec![skill]))
+            }
             Action::Flow { flow_id } => self
                 .runtime
                 .call_flow(flow_id, item, ordinal, call.arguments.clone(), deadline)
@@ -690,6 +805,10 @@ impl ItemSession<'_> {
                 credential,
             } => {
                 let key = format!("{}:{}:{item}:{ordinal}", ctx.run.run_id, ctx.node_id);
+                self.runtime
+                    .reserve_remote(item, ordinal)
+                    .await
+                    .map_err(execution)?;
                 let value = self
                     .owner
                     .http_tool(
@@ -706,10 +825,45 @@ impl ItemSession<'_> {
             Action::Mcp {
                 credential,
                 remote_tool,
+                pinned,
             } => {
+                let credential = ctx
+                    .credentials
+                    .resolve(
+                        credential
+                            .parse()
+                            .map_err(|_| execution("invalid MCP credential"))?,
+                    )
+                    .await
+                    .map_err(execution)?;
+                if *pinned {
+                    self.checked[index]
+                        .get_or_try_init(|| async {
+                            let catalogue = discover_mcp_tools(&self.owner.network, &credential)
+                                .await
+                                .map_err(execution)?;
+                            if !catalogue.iter().any(|t| {
+                                t["name"] == *remote_tool
+                                    && t["schema"] == self.tools[index].schema
+                                    && t["description"] == self.tools[index].description
+                            }) {
+                                return Err(execution(
+                                    "MCP tool contract changed; review and refresh the binding",
+                                ));
+                            }
+                            Ok::<(), NodeError>(())
+                        })
+                        .await?;
+                }
+                let client = self.owner.mcp_client(&credential, MAX_TOOL_BYTES).await?;
+                trace["protocol"] = json!(client.peer_info().map(|p| p.protocol_version.clone()));
+                self.runtime
+                    .reserve_remote(item, ordinal)
+                    .await
+                    .map_err(execution)?;
                 let value = self
                     .owner
-                    .mcp_tool(ctx, credential, remote_tool, &call.arguments)
+                    .mcp_tool(client, &credential, remote_tool, &call.arguments)
                     .await?;
                 Ok(FlowToolResult::Output(vec![value]))
             }
@@ -825,17 +979,11 @@ impl Agent {
         Ok(json!({"status":status,"body":body}))
     }
 
-    async fn mcp_tool(
+    async fn mcp_client(
         &self,
-        ctx: &NodeContext<'_>,
-        credential: &str,
-        remote_tool: &str,
-        args: &Value,
-    ) -> Result<Value, NodeError> {
-        let id = credential
-            .parse()
-            .map_err(|_| execution("invalid MCP tool credential"))?;
-        let credential = ctx.credentials.resolve(id).await.map_err(execution)?;
+        credential: &wormation_credentials::Resolved,
+        limit: usize,
+    ) -> Result<McpClient, NodeError> {
         if credential.kind != "mcpServer" {
             return Err(execution("select an MCP Server credential"));
         }
@@ -846,18 +994,33 @@ impl Agent {
                 .ok_or_else(|| execution("missing MCP URL"))?,
         )?;
         let mut config = StreamableHttpClientTransportConfig::with_uri(url.to_string())
-            .max_json_response_size(MAX_TOOL_BYTES)
+            .reinit_on_expired_session(false)
+            .max_json_response_size(limit)
             .max_error_response_size(MAX_TOOL_BYTES)
-            .max_sse_event_size(MAX_TOOL_BYTES)
+            .max_sse_event_size(limit)
             .control_request_timeout(Duration::from_secs(10));
         if let Some(token) = credential.secrets.get("token") {
             config = config.auth_header(token.to_owned());
         }
         let transport = StreamableHttpClientTransport::with_client(self.http.clone(), config);
-        let client = ()
-            .serve(transport)
-            .await
-            .map_err(|_| execution("could not connect to MCP tool server"))?;
+        ().serve_with_lifecycle(
+            transport,
+            ClientLifecycleMode::Auto {
+                preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+                legacy_version: Some(ProtocolVersion::V_2025_11_25),
+            },
+        )
+        .await
+        .map_err(|_| execution("could not connect to MCP tool server"))
+    }
+
+    async fn mcp_tool(
+        &self,
+        client: McpClient,
+        credential: &wormation_credentials::Resolved,
+        remote_tool: &str,
+        args: &Value,
+    ) -> Result<Value, NodeError> {
         let arguments = args
             .as_object()
             .cloned()
@@ -865,12 +1028,209 @@ impl Agent {
         let response = client
             .call_tool(CallToolRequestParams::new(remote_tool.to_owned()).with_arguments(arguments))
             .await
-            .map_err(|_| execution("MCP tool call failed"))?;
+            .map_err(|_| execution("MCP outcome unknown; reconcile before retrying"))?;
+        if response.is_error == Some(true) {
+            return Ok(json!({"isError":true,"error":"MCP tool reported an error"}));
+        }
         let response = serde_json::to_value(response)
             .map_err(|_| execution("could not read MCP tool result"))?;
         Ok(http_auth::redact_json(
             &credential.secrets.redactor(&[]),
             response,
         ))
+    }
+}
+
+type McpClient = rmcp::service::RunningService<rmcp::RoleClient, ()>;
+
+pub async fn discover_mcp_tools(
+    network: &HttpOptions,
+    credential: &wormation_credentials::Resolved,
+) -> Result<Vec<Value>, String> {
+    const LIMIT: usize = 256 * 1024;
+    let agent = Agent {
+        network: network.clone(),
+        http: network.authenticated_client(),
+    };
+    let discover = async {
+        let client = agent
+            .mcp_client(credential, LIMIT)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut cursors = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        let mut cursor = None;
+        let mut result = Vec::new();
+        let mut bytes = 0;
+        let redactor = credential.secrets.redactor(&[]);
+        for _ in 0..10 {
+            let params = PaginatedRequestParams::default().with_cursor(cursor);
+            let page = client
+                .list_tools(Some(params))
+                .await
+                .map_err(|_| "MCP tools/list failed")?;
+            bytes += serde_json::to_vec(&page)
+                .map_err(|_| "invalid MCP tools")?
+                .len();
+            if bytes > LIMIT || result.len() + page.tools.len() > 100 {
+                return Err("MCP catalogue exceeds 100 tools or 256 KiB".into());
+            }
+            for tool in page.tools {
+                if !names.insert(tool.name.to_string()) {
+                    return Err("duplicate MCP tool name".into());
+                }
+                let value = json!({
+                    "name":tool.name, "description":tool.description.unwrap_or_default(),
+                    "schema":tool.input_schema
+                });
+                result.push(http_auth::redact_json(&redactor, value));
+            }
+            cursor = page.next_cursor;
+            let Some(next) = &cursor else {
+                return Ok(result);
+            };
+            if !cursors.insert(next.clone()) {
+                return Err("repeated MCP catalogue cursor".into());
+            }
+        }
+        Err("MCP catalogue exceeds ten pages".into())
+    };
+    tokio::time::timeout(Duration::from_secs(10), discover)
+        .await
+        .map_err(|_| "MCP discovery timed out")?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        Json, Router, extract::State, http::StatusCode, response::IntoResponse, routing::post,
+    };
+    use wormation_credentials::{Resolved, SecretFields};
+
+    async fn fixture(
+        State(version): State<&'static str>,
+        uri: axum::http::Uri,
+        Json(body): Json<Value>,
+    ) -> impl IntoResponse {
+        let modern = version == "2026-07-28";
+        let info = json!({"name":"fixture","version":"1"});
+        let mut result = match body["method"].as_str().unwrap() {
+            "server/discover" if modern => json!({
+                "supportedVersions":[version],"capabilities":{"tools":{}},
+                "_meta":{"io.modelcontextprotocol/serverInfo":info}
+            }),
+            "server/discover" => return Json(json!({
+                "jsonrpc":"2.0","id":body["id"],"error":{"code":-32601,"message":"Method not found"}
+            }))
+            .into_response(),
+            "initialize" if !modern => json!({
+                "protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":info
+            }),
+            "notifications/initialized" if !modern => return StatusCode::ACCEPTED.into_response(),
+            "tools/list" if uri.path() == "/loop" => json!({"tools":[],"nextCursor":"repeat"}),
+            "tools/list" if uri.path() == "/oversize" => json!({"tools":[{
+                "name":"lookup","inputSchema":{"type":"object"},"description":"x".repeat(256*1024)
+            }]}),
+            "tools/list" if body["params"]["cursor"].is_null() => {
+                json!({"tools":[],"nextCursor":"page2"})
+            }
+            "tools/list" => json!({"tools":[{
+                "name":"lookup","description":"fixture-secret","inputSchema":{"type":"object"}
+            }]}),
+            "tools/call" => {
+                assert_eq!(body["params"]["name"], "lookup");
+                json!({"content":[{"type":"text","text":"found"}]})
+            }
+            method => panic!("unexpected {method}"),
+        };
+        if modern {
+            result["resultType"] = json!("complete");
+            result["ttlMs"] = json!(0);
+            result["cacheScope"] = json!("private");
+        }
+        let response = json!({"jsonrpc":"2.0","id":body["id"],"result":result});
+        if body["method"] == "tools/call" {
+            return (
+                [("content-type", "text/event-stream")],
+                format!("event: message\ndata: {response}\n\n"),
+            )
+                .into_response();
+        }
+        Json(response).into_response()
+    }
+
+    #[test]
+    fn skill_bindings_cannot_grant_tools_or_replace_the_loader() {
+        let skills = json!([{"id":"revision","bindings":{"find":"missing"}}]);
+        assert!(agent_tools(&json!([]), &skills).is_err());
+        let reserved = json!([{"kind":"http","url":"https://example.invalid","name":"load_skill"}]);
+        assert!(agent_tools(&reserved, &json!([{"id":"revision"}])).is_err());
+        assert!(agent_tools(&reserved, &Value::Null).is_ok());
+        let unsupported = json!([{"kind":"mcp","name":"remote","remoteTool":"get","credential":"id",
+            "pinned":true,"schema":{"type":"object","$ref":"https://example.invalid/schema"}}]);
+        assert!(agent_tools(&unsupported, &Value::Null).is_err());
+    }
+
+    #[tokio::test]
+    async fn mcp_discovery_and_dispatch_support_both_generations() {
+        for version in ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] {
+            let server = Router::new()
+                .route("/", post(fixture))
+                .route("/loop", post(fixture))
+                .route("/oversize", post(fixture))
+                .with_state(version);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mut credential = Resolved {
+                kind: "mcpServer".into(),
+                public: [(
+                    "baseUrl".into(),
+                    format!("http://{}", listener.local_addr().unwrap()),
+                )]
+                .into(),
+                secrets: SecretFields::from_strings(
+                    [("token".into(), "fixture-secret".into())].into(),
+                ),
+            };
+            let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+            let network = HttpOptions::default();
+            let tools = discover_mcp_tools(&network, &credential).await.unwrap();
+            assert_eq!(tools[0]["name"], "lookup");
+            assert!(!json!(tools).to_string().contains("fixture-secret"));
+            let agent = Agent {
+                http: network.authenticated_client(),
+                network,
+            };
+            let client = agent.mcp_client(&credential, MAX_TOOL_BYTES).await.unwrap();
+            assert_eq!(
+                client.peer_info().unwrap().protocol_version.as_str(),
+                version
+            );
+            let result = agent
+                .mcp_tool(client, &credential, "lookup", &json!({}))
+                .await
+                .unwrap();
+            assert_eq!(result["content"][0]["text"], "found");
+            if version == "2026-07-28" {
+                let base = credential.public["baseUrl"].clone();
+                for path in ["loop", "oversize"] {
+                    credential
+                        .public
+                        .insert("baseUrl".into(), format!("{base}/{path}"));
+                    let error = discover_mcp_tools(&HttpOptions::default(), &credential)
+                        .await
+                        .unwrap_err();
+                    assert!(!error.contains("fixture-secret"));
+                    if path == "loop" {
+                        assert!(error.contains("repeated"))
+                    }
+                }
+                let private = HttpOptions {
+                    deny_private_networks: true,
+                };
+                assert!(discover_mcp_tools(&private, &credential).await.is_err());
+            }
+            task.abort();
+        }
     }
 }

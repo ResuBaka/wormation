@@ -181,6 +181,14 @@ pub async fn start_authorized(
     } else {
         flows::validate(registry, definition)?;
     }
+    if definition
+        .nodes
+        .iter()
+        .any(|n| n.kind == "ai.agent" && !n.config["skills"].is_null())
+    {
+        wormation_db::agent_skills::validate(&mut *pool.acquire().await?, tenant, definition)
+            .await?;
+    }
     wormation_db::flows::validate_error_flow(pool, tenant, Some(input.flow), input.settings)
         .await?;
     let reuse_target = historical.map(|source| source.node).or(input.target_node);
@@ -192,6 +200,26 @@ pub async fn start_authorized(
     } else {
         None
     };
+    // Replayed ancestors, disabled steps and pinned data need no live credentials.
+    let executing = definition.nodes.iter().filter(|node| {
+        let id = node.id.as_str();
+        if node.disabled || !node.pin_data.is_empty() {
+            return false;
+        }
+        if input.reuse_run.is_some() || history_test.is_some() {
+            return reuse_target == Some(id);
+        }
+        if historical.is_some() {
+            return !path.as_ref().is_some_and(|ids| ids.contains(id));
+        }
+        path.as_ref().is_none_or(|ids| ids.contains(id))
+            && !(input.stop_before_target && input.target_node == Some(id))
+    });
+    let warnings =
+        crate::node_diagnostics::credentials_for_nodes(pool, tenant, registry, executing).await?;
+    if let Some(message) = definition.nodes.iter().find_map(|n| warnings.get(&n.id)) {
+        return Err(Error::Invalid(message.clone()));
+    }
     let mut tx = if historical.is_some() || input.reuse_run.is_some() {
         Some(pool.begin().await.map_err(wormation_db::DbError::from)?)
     } else {

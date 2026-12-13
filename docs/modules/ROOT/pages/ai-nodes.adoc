@@ -182,9 +182,57 @@ If you configure a credential, it must belong to the exact HTTP origin. For a `k
 tool, set `credential` to an *MCP Server* credential and `remoteTool` to the exact allowed
 tool name. All three kinds use locally validated object arguments.
 
-Tool input and output are untrusted data. A configured HTTP or MCP write may be repeated if a
-worker stops after the external service acted and before the result is recorded. HTTP POST
-calls send an idempotency key; use a service that honors it for write operations.
+Tool input and output are untrusted data. The worker records pending HTTP and MCP calls before
+dispatch. If a worker stops before recording the result, recovery stops that item for reconciliation.
+Check the external service before starting a new run. HTTP POST calls also send an idempotency key.
+
+=== Discover and pin an MCP tool
+
+Open *Browse MCP tools*, select an MCP Server credential and click *Find tools*.
+The worker lists up to 100 tools across ten pages within 256 KiB and ten seconds.
+Review the description and object schema, choose a local name and click *Allow tool*.
+A pinned binding requires an exact match for the remote name, description and schema.
+Run discovery again to review and accept a change. Manually entered tools can omit `pinned`.
+The administration MCP tool `discover_mcp_tools` accepts a credential `id`, `offset` and `limit`.
+It requires credential read and flow write access.
+
+Streamable HTTP supports the initialization handshake for `2025-03-26`, `2025-06-18` and
+`2025-11-25`, and per-request metadata and `server/discover` for `2026-07-28`.
+The Rust SDK clients `rmcp` 1.0.0, 1.8.0 and 2.0.0 negotiated `2025-06-18`, `2025-11-25`
+and `2025-11-25` respectively against both the administration and workflow endpoints.
+Run `bash crates/mcp/tests/sdk-matrix.sh` from the repository root with development PostgreSQL
+available to reproduce the client checks.
+
+=== Reusable skills
+
+Open *Skill library* in AI Agent. Save a draft and publish a numbered revision.
+Import or export one `SKILL.md` file with a `name` line followed by a `description` line
+between `---` delimiters and literal Markdown instructions below. Scripts and includes are
+not executed. Keep required tool aliases in the library, separate from the Markdown file.
+Map each alias to an allowed tool and attach the revision. For example:
+
+[source,json]
+----
+[{ "id": "00000000-0000-0000-0000-000000000001", "bindings": { "lookup": "find_order" } }]
+----
+
+Replace the example ID with a published revision from this tenant. New revisions never
+change existing pins. Archiving removes the skill from selection without invalidating pins.
+`agent_library` supports `list` (offset), `get` (id), `save` (name, description,
+instructions, aliases), `publish` (name and optional draft id) and `archive` (name).
+Reading requires flow read access; changes also require flow write access.
+
+Up to eight revisions share one reserved `load_skill` slot out of the 16 allowed tools.
+The model sees the catalogue first; a load returns the selected instructions and bindings
+as tool content within the normal run budgets. Descriptions are limited to 512 bytes.
+Keep instructions short enough for the complete result, including bindings, to fit in 16 KiB.
+The run trace shows the revision and timing without displaying the procedure body.
+
+Try `examples/agent-skills/order-support.json` with a function-calling model.
+In *Browse MCP tools*, allow a read-only order lookup. In *Skill library*, import
+`examples/agent-skills/SKILL.md` and add `lookup` as the required alias.
+Save, publish, map `lookup` to the allowed tool and attach the revision before running.
+The sample deliberately leaves both the remote connection and tenant revision unbound.
 
 == Structured AI Agent results
 

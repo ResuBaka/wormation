@@ -51,6 +51,7 @@ export const topics = {
   'environment-variables': { title: 'Environment variables', slug: 'admin-settings/environment-variables', load: () => import('./articles/environment-variables') },
   'git-sync': { title: 'Git sync', slug: 'admin-settings/git-sync', load: () => import('./articles/git-sync') },
   'workflow-endpoints': { title: 'MCP workflow endpoints', slug: 'admin-settings/workflow-endpoints', load: () => import('./articles/workflow-endpoints') },
+  'flow-assistant': { title: 'Flow assistant', slug: 'admin-settings/flow-assistant', load: () => import('./articles/flow-assistant') },
   system: { title: 'System overview', slug: 'admin-settings/system', load: () => import('./articles/system') },
   workers: { title: 'Workers', slug: 'admin-settings/workers', load: () => import('./articles/workers') },
   tenants: { title: 'Tenants', slug: 'admin-settings/tenants', load: () => import('./articles/tenants') },

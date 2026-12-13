@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "00480000-0000-4000-8000-000000000002",
+      "name": "48 · Call Package Entry — echo round trip",
+      "credentials": [],
+      "settings": { "tags": ["node-smoke-test"] },
+      "definition": {
+        "edges": [
+          { "from": "start", "to": "seed" },
+          { "from": "seed", "to": "call" }
+        ],
+        "nodes": [
+          {
+            "id": "guide",
+            "type": "core.note",
+            "name": "How to run and what to expect",
+            "position": { "x": -20, "y": -260 },
+            "config": {
+              "text": "Install fixtures/48-echo.wormation-package.json from Library before importing this bundle. Run with no input. The call node should return message=\"Hello from the caller!\" and packageEcho=true. Child Runs should show one successful run of Echo message."
+            }
+          },
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "name": "Run with no input",
+            "position": { "x": 0, "y": 0 },
+            "config": {}
+          },
+          {
+            "id": "seed",
+            "type": "core.set",
+            "name": "Create a synthetic greeting",
+            "position": { "x": 310, "y": 0 },
+            "config": {
+              "assignments": [
+                { "name": "greeting", "type": "json", "value": "\"Hello from the caller!\"" }
+              ]
+            }
+          },
+          {
+            "id": "call",
+            "type": "core.callPackageEntry",
+            "name": "Call the Echo entry",
+            "position": { "x": 620, "y": 0 },
+            "config": {
+              "target": {
+                "release": {
+                  "package": "node-smoke-tests/echo",
+                  "version": "1.0.0",
+                  "digest": "0ca77217bda6d2ef73e3439f4e76f3dfe8407ed6973f27e57e39f83ea81182d9"
+                },
+                "entry": "echo"
+              },
+              "mapping": [{ "name": "message", "value": "{{ $json.greeting }}" }]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

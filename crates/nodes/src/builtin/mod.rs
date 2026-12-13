@@ -1,6 +1,6 @@
 //! Built-in nodes.
 
-mod agent;
+pub(crate) mod agent;
 mod ai;
 mod approval;
 mod basic;

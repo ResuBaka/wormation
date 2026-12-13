@@ -1,5 +1,5 @@
 import { equals } from '@bufbuild/protobuf'
-import type { InjectionKey } from 'vue'
+import type { ComputedRef, InjectionKey } from 'vue'
 
 import type { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
 import { type Flow, FlowNodeSchema } from '@/gen/wormation/v1/flow_pb'
@@ -11,7 +11,7 @@ export type AssistantEntry = {
   useExpression?: (value: string) => void
 }
 
-export const editorAssistant: InjectionKey<(entry: AssistantEntry) => void> = Symbol('editor assistant')
+export const editorAssistant: InjectionKey<ComputedRef<((entry: AssistantEntry) => void) | undefined>> = Symbol('editor assistant')
 
 export function draftChanges(base: Flow, preview: Flow) {
   const before = new Map(base.nodes.map((node) => [node.id, node]))

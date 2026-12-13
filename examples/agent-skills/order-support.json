@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "e8c1f093-113e-43c5-a43a-100bbfac1000",
+    "name": "Order support · attach triage-ticket before running",
+    "credentials": [{ "name": "Order support model", "type": "openAiApi" }],
+    "settings": { "timeout_ms": 120000 },
+    "definition": {
+      "nodes": [
+        { "id": "start", "name": "Sample ticket", "type": "trigger.start", "config": {}, "position": { "x": 0, "y": 0 } },
+        {
+          "id": "agent",
+          "name": "Order support",
+          "type": "ai.agent",
+          "position": { "x": 310, "y": 0 },
+          "config": {
+            "credential": "rustmation:credential:0",
+            "system": "Load the relevant ticket skill before drafting a response. If the skill is missing, return a setup request.",
+            "prompt": "Can you check the status of order 8?",
+            "outputSchema": {
+              "type": "object",
+              "properties": { "category": { "type": "string" }, "draft": { "type": "string" } },
+              "required": ["category", "draft"],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "edges": [{ "from": "start", "to": "agent" }]
+    }
+  }]
+}

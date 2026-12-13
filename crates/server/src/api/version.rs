@@ -442,14 +442,9 @@ impl VersionService for VersionApi {
         }
         let metadata = credentials::list(pool, tenant).await.map_err(db_err)?;
         let registry = self.0.tenant_nodes(tenant, None).await?;
-        let imports = bundles::prepare_import(
-            bundle.flows,
-            Some(environment),
-            &BTreeMap::new(),
-            &metadata,
-            &registry,
-        )
-        .map_err(app_err)?;
+        let imports =
+            bundles::prepare_draft_import(bundle.flows, Some(environment), &metadata, &registry)
+                .map_err(app_err)?;
         let mut tx = pool.begin().await.map_err(database)?;
         if !bundle.variables.is_empty() {
             bundles::write_variables(&mut tx, tenant, environment, bundle.variables)

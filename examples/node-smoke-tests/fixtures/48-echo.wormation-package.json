@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "package": "node-smoke-tests/echo",
+  "version": "1.0.0",
+  "draft": {
+    "title": "Node Smoke Tests · Echo",
+    "description": "A credential-free package for the Call Package Entry smoke test.",
+    "entries": {
+      "echo": {
+        "title": "Echo",
+        "description": "Return the input message with a package marker.",
+        "member": "00480000-0000-4000-8000-000000000001",
+        "trigger_node": "receive",
+        "result_node": "tag",
+        "result_port": "main",
+        "output": {
+          "type": "object",
+          "properties": {
+            "message": { "type": "string" },
+            "packageEcho": { "type": "boolean" }
+          },
+          "required": ["message", "packageEcho"]
+        }
+      }
+    }
+  },
+  "inputs": {
+    "echo": {
+      "type": "object",
+      "properties": { "message": { "type": "string" } },
+      "required": ["message"]
+    }
+  },
+  "members": [
+    {
+      "key": "00480000-0000-4000-8000-000000000001",
+      "name": "Echo message",
+      "credentials": [],
+      "settings": {},
+      "definition": {
+        "edges": [{ "from": "receive", "to": "tag" }],
+        "nodes": [
+          {
+            "id": "receive",
+            "type": "trigger.subflow",
+            "name": "Receive a message",
+            "position": { "x": 0, "y": 0 },
+            "config": {
+              "inputSchema": {
+                "type": "object",
+                "properties": { "message": { "type": "string" } },
+                "required": ["message"]
+              }
+            }
+          },
+          {
+            "id": "tag",
+            "type": "core.set",
+            "name": "Mark the result",
+            "position": { "x": 310, "y": 0 },
+            "config": {
+              "assignments": [{ "name": "packageEcho", "type": "json", "value": "true" }]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "node_types": ["core.set", "trigger.subflow"],
+  "dependencies": []
+}

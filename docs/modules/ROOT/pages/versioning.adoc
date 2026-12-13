@@ -44,8 +44,12 @@ In *Environments* → *Flow bundles*, export one or more draft flows and
 optionally include the non-secret variables from a source environment.
 Include referenced subflows and error flows in the same
 bundle so the importer can remap their IDs. The bundle stores credential names
-and types instead of credential IDs and omits pinned items. Provision a matching
-credential in the destination tenant before importing. Flow folders are local to
+and types instead of credential IDs and omits pinned items. Interactive imports
+bind only a unique match by name and type. Missing or ambiguous matches leave
+an inactive draft with warning triangles on the affected nodes. Select each
+node to review the issue, choose or create a compatible credential and save
+before running or publishing. Git imports still require matching credentials.
+Flow folders are local to
 each tenant. Tags travel with the flow.
 
 Import into the intended tenant and choose the target environment. Imports add

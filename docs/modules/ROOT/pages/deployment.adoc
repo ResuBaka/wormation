@@ -42,6 +42,11 @@ Heartbeats are sent every 10 seconds independently of this setting.
 |`5`
 |Worker. How often a run abandoned by a dead worker is reclaimed before it fails;
 see <<stale-run-recovery>>.
+
+|`WORMATION_SSH_COMMANDS_FILE`
+|Unset (SSH Command disabled)
+|Server and worker. Path to the operator-managed JSON file loaded at startup.
+See xref:nodes.adoc#configure-ssh-command[Configure SSH Command].
 |===
 
 [#upgrade-from-rustmation]

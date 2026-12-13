@@ -1,23 +1,27 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronLeft, ChevronRight, MessageSquare, Plus } from '@lucide/vue'
+import { ArrowUp, ChevronLeft, ChevronRight, MessageSquare, Plus, Trash2 } from '@lucide/vue'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import { errorMessage, workflowChatClient } from '@/api/client'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { useConfirm } from '@/composables/useConfirm'
 import { formatTime } from '@/flow/runview'
 import {
   ChatTurnStatus, type GetConversationResponse, type ListChatWorkflowsResponse,
   type ListConversationsResponse, type SendChatMessageRequest,
 } from '@/gen/wormation/v1/workflow_chat_pb'
+import { notifyError } from '@/lib/errorNotifications'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const confirm = useConfirm()
 const tenant = computed(() => auth.user?.tenantId)
 const conversationId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
 const history = shallowRef<ListConversationsResponse>()
@@ -33,12 +37,13 @@ const sendError = ref('')
 const workflowId = ref<string>()
 const message = ref('')
 const sending = ref(false)
+const deleting = shallowRef<AbortController>()
 const transcriptPane = ref<HTMLElement>()
 const pending = computed(() => thread.value?.turns.at(-1)?.status === ChatTurnStatus.PENDING)
 const full = computed(() => (thread.value?.turns.length ?? 0) >= 32)
 const workflowOptions = computed(() => workflows.value?.workflows.map(({ id, name }) => ({ value: id, label: name })) ?? [])
 const messageBytes = computed(() => new TextEncoder().encode(message.value).length)
-const canSend = computed(() => !sending.value && !pending.value && !full.value
+const canSend = computed(() => !sending.value && !deleting.value && !pending.value && !full.value
   && (conversationId.value ? !!thread.value : !!workflowId.value)
   && !!message.value.trim() && messageBytes.value <= 8192)
 const pageSize = 25
@@ -125,7 +130,43 @@ useIntervalFn(() => {
 onScopeDispose(() => {
   sendRequest?.abort()
   threadRequest?.abort()
+  deleting.value?.abort()
 })
+
+async function deleteConversation() {
+  const expectedTenantId = tenant.value
+  const id = conversationId.value
+  if (!expectedTenantId || !id || sending.value || deleting.value) return
+
+  const controller = new AbortController()
+  deleting.value = controller
+  try {
+    const confirmed = await confirm({
+      title: 'Delete this conversation?',
+      message: 'This permanently deletes the chat transcript. Existing workflow runs and any AI Agent memory have separate retention.',
+      confirmLabel: 'Delete conversation',
+      destructive: true,
+    })
+    if (!confirmed || controller.signal.aborted || tenant.value !== expectedTenantId || conversationId.value !== id) return
+
+    await workflowChatClient.deleteConversation(
+      { expectedTenantId, conversationId: id }, { signal: controller.signal },
+    )
+    if (controller.signal.aborted || tenant.value !== expectedTenantId) return
+    historyPage.value = 0
+    historyRevision.value++
+    if (conversationId.value === id) {
+      await router.replace({ name: 'workflow-chat', params: { id: '' } })
+    }
+    toast.success('Conversation deleted')
+  } catch (error) {
+    if (!controller.signal.aborted && tenant.value === expectedTenantId) {
+      notifyError('Could not delete the conversation', { error })
+    }
+  } finally {
+    deleting.value = undefined
+  }
+}
 
 async function send() {
   const expectedTenantId = tenant.value
@@ -260,11 +301,22 @@ async function send() {
       >
         <div
           v-if="conversationId"
-          class="border-b px-4 py-4 sm:px-6"
+          class="flex items-center justify-between gap-3 border-b px-4 py-4 sm:px-6"
         >
           <h2 class="wrap-anywhere text-base font-semibold">
             {{ thread?.conversation?.flowName ?? 'Conversation' }}
           </h2>
+          <Button
+            v-if="thread?.conversation"
+            size="sm"
+            variant="outline"
+            class="shrink-0 text-destructive"
+            :disabled="sending || !!deleting"
+            @click="deleteConversation"
+          >
+            <Trash2 class="size-4" />
+            Delete conversation
+          </Button>
         </div>
         <div
           v-else
@@ -417,7 +469,7 @@ async function send() {
             v-model="message"
             rows="2"
             maxlength="8192"
-            :disabled="sending || full || !!threadError"
+            :disabled="sending || !!deleting || full || !!threadError"
           />
           <p
             v-if="messageBytes > 8192"

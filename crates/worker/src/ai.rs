@@ -13,6 +13,22 @@ pub struct Host<'a> {
 
 #[async_trait::async_trait]
 impl Runtime for Host<'_> {
+    async fn skill(
+        &self,
+        binding: &wormation_ai::SkillBinding,
+        body: bool,
+    ) -> Result<Value, String> {
+        wormation_db::agent_skills::resolve(self.pool, self.scope.tenant, binding, body)
+            .await
+            .map_err(|_| "skill revision unavailable or tool bindings do not match".into())
+    }
+
+    async fn reserve_remote(&self, item: usize, ordinal: usize) -> Result<(), String> {
+        self.scope
+            .reserve_remote(self.pool, item as i32, ordinal as i32)
+            .await
+            .map_err(|_| "could not reserve remote tool; reconcile before retrying".into())
+    }
     async fn steps(&self, item: usize) -> Result<Vec<Step>, String> {
         self.scope
             .steps(self.pool, item as i32)
@@ -164,7 +180,7 @@ impl Runtime for Host<'_> {
 }
 
 fn database(error: DbError) -> String {
-    if matches!(error, DbError::VectorIdConflict) {
+    if matches!(error, DbError::VectorIdConflict | DbError::UncertainTool) {
         return error.to_string();
     }
     tracing::error!(%error, "AI storage request failed");

@@ -9,20 +9,35 @@ pub struct Settings {
     pub credential_id: Option<Uuid>,
     pub model: String,
     pub include_run_data: bool,
+    pub enabled: bool,
+}
+
+impl Settings {
+    pub fn enabled_credential(&self) -> Option<Uuid> {
+        self.credential_id
+            .filter(|_| self.enabled && !self.model.is_empty())
+    }
 }
 
 pub async fn settings(pool: &PgPool, tenant: Uuid) -> Result<Settings> {
     Ok(sqlx::query_as(
-        "SELECT credential_id, model, include_run_data FROM assistant_settings WHERE tenant_id = $1",
-    ).bind(tenant).fetch_optional(pool).await?.unwrap_or_default())
+        "SELECT credential_id, model, include_run_data, enabled
+         FROM assistant_settings WHERE tenant_id = $1",
+    )
+    .bind(tenant)
+    .fetch_optional(pool)
+    .await?
+    .unwrap_or_default())
 }
 
 pub async fn save_settings(pool: &PgPool, tenant: Uuid, settings: &Settings) -> Result<()> {
     sqlx::query(
-        "INSERT INTO assistant_settings (tenant_id, credential_id, model, include_run_data)
-         VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id) DO UPDATE
-         SET credential_id = excluded.credential_id, model = excluded.model, include_run_data = excluded.include_run_data",
+        "INSERT INTO assistant_settings (tenant_id, credential_id, model, include_run_data, enabled)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id) DO UPDATE
+         SET credential_id = excluded.credential_id, model = excluded.model,
+             include_run_data = excluded.include_run_data, enabled = excluded.enabled",
     ).bind(tenant).bind(settings.credential_id).bind(&settings.model).bind(settings.include_run_data)
+    .bind(settings.enabled)
     .execute(pool).await?;
     Ok(())
 }
@@ -33,17 +48,41 @@ pub struct Submit<'a> {
     pub flow: Uuid,
     pub credential: Uuid,
     pub model: &'a str,
+    pub include_run_data: bool,
     pub draft_hash: &'a [u8],
     pub allow_patch: bool,
     pub prompt: &'a str,
 }
 
-pub async fn submit(pool: &PgPool, input: Submit<'_>) -> Result<Option<Uuid>> {
+pub enum Submission {
+    Queued(Uuid),
+    AtCapacity,
+    SettingsChanged,
+}
+
+pub async fn submit(pool: &PgPool, input: Submit<'_>) -> Result<Submission> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 810033))")
         .bind(input.tenant)
         .execute(&mut *tx)
         .await?;
+    // Keep the settings stable through insertion, including the run-sample consent
+    // used to prepare the prompt.
+    let unchanged = sqlx::query_scalar::<_, bool>(
+        "SELECT true FROM assistant_settings
+         WHERE tenant_id = $1 AND enabled AND credential_id = $2 AND model = $3
+           AND include_run_data = $4
+         FOR SHARE",
+    )
+    .bind(input.tenant)
+    .bind(input.credential)
+    .bind(input.model)
+    .bind(input.include_run_data)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if unchanged.is_none() {
+        return Ok(Submission::SettingsChanged);
+    }
     let id = sqlx::query_scalar(
         "INSERT INTO assistant_jobs (tenant_id, user_id, flow_id, credential_id, model, draft_hash, prompt, allow_patch)
          SELECT $1, $2, $3, $4, $5, $6, $7, $8
@@ -53,7 +92,7 @@ pub async fn submit(pool: &PgPool, input: Submit<'_>) -> Result<Option<Uuid>> {
     .bind(input.model).bind(input.draft_hash).bind(input.prompt).bind(input.allow_patch)
     .fetch_optional(&mut *tx).await?;
     tx.commit().await?;
-    Ok(id)
+    Ok(id.map_or(Submission::AtCapacity, Submission::Queued))
 }
 
 #[derive(sqlx::FromRow)]

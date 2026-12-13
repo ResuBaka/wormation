@@ -262,7 +262,7 @@ pub async fn status(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<Option<Stat
         "SELECT CASE WHEN status = 'awaiting_callback' AND expires_at <= now() THEN 'failed' ELSE status END AS status,
                  CASE WHEN status = 'awaiting_callback' AND expires_at <= now() THEN 'authorization expired' ELSE error END AS error,
                   models, sftp_host_key_fingerprint
-          FROM credential_jobs WHERE tenant_id = $1 AND id = $2 AND kind <> 'database_catalog'",
+          FROM credential_jobs WHERE tenant_id = $1 AND id = $2 AND kind NOT IN ('database_catalog','mcp_tools')",
     ).bind(tenant).bind(id).fetch_optional(pool).await?)
 }
 
@@ -277,12 +277,19 @@ pub async fn claim(pool: &PgPool) -> Result<Option<Job>> {
          WHERE id = (
              SELECT id FROM credential_jobs
               WHERE (status = 'queued' OR (status = 'running' AND started_at < now() - interval '90 seconds' AND attempts < 3))
-                AND (kind <> 'database_catalog' OR expires_at > now())
+                AND (kind NOT IN ('database_catalog','mcp_tools') OR expires_at > now())
              ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1
          )
           RETURNING id, tenant_id, credential_id, kind, attempts, redirect_uri, sealed_payload,
                      model_list_embeddings, database_catalog_request, credential_version",
     ).fetch_optional(pool).await?)
+}
+
+pub async fn finish_mcp_tools(pool: &PgPool, job: &Job, tools: &[serde_json::Value]) -> Result<()> {
+    sqlx::query("UPDATE credential_jobs SET status='succeeded',mcp_tools=$4,finished_at=now()
+        WHERE tenant_id=$1 AND id=$2 AND attempts=$3 AND status='running' AND kind='mcp_tools' AND expires_at>now()")
+        .bind(job.tenant_id).bind(job.id).bind(job.attempts).bind(Json(tools)).execute(pool).await?;
+    Ok(())
 }
 
 pub async fn finish(pool: &PgPool, job: &Job, error: Option<&str>) -> Result<()> {
@@ -359,7 +366,7 @@ pub async fn prune(pool: &PgPool) -> Result<()> {
         "DELETE FROM credential_jobs j USING (
              SELECT tenant_id, id FROM credential_jobs
               WHERE (status = 'awaiting_callback' AND expires_at < now() - interval '1 hour')
-                 OR (kind = 'database_catalog' AND expires_at < now())
+                  OR (kind IN ('database_catalog','mcp_tools') AND expires_at < now())
                 OR finished_at < now() - interval '1 day'
              ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED
          ) old WHERE j.tenant_id = old.tenant_id AND j.id = old.id",

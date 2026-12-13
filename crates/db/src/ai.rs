@@ -67,9 +67,50 @@ pub struct Agent<'a> {
 }
 
 impl Agent<'_> {
+    // Fence dispatch on the preceding durable step. Only committing the result
+    // releases the fence; a lost response must never be treated as a fresh call.
+    pub async fn reserve_remote(&self, pool: &PgPool, item: i32, ordinal: i32) -> Result<()> {
+        let result = sqlx::query(
+            "UPDATE agent_steps s SET pending_remote=true FROM runs r
+            WHERE s.tenant_id=$1 AND s.run_id=$2 AND s.node_id=$3 AND s.attempt=$4
+            AND s.item_index=$5 AND s.ordinal=$6 AND NOT s.pending_remote
+            AND r.tenant_id=s.tenant_id AND r.id=s.run_id AND r.status='running' AND r.attempts=$7
+            AND NOT EXISTS (SELECT 1 FROM agent_steps n WHERE n.tenant_id=$1 AND n.run_id=$2
+                AND n.node_id=$3 AND n.attempt=$4 AND n.item_index=$5 AND n.ordinal>$6)",
+        )
+        .bind(self.tenant)
+        .bind(self.claim.id)
+        .bind(self.node)
+        .bind(self.attempt)
+        .bind(item)
+        .bind(ordinal - 1)
+        .bind(self.claim.attempt)
+        .execute(pool)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(crate::DbError::UncertainTool);
+        }
+        Ok(())
+    }
+
     pub async fn steps(&self, pool: &PgPool, item: i32) -> Result<Vec<Step>> {
-        let rows: Vec<Json<Step>> = sqlx::query_scalar(
-            "SELECT step FROM agent_steps WHERE tenant_id = $1 AND run_id = $2 AND node_id = $3
+        if self.attempt > 1
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM agent_steps WHERE tenant_id=$1 AND run_id=$2
+             AND node_id=$3 AND attempt<$4 AND item_index=$5 AND pending_remote)",
+            )
+            .bind(self.tenant)
+            .bind(self.claim.id)
+            .bind(self.node)
+            .bind(self.attempt)
+            .bind(item)
+            .fetch_one(pool)
+            .await?
+        {
+            return Err(crate::DbError::UncertainTool);
+        }
+        let rows: Vec<(Json<Step>,bool)> = sqlx::query_as(
+            "SELECT step,pending_remote FROM agent_steps WHERE tenant_id = $1 AND run_id = $2 AND node_id = $3
                AND attempt = $4 AND item_index = $5 ORDER BY ordinal LIMIT 200",
         )
         .bind(self.tenant)
@@ -79,7 +120,10 @@ impl Agent<'_> {
         .bind(item)
         .fetch_all(pool)
         .await?;
-        Ok(rows.into_iter().map(|Json(step)| step).collect())
+        if rows.iter().any(|(_, pending)| *pending) {
+            return Err(crate::DbError::UncertainTool);
+        }
+        Ok(rows.into_iter().map(|(Json(step), _)| step).collect())
     }
 
     pub async fn append(
@@ -104,6 +148,20 @@ impl Agent<'_> {
              VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
         ).bind(self.tenant).bind(self.claim.id).bind(self.node).bind(self.attempt)
         .bind(item).bind(ordinal).bind(Json(step)).execute(&mut *tx).await?;
+        if matches!(step.message, Message::Tool { .. }) && result.rows_affected() == 1 {
+            sqlx::query(
+                "UPDATE agent_steps SET pending_remote=false WHERE tenant_id=$1 AND run_id=$2
+                AND node_id=$3 AND attempt=$4 AND item_index=$5 AND ordinal=$6 AND pending_remote",
+            )
+            .bind(self.tenant)
+            .bind(self.claim.id)
+            .bind(self.node)
+            .bind(self.attempt)
+            .bind(item)
+            .bind(ordinal - 1)
+            .execute(&mut *tx)
+            .await?;
+        }
         sqlx::query("UPDATE runs SET has_agent_steps = true WHERE tenant_id = $1 AND id = $2 AND NOT has_agent_steps")
             .bind(self.tenant).bind(self.claim.id).execute(&mut *tx).await?;
         let recorded =

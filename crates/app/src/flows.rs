@@ -58,7 +58,18 @@ pub async fn save_version(
     registry: &Registry,
     tenant: Uuid,
     flow: Save<'_>,
+    edit: versions::Edit<'_>,
+) -> Result<store::FlowRow> {
+    save_or_import(pool, registry, tenant, flow, edit, false).await
+}
+
+pub async fn save_or_import(
+    pool: &PgPool,
+    registry: &Registry,
+    tenant: Uuid,
+    flow: Save<'_>,
     mut edit: versions::Edit<'_>,
+    import_draft: bool,
 ) -> Result<store::FlowRow> {
     let authority = edit.table_authority;
     crate::internal_tables::require_author(flow.definition, authority.access)?;
@@ -69,7 +80,29 @@ pub async fn save_version(
         Default::default()
     };
     let name = flow.name.trim();
-    let prepared = prepare(registry, name, flow.definition, flow.settings)?;
+    let mut imported;
+    let (definition, prepared) = if import_draft {
+        if flow.id.is_some() || flow.enabled {
+            return Err(Error::Invalid(
+                "import requires a new inactive draft".into(),
+            ));
+        }
+        imported = flow.definition.clone();
+        let metadata = wormation_db::credentials::list(pool, tenant).await?;
+        let prepared = crate::bundles::prepare_single(
+            registry,
+            name,
+            &mut imported,
+            flow.settings,
+            &metadata,
+        )?;
+        (&imported, prepared)
+    } else {
+        (
+            flow.definition,
+            prepare(registry, name, flow.definition, flow.settings)?,
+        )
+    };
     if edit.message.len() > 512 {
         return Err(Error::Invalid(
             "version messages are limited to 512 bytes".into(),
@@ -84,7 +117,7 @@ pub async fn save_version(
             id: flow.id,
             name,
             enabled: flow.enabled,
-            definition: flow.definition,
+            definition,
             settings: flow.settings,
             credentials: &prepared.credentials,
             registrations: &prepared.registrations,

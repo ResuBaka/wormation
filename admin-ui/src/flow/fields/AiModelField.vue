@@ -12,6 +12,7 @@ const props = defineProps<{
   credential?: string
   purpose: ModelListPurpose.CHAT | ModelListPurpose.EMBEDDING
   readonly?: boolean
+  placeholder?: string
 }>()
 const model = defineModel<string>()
 const models = ref<Option[]>([])
@@ -61,7 +62,7 @@ async function load() {
       :id="inputId"
       :model-value="model ?? ''"
       :disabled="readonly"
-      placeholder="Use credential default"
+      :placeholder="placeholder ?? 'Use credential default'"
       class="h-8"
       @update:model-value="model = String($event)"
     />

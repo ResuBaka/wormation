@@ -188,6 +188,7 @@ async fn contract(model: &'static str, official: &str) {
     // The worker serializes assistant messages when the tool loop is suspended.
     let step = Step {
         message: assistant,
+        tool: None,
         created_at: chrono::Utc::now(),
         usage: Some(reply.usage),
     };

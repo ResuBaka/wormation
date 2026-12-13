@@ -63,7 +63,7 @@ pub async fn conversations(
     Ok(sqlx::query_as(
         "SELECT c.id, c.flow_id, f.name AS flow_name, c.updated_at FROM workflow_conversations c
          JOIN flows f ON f.tenant_id = c.tenant_id AND f.id = c.flow_id
-         WHERE c.tenant_id = $1 AND c.user_id = $2 AND c.expires_at > clock_timestamp()
+         WHERE c.tenant_id = $1 AND c.user_id = $2 AND NOT c.deleted AND c.expires_at > clock_timestamp()
          ORDER BY c.updated_at DESC, c.id DESC LIMIT $3 OFFSET $4",
     )
     .bind(who.tenant)
@@ -82,7 +82,8 @@ pub async fn conversation(
     Ok(sqlx::query_as(
         "SELECT c.id, c.flow_id, f.name AS flow_name, c.updated_at FROM workflow_conversations c
          JOIN flows f ON f.tenant_id = c.tenant_id AND f.id = c.flow_id
-         WHERE c.tenant_id = $1 AND c.user_id = $2 AND c.id = $3 AND c.expires_at > clock_timestamp()",
+         WHERE c.tenant_id = $1 AND c.user_id = $2 AND c.id = $3
+           AND NOT c.deleted AND c.expires_at > clock_timestamp()",
     )
     .bind(who.tenant)
     .bind(who.user)
@@ -97,7 +98,7 @@ pub async fn turns(pool: &PgPool, who: Participant, id: Uuid, after: u32) -> Res
          FROM workflow_conversations c JOIN workflow_chat_turns t
            ON t.tenant_id = c.tenant_id AND t.conversation_id = c.id
          WHERE c.tenant_id = $1 AND c.user_id = $2 AND c.id = $3
-           AND c.expires_at > clock_timestamp() AND t.turn > $4
+            AND NOT c.deleted AND c.expires_at > clock_timestamp() AND t.turn > $4
          ORDER BY t.turn",
     )
     .bind(who.tenant)
@@ -106,6 +107,32 @@ pub async fn turns(pool: &PgPool, who: Participant, id: Uuid, after: u32) -> Res
     .bind(i64::from(after))
     .fetch_all(pool)
     .await?)
+}
+
+/// Remove the transcript while retaining the ID until its original expiry.
+pub async fn delete(pool: &PgPool, who: Participant, id: Uuid) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    let updated = sqlx::query(
+        "UPDATE workflow_conversations SET deleted = true
+         WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND expires_at > clock_timestamp()",
+    )
+    .bind(who.tenant)
+    .bind(who.user)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Ok(false);
+    }
+
+    // Use a fresh snapshot after locking the conversation so a concurrent send's turn is deleted too.
+    sqlx::query("DELETE FROM workflow_chat_turns WHERE tenant_id = $1 AND conversation_id = $2")
+        .bind(who.tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Lock before taking the published snapshot, in flow-then-conversation order.
@@ -159,7 +186,7 @@ pub async fn lock_conversation(
     Ok(sqlx::query_scalar(
         "SELECT true FROM workflow_conversations
          WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND flow_id = $4
-           AND expires_at > clock_timestamp() FOR UPDATE",
+            AND NOT deleted AND expires_at > clock_timestamp() FOR UPDATE",
     )
     .bind(who.tenant)
     .bind(who.user)

@@ -29,3 +29,15 @@ Set up the following before importing [`26-ssh-command-loopback.json`](26-ssh-co
 4. Import the bundle and execute it with no input. The SSH node should succeed and emit `exitCode: 7`, `stdout: "ssh smoke stdout\n"`, and `stderr: "ssh smoke stderr\n"`.
 
 If import reports `configure exactly one "sftp" credential`, check the credential's type and name in the current tenant. If it reports that SSH Command requires operator approvals, check that the server loaded a non-empty `WORMATION_SSH_COMMANDS_FILE` at startup.
+
+## Vector Store fixture
+
+1. Use a test PostgreSQL server with pgvector installed. In the Wormation database, run `CREATE EXTENSION IF NOT EXISTS vector;`. Set `WORMATION_ENABLE_VECTOR_STORE=true` on both the server and worker, then restart them.
+2. Import [`47-vector-store.json`](47-vector-store.json) and run it with no input. It upserts one synthetic vector with ID `compass` in the tenant's `node-smoke-test-vectors` collection, then searches using the same vector. It needs no model provider or credentials.
+3. Check that the **Find the exact match** node returns one item with one match: `id: "compass"`, `distance: 0`, `rank: 1`, and `metadata: {"title":"Compass"}`. Running it again should return the same result.
+
+## Call Package Entry fixture
+
+1. In a test tenant, open **Library → Import package** and select [`48-echo.wormation-package.json`](fixtures/48-echo.wormation-package.json). Preview and install the `node-smoke-tests/echo` release `1.0.0` in the `default` environment. It needs no credentials or environment variables.
+2. In the same tenant, import [`48-call-package-entry.json`](48-call-package-entry.json) as a flow bundle. The Call Package Entry node pins the exact release, so install the supplied package before importing the flow.
+3. Run the imported flow with no input. The call node should return `{"message":"Hello from the caller!","packageEcho":true}` on `main`, and **Child Runs** should show one successful run of **Echo message**.

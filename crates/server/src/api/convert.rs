@@ -155,49 +155,48 @@ pub fn folder_to_pb(folder: flow_directory::Folder) -> pb::FlowFolder {
     }
 }
 
+pub fn node_from_pb(n: &pb::FlowNode) -> Result<Node, Status> {
+    let config = if n.config_json.trim().is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_str(&n.config_json).map_err(|e| {
+            Status::invalid_argument(format!("node `{}`: invalid config_json: {e}", n.id))
+        })?
+    };
+    Ok(Node {
+        id: n.id.clone(),
+        kind: n.r#type.clone(),
+        config,
+        disabled: n.disabled,
+        name: n.name.trim().to_owned(),
+        pin_data: if n.pin_data_json.is_empty() {
+            Default::default()
+        } else {
+            if n.pin_data_json.len() > wormation_engine::MAX_PIN_BYTES {
+                return Err(Status::invalid_argument(format!(
+                    "node `{}`: pinned data exceeds 1 MiB",
+                    n.id
+                )));
+            }
+            serde_json::from_str(&n.pin_data_json).map_err(|error| {
+                Status::invalid_argument(format!("node `{}`: invalid pinned data: {error}", n.id))
+            })?
+        },
+        settings: n
+            .settings
+            .as_ref()
+            .map(node_settings_from_pb)
+            .transpose()?
+            .unwrap_or_default(),
+        position: Some(Position { x: n.x, y: n.y }),
+    })
+}
+
 pub fn definition_from_pb(flow: &pb::Flow) -> Result<FlowDefinition, Status> {
     let nodes = flow
         .nodes
         .iter()
-        .map(|n| {
-            let config = if n.config_json.trim().is_empty() {
-                serde_json::Value::Null
-            } else {
-                serde_json::from_str(&n.config_json).map_err(|e| {
-                    Status::invalid_argument(format!("node `{}`: invalid config_json: {e}", n.id))
-                })?
-            };
-            Ok(Node {
-                id: n.id.clone(),
-                kind: n.r#type.clone(),
-                config,
-                disabled: n.disabled,
-                name: n.name.trim().to_owned(),
-                pin_data: if n.pin_data_json.is_empty() {
-                    Default::default()
-                } else {
-                    if n.pin_data_json.len() > wormation_engine::MAX_PIN_BYTES {
-                        return Err(Status::invalid_argument(format!(
-                            "node `{}`: pinned data exceeds 1 MiB",
-                            n.id
-                        )));
-                    }
-                    serde_json::from_str(&n.pin_data_json).map_err(|error| {
-                        Status::invalid_argument(format!(
-                            "node `{}`: invalid pinned data: {error}",
-                            n.id
-                        ))
-                    })?
-                },
-                settings: n
-                    .settings
-                    .as_ref()
-                    .map(node_settings_from_pb)
-                    .transpose()?
-                    .unwrap_or_default(),
-                position: Some(Position { x: n.x, y: n.y }),
-            })
-        })
+        .map(node_from_pb)
         .collect::<Result<_, Status>>()?;
     let edges = flow
         .edges

@@ -5,7 +5,10 @@ mod runtime;
 mod schema;
 
 pub use provider::Client;
-pub use runtime::{DocumentVectors, FlowToolResult, Runtime, Step, VectorInput, VectorMatch};
+pub use runtime::{
+    DocumentVectors, FlowToolResult, Runtime, SkillBinding, Step, VectorInput, VectorMatch,
+    skill_bindings,
+};
 pub use schema::Schema;
 
 use serde::{Deserialize, Serialize};

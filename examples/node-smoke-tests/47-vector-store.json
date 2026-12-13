@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "00470000-0000-4000-8000-000000000001",
+      "name": "47 · Vector Store — upsert and search",
+      "credentials": [],
+      "settings": { "tags": ["node-smoke-test"] },
+      "definition": {
+        "edges": [
+          { "from": "start", "to": "seed" },
+          { "from": "seed", "to": "upsert" },
+          { "from": "upsert", "to": "search" }
+        ],
+        "nodes": [
+          {
+            "id": "guide",
+            "type": "core.note",
+            "name": "How to run and what to expect",
+            "position": { "x": -20, "y": -260 },
+            "config": {
+              "text": "Enable pgvector and Vector Store on the server and worker, then run with no input. This writes one synthetic vector to the node-smoke-test-vectors collection and searches for it using the same embedding. Expect id=compass, rank=1, distance=0, and metadata.title=Compass."
+            }
+          },
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "name": "Run with no input",
+            "position": { "x": 0, "y": 0 },
+            "config": {}
+          },
+          {
+            "id": "seed",
+            "type": "core.set",
+            "name": "Create a synthetic embedding",
+            "position": { "x": 310, "y": 0 },
+            "config": {
+              "assignments": [
+                { "name": "id", "type": "json", "value": "\"compass\"" },
+                { "name": "embedding", "type": "json", "value": "[1,0]" },
+                { "name": "metadata", "type": "json", "value": "{\"title\":\"Compass\"}" }
+              ]
+            }
+          },
+          {
+            "id": "upsert",
+            "type": "ai.vectorStore",
+            "name": "Upsert the fixture vector",
+            "position": { "x": 620, "y": 0 },
+            "config": { "operation": "upsert", "collection": "node-smoke-test-vectors" }
+          },
+          {
+            "id": "search",
+            "type": "ai.vectorStore",
+            "name": "Find the exact match",
+            "position": { "x": 930, "y": 0 },
+            "config": {
+              "operation": "search",
+              "collection": "node-smoke-test-vectors",
+              "filter": { "title": "Compass" },
+              "limit": 1
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

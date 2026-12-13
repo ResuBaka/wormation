@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Handle, type Node, type NodeProps, Position, useVueFlow } from '@xyflow/vue'
 import { computed, inject, nextTick, watch } from 'vue'
-import { CircleDot, Pin, Plus } from '@lucide/vue'
+import { CircleDot, Pin, Plus, TriangleAlert } from '@lucide/vue'
 
 import NodeIcon from '@/components/NodeIcon.vue'
 import { statusStyle } from '@/lib/status'
@@ -14,7 +14,7 @@ import { outputKey, quickAddKey } from './quickAdd'
 import { totalItems } from './runview'
 import { ERROR, bypassPort, inputPorts, outputPorts, portLabel } from './schema'
 
-const props = defineProps<NodeProps<Node<NodeData>> & { breakpoint?: boolean; paused?: boolean }>()
+const props = defineProps<NodeProps<Node<NodeData>> & { breakpoint?: boolean; paused?: boolean; warning?: string }>()
 const flows = useFlowStore()
 const run = useRunStore()
 const { updateNodeInternals } = useVueFlow()
@@ -99,6 +99,18 @@ watch(
         </div>
       </div>
 
+      <span
+        v-if="warning"
+        role="img"
+        :aria-label="`Configuration warning: ${warning}`"
+        :title="warning"
+        class="absolute bottom-1 left-1 rounded bg-card p-0.5 text-[var(--node-warning)]"
+      >
+        <TriangleAlert
+          class="size-4"
+          aria-hidden="true"
+        />
+      </span>
       <Pin
         v-if="data.pinData"
         class="pin"

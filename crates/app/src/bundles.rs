@@ -335,6 +335,14 @@ pub async fn existing(pool: &PgPool, tenant: Uuid, keys: &[Uuid]) -> Result<Loca
         .collect())
 }
 
+fn unique_credential(credentials: &[credentials::Metadata], required: &Credential) -> Option<Uuid> {
+    let mut matches = credentials
+        .iter()
+        .filter(|c| c.name == required.name && c.kind == required.kind);
+    let id = matches.next()?.id;
+    matches.next().is_none().then_some(id)
+}
+
 pub fn prepare_import(
     input: Vec<Workflow>,
     environment: Option<&str>,
@@ -343,17 +351,136 @@ pub fn prepare_import(
     registry: &Registry,
 ) -> Result<Vec<Import>> {
     prepare_import_with(input, environment, local, registry, |required| {
-        let mut matching = credentials.iter().filter(|credential| {
-            credential.name == required.name && credential.kind == required.kind
-        });
-        match (matching.next(), matching.next()) {
-            (Some(credential), None) => Ok(credential.id),
-            _ => Err(Error::Invalid(format!(
+        unique_credential(credentials, required).ok_or_else(|| {
+            Error::Invalid(format!(
                 "configure exactly one {:?} credential named {:?}",
                 required.kind, required.name
-            ))),
-        }
+            ))
+        })
     })
+}
+
+// Validate the full graph with temporary IDs (some triggers parse UUIDs).
+// Only non-executable labels, never fabricated credential links, reach storage.
+pub fn prepare_draft_import(
+    input: Vec<Workflow>,
+    environment: Option<&str>,
+    credentials: &[credentials::Metadata],
+    registry: &Registry,
+) -> Result<Vec<Import>> {
+    let mut missing = BTreeMap::new();
+    let mut imports = prepare_import_with(
+        input,
+        environment,
+        &LocalFlows::new(),
+        registry,
+        |required| {
+            if let Some(id) = unique_credential(credentials, required) {
+                return Ok(id);
+            }
+            let id = Uuid::new_v4();
+            let label = format!("{} · {}", required.kind, required.name);
+            missing.insert(id, label.chars().take(180).collect());
+            Ok(id)
+        },
+    )?;
+    for import in &mut imports {
+        mark_missing(
+            &mut import.workflow.definition,
+            &mut import.prepared,
+            &missing,
+        )?;
+    }
+    Ok(imports)
+}
+
+pub(crate) const UNRESOLVED: &str = "unresolved credential: ";
+
+pub(crate) fn prepare_single(
+    registry: &Registry,
+    name: &str,
+    definition: &mut FlowDefinition,
+    settings: Option<&FlowSettings>,
+    credentials: &[credentials::Metadata],
+) -> Result<flows::Prepared> {
+    let mut missing = BTreeMap::new();
+    let mut check = |value: &mut Value, types: &[&str]| {
+        let id = value.as_str().and_then(|s| s.parse::<Uuid>().ok());
+        if credentials
+            .iter()
+            .any(|c| Some(c.id) == id && types.contains(&c.kind.as_str()))
+        {
+            return;
+        }
+        let temporary = Uuid::new_v4();
+        missing.insert(temporary, types.join(" or "));
+        *value = Value::String(temporary.to_string());
+    };
+    for node in &mut definition.nodes {
+        let Some(implementation) = registry.get(&node.kind) else {
+            continue;
+        };
+        for field in implementation.credential_fields(&node.config) {
+            let value = &node.config[field.field];
+            if (field.required && !node.disabled) || !(value.is_null() || value == "") {
+                if !node.config.is_object() && !node.config.is_null() {
+                    return Err(Error::Invalid(
+                        "expected a node configuration object".into(),
+                    ));
+                }
+                check(&mut node.config[field.field], field.types);
+            }
+        }
+        if node.kind == "ai.agent" {
+            if let Some(text) = node.config["tools"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+            {
+                node.config["tools"] = serde_json::from_str(text)
+                    .map_err(|_| Error::Invalid("invalid agent tools JSON".into()))?;
+            }
+            for tool in node
+                .config
+                .get_mut("tools")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if tool["kind"] == "mcp" {
+                    check(&mut tool["credential"], &["mcpServer"]);
+                } else if tool["kind"] == "http" && !tool["credential"].is_null() {
+                    check(&mut tool["credential"], wormation_nodes::HTTP_CREDENTIALS);
+                }
+            }
+        }
+    }
+    let mut prepared = flows::prepare(registry, name, definition, settings)?;
+    mark_missing(definition, &mut prepared, &missing)?;
+    Ok(prepared)
+}
+
+fn mark_missing(
+    definition: &mut FlowDefinition,
+    prepared: &mut flows::Prepared,
+    missing: &BTreeMap<Uuid, String>,
+) -> Result<()> {
+    if missing.is_empty() {
+        return Ok(());
+    }
+    prepared
+        .credentials
+        .retain(|r| !missing.contains_key(&r.id));
+    for node in &mut definition.nodes {
+        walk_strings(&mut node.config, &mut |value| {
+            if let Ok(id) = value.parse::<Uuid>()
+                && let Some(label) = missing.get(&id)
+            {
+                *value = format!("{UNRESOLVED}{label}");
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 pub(crate) fn prepare_import_with(
@@ -361,7 +488,7 @@ pub(crate) fn prepare_import_with(
     environment: Option<&str>,
     local: &LocalFlows,
     registry: &Registry,
-    credential: impl Fn(&Credential) -> Result<Uuid>,
+    mut credential: impl FnMut(&Credential) -> Result<Uuid>,
 ) -> Result<Vec<Import>> {
     if let Some(environment) = environment {
         environments::validate_name(environment)?;
@@ -380,7 +507,7 @@ pub(crate) fn prepare_import_with(
             let choices: Vec<Uuid> = workflow
                 .credentials
                 .iter()
-                .map(&credential)
+                .map(&mut credential)
                 .collect::<Result<_>>()?;
             rewrite_graph(
                 &mut workflow.definition,
@@ -558,4 +685,59 @@ pub async fn write_variables(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use wormation_nodes::BuiltinOptions;
+
+    #[test]
+    fn only_draft_imports_defer_credential_resolution() {
+        let registry = Registry::with_builtins(&BuiltinOptions::default());
+        let mut workflow = decode(include_str!(
+            "../../../examples/agent-skills/order-support.json"
+        ))
+        .unwrap()
+        .flows
+        .remove(0);
+        workflow.credentials.push(Credential {
+            name: "Lookup".into(),
+            kind: "mcpServer".into(),
+        });
+        workflow.definition.nodes[1].config["tools"] = json!([{
+            "kind":"mcp", "name":"lookup", "remoteTool":"lookup",
+            "credential":"rustmation:credential:1"
+        }]);
+        let batch = vec![workflow.clone()];
+        assert!(prepare_import(batch.clone(), None, &LocalFlows::new(), &[], &registry).is_err());
+        let imports = prepare_draft_import(batch, None, &[], &registry).unwrap();
+        let draft = &imports[0];
+        assert!(draft.prepared.credentials.is_empty());
+        let config = &draft.workflow.definition.nodes[1].config;
+        assert!(
+            config["tools"][0]["credential"]
+                .as_str()
+                .unwrap()
+                .contains("Lookup")
+        );
+        assert!(flows::prepare(&registry, "test", &draft.workflow.definition, None).is_err());
+        workflow.definition.nodes[1].config["credential"] = json!("rustmation:credential:99");
+        assert!(prepare_draft_import(vec![workflow], None, &[], &registry).is_err());
+    }
+
+    #[test]
+    fn importing_a_webhook_does_not_bypass_other_trigger_checks() {
+        let registry = Registry::with_builtins(&BuiltinOptions::default());
+        let mut definition = flows::default_definition();
+        let node = &mut definition.nodes[0];
+        node.kind = wormation_triggers::WEBHOOK.into();
+        node.config = json!({"auth":"credential","path":"orders"});
+        let prepared = prepare_single(&registry, "test", &mut definition, None, &[]).unwrap();
+        assert!(prepared.credentials.is_empty());
+        assert!(flows::prepare(&registry, "test", &definition, None).is_err());
+        definition.nodes[0].config["path"] = json!("");
+        assert!(prepare_single(&registry, "test", &mut definition, None, &[]).is_err());
+    }
 }

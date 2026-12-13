@@ -613,8 +613,9 @@ async function loadDefinition(id: string) {
   return flow
 }
 
-async function saveCopy(flow: Flow, name: string, destination?: string) {
+async function saveCopy(flow: Flow, name: string, destination?: string, importDraft = false) {
   const { flow: saved } = await flowClient.saveFlow({
+    importDraft,
     flow: { name, enabled: false, settings: flow.settings, nodes: flow.nodes, edges: flow.edges },
     folderId: destination,
   })
@@ -694,7 +695,7 @@ async function importFlow() {
     const flow = fromJsonString(FlowSchema, text)
     if (flow.settings) flow.settings.errorFlowId = ''
     const destination = folderValue.value === 'unfiled' ? '' : folderId.value || undefined
-    await saveCopy(flow, flow.name || 'Imported flow', destination)
+    await saveCopy(flow, flow.name || 'Imported flow', destination, true)
   } catch (error) {
     notifyError('Could not import the flow', {
       error, message: error instanceof ConnectError ? undefined : 'Choose a valid Wormation flow or flow bundle JSON file.',

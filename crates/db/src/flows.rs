@@ -144,6 +144,7 @@ pub async fn save_in(
                 RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
         ),
     };
+    crate::agent_skills::validate(tx, tenant_id, flow.definition).await?;
     let credential_ids = lock_credentials(tx, tenant_id, flow.credentials).await?;
     let query = query
         .bind(tenant_id)

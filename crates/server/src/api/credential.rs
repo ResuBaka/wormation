@@ -49,6 +49,60 @@ impl CredentialApi {
 
 #[tonic::async_trait]
 impl CredentialService for CredentialApi {
+    async fn agent_library(
+        &self,
+        req: Request<pb::AgentLibraryRequest>,
+    ) -> Result<Response<pb::AgentLibraryResponse>, Status> {
+        let p = auth::principal(&req)?;
+        let input = req.get_ref();
+        let command = wormation_app::agent_library::Request {
+            operation: input.operation.clone(),
+            name: input.name.clone(),
+            id: input.id.clone(),
+            aliases: input.aliases.clone(),
+            description: input.description.clone(),
+            instructions: input.instructions.clone(),
+            offset: input.offset,
+        };
+        if !p.allows(Scope::FlowsRead) || (command.writes() && !p.allows(Scope::FlowsWrite)) {
+            return Err(Status::permission_denied("insufficient flow permissions"));
+        }
+        let actor = p
+            .api_token
+            .as_ref()
+            .map(|t| t.id)
+            .or(p.user_id)
+            .ok_or_else(|| Status::permission_denied("missing actor"))?;
+        let result =
+            wormation_app::agent_library::execute(&self.state.pool, p.tenant_id, actor, command)
+                .await
+                .map_err(app_err)?;
+        Ok(Response::new(pb::AgentLibraryResponse {
+            result_json: result.to_string(),
+        }))
+    }
+
+    async fn discover_mcp_tools(
+        &self,
+        req: Request<pb::DiscoverMcpToolsRequest>,
+    ) -> Result<Response<pb::DiscoverMcpToolsResponse>, Status> {
+        let p = auth::principal(&req)?;
+        if !p.allows(Scope::CredentialsRead) || !p.allows(Scope::FlowsWrite) {
+            return Err(Status::permission_denied(
+                "MCP discovery requires credential read and flow write access",
+            ));
+        }
+        let result = wormation_app::agent_library::discover(
+            &self.state.pool,
+            p.tenant_id,
+            &req.get_ref().credential_id,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::DiscoverMcpToolsResponse {
+            tools_json: result.to_string(),
+        }))
+    }
     async fn list_credential_types(
         &self,
         req: Request<pb::ListCredentialTypesRequest>,

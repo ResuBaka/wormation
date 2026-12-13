@@ -1,12 +1,17 @@
 = Flow assistant
 
-Select the *Flow assistant* (sparkles) button in the editor toolbar. A tenant
-administrator can select a provider credential and model in *Assistant settings*. The worker
-opens the model credential; its secret is not part of the chat.
+The Flow assistant is off for new tenants. A tenant administrator or owner can open
+*Admin settings → Flow assistant*, select a provider credential and *Default model*, turn
+on *Enable Flow assistant*, and save the settings. Use *Find models* to choose an available chat
+model or enter an exact model ID manually. Wormation does not pick a model automatically.
+See xref:ai-nodes.adoc[AI nodes] for provider setup.
 
-For Opper AI and OpenRouter, select the gateway's named credential and use *Find models* or
-enter an exact chat model ID. Leave the Assistant model field blank to use the credential's
-default. See xref:ai-nodes.adoc[AI nodes] for gateway setup.
+Turning the assistant off keeps its configuration and stops new requests for the tenant.
+Requests that were already accepted can finish. These settings do not control workflow AI nodes
+or Workflow Chat.
+
+Once enabled, editors can select the *Flow assistant* (sparkles) button in the editor toolbar.
+The worker opens the model credential; its secret is not part of the chat.
 
 * *Build or edit a flow* proposes ordered changes to the draft. The review shows added,
   changed, and removed nodes, plus connection changes.
@@ -31,8 +36,9 @@ the relevant catalogue and expression reference. If a run is selected, it also s
 status and bounded error messages. For *Explain an execution*, it replaces draft
 configuration with bounded timing evidence. The assistant can distinguish queue delay,
 node work and waits and indicate when the trace is basic, partial, or truncated.
-Pinned output is omitted from the draft sent to the model. Run input samples are off by default. When you enable
-them, a request can include one input item (up to 2 KiB) from the selected node.
+Pinned output is omitted from the draft sent to the model. Run input samples are off by default.
+When a tenant administrator enables *Share a run input sample*, a request can include one input
+item (up to 2 KiB) from the selected node.
 With a gateway credential, this context goes to the gateway and the selected upstream route
 under their data-handling settings.
 

@@ -23,6 +23,7 @@ import { type Config, type Field, fields, inputPorts, isVisible, parameterExpres
 import { conversationSessionKey } from './workflowChat'
 
 const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptField.vue'))
+const AgentLibrary = defineAsyncComponent(() => import('./fields/AgentLibrary.vue'))
 const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean }>()
 const emit = defineEmits<{ 'update:config': [Config] }>()
 
@@ -163,6 +164,14 @@ function applyJson() {
             v-if="field.type !== 'databaseTarget' && field.type !== 'databaseSelect' && !isSubflowInputSchema(field)"
             :for="`${nodeId}-${field.name}`"
           >{{ field.label }}</label>
+          <AgentLibrary
+            v-if="!readonly && nodeType?.type === 'ai.agent' && (field.name === 'tools' || field.name === 'skills')"
+            :key="nodeId"
+            :node-id="nodeId"
+            :config="config"
+            :field="field.name"
+            @change="set(field.name, $event)"
+          />
           <CredentialPicker
             v-if="field.type === 'credential'"
             :input-id="`${nodeId}-${field.name}`"

@@ -15,12 +15,14 @@ message AssistantSettings {
   string credential_id = 1;
   string model = 2;
   bool include_run_data = 3;
+  bool enabled = 4;
 }
 
 message GetAssistantSettingsRequest {}
 
 message GetAssistantSettingsResponse {
   AssistantSettings settings = 1;
+  repeated string credential_types = 2;
 }
 
 message SaveAssistantSettingsRequest {

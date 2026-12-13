@@ -198,6 +198,19 @@ impl Node for Execute {
         Ok(())
     }
 
+    fn check_editor_config(&self, config: &Value) -> Result<(), String> {
+        if config["mode"] != subflow::DYNAMIC_MODE
+            && config["mode"] != subflow::BATCH_MODE
+            && config["flowId"]
+                .as_str()
+                .and_then(|id| id.parse::<uuid::Uuid>().ok())
+                .is_none()
+        {
+            return Err("Select a saved sub-flow.".into());
+        }
+        Ok(())
+    }
+
     fn check_config_with_bindings(
         &self,
         value: &Value,

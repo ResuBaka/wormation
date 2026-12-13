@@ -137,4 +137,16 @@ impl WorkflowChatService for WorkflowChatApi {
             conversation_id: id.to_string(),
         }))
     }
+
+    async fn delete_conversation(
+        &self,
+        req: Request<pb::DeleteConversationRequest>,
+    ) -> Result<Response<pb::DeleteConversationResponse>, Status> {
+        let who = participant(&req, &req.get_ref().expected_tenant_id)?;
+        let id = parse_id(&req.get_ref().conversation_id)?;
+        if !store::delete(&self.0.pool, who, id).await.map_err(db_err)? {
+            return Err(Status::not_found("conversation not found"));
+        }
+        Ok(Response::new(pb::DeleteConversationResponse {}))
+    }
 }

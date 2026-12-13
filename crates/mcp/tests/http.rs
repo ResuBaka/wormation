@@ -17,6 +17,111 @@ mod tenant_search;
 mod trigger_samples;
 mod workflow_endpoints;
 
+// Use raw JSON-RPC here so the fixture and server cannot silently agree on
+// the same SDK default revision.
+async fn wire_matrix(url: &str, replica: &str, token: &str, expected: &str) {
+    // Optional real SDK probes are built outside the product workspace by sdk-matrix.sh.
+    if let Some(directory) = std::env::var_os("WORMATION_TEST_MCP_CLIENTS") {
+        for version in ["1.0.0", "1.8.0", "2.0.0"] {
+            let mut probe =
+                std::process::Command::new(std::path::Path::new(&directory).join(version));
+            probe.args([url, expected]).env("FIXTURE_TOKEN", token);
+            let status = tokio::task::spawn_blocking(move || probe.status())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(status.success(), "rmcp {version} failed");
+        }
+    }
+    let http = reqwest::Client::new();
+    let post = |target: &str| {
+        http.post(target)
+            .bearer_auth(token)
+            .header("Accept", "application/json, text/event-stream")
+    };
+    for version in ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] {
+        let modern = version == "2026-07-28";
+        let meta = json!({"io.modelcontextprotocol/protocolVersion":version,"io.modelcontextprotocol/clientCapabilities":{},
+            "io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"}});
+        let request = |method: &str, mut params: Value| {
+            let mut r = post(if method == "tools/list" { replica } else { url });
+            if modern {
+                params["_meta"] = meta.clone();
+                r = r.header("Mcp-Method", method);
+                if let Some(name) = params["name"].as_str() {
+                    r = r.header("Mcp-Name", name)
+                }
+            }
+            if version != "2025-03-26" && method != "initialize" {
+                r = r.header("MCP-Protocol-Version", version)
+            }
+            r.json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
+        };
+        if modern {
+            let discovery: Value = request("server/discover", json!({}))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert!(discovery["result"].is_object(), "{discovery}");
+            let mismatch = post(url)
+                .header("Mcp-Method", "tools/call")
+                .header("MCP-Protocol-Version", version)
+                .json(
+                    &json!({"jsonrpc":"2.0","id":9,"method":"tools/list","params":{"_meta":meta}}),
+                )
+                .send()
+                .await
+                .unwrap();
+            assert!(!mismatch.status().is_success());
+            let mut unknown = meta.clone();
+            unknown["io.modelcontextprotocol/protocolVersion"] = json!("2099-01-01");
+            let unsupported=post(url).header("Mcp-Method","tools/list")
+                .header("MCP-Protocol-Version","2099-01-01")
+                .json(&json!({"jsonrpc":"2.0","id":10,"method":"tools/list","params":{"_meta":unknown}}))
+                .send().await.unwrap();
+            assert_eq!(unsupported.status(), 400);
+            let error: Value = unsupported.json().await.unwrap();
+            assert_eq!(error["error"]["code"], -32022, "{error}");
+        } else {
+            let init:Value=request("initialize",json!({"protocolVersion":version,"capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}))
+                .send().await.unwrap().json().await.unwrap();
+            assert_eq!(init["result"]["protocolVersion"], version, "{init}");
+            let initialized = post(replica)
+                .header("MCP-Protocol-Version", version)
+                .json(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
+                .send()
+                .await
+                .unwrap();
+            assert!(initialized.status().is_success());
+        }
+        let listed: Value = request("tools/list", json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(
+            listed["result"]["tools"]
+                .as_array()
+                .is_some_and(|tools| tools.iter().any(|t| t["name"] == expected)),
+            "{version}: {}",
+            listed["error"]
+        );
+        let call: Value = request("tools/call", json!({"name":expected,"arguments":{}}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(call["result"].is_object(), "{version}: {call}");
+    }
+}
+
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn credential_inventory_tools_keep_usage_scoped(pool: PgPool) {
@@ -70,6 +175,18 @@ async fn credential_inventory_tools_keep_usage_scoped(pool: PgPool) {
             .await
             .unwrap();
         let request = tool("list_credentials", json!({"include_usage":include_usage}));
+        let denied = client
+            .call_tool(tool("discover_mcp_tools", json!({"id":credential})))
+            .await
+            .unwrap_err();
+        assert!(
+            denied.to_string().contains(if include_usage {
+                "MCP credential"
+            } else {
+                "flows:write"
+            }),
+            "{denied}"
+        );
         let listed = client
             .call_tool(request)
             .await
@@ -196,6 +313,60 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     let writer_client = ().serve(transport(writer.clone())).await.unwrap();
     let reader_client = ().serve(transport(reader)).await.unwrap();
     let admin_client = ().serve(transport(admin)).await.unwrap();
+    let draft = json!({"operation":"save","name":"support","description":"Handle support tickets",
+        "instructions":"Look up the order.","aliases":["lookup"]});
+    assert!(
+        reader_client
+            .call_tool(tool("agent_library", draft.clone()))
+            .await
+            .is_err()
+    );
+    let saved = writer_client
+        .call_tool(tool("agent_library", draft))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let published = writer_client
+        .call_tool(tool(
+            "agent_library",
+            json!({
+                "operation":"publish","name":"support","id":saved["id"]
+            }),
+        ))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(published["revision"], 1);
+    let get = json!({"operation":"get","id":published["id"]});
+    assert!(
+        reader_client
+            .call_tool(tool("agent_library", get.clone()))
+            .await
+            .is_err()
+    );
+    writer_client
+        .call_tool(tool(
+            "agent_library",
+            json!({"operation":"archive","name":"support"}),
+        ))
+        .await
+        .unwrap();
+    let listed = writer_client
+        .call_tool(tool("agent_library", json!({"operation":"list"})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(listed["skills"], json!([]));
+    let pinned = writer_client
+        .call_tool(tool("agent_library", get))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(pinned["instructions"], "Look up the order.");
     let denied = writer_client
         .call_tool(tool("create_environment", json!({"name":"qa"})))
         .await

@@ -31,6 +31,7 @@ service FlowService {
   rpc PurgeArchivedFlows(PurgeArchivedFlowsRequest) returns (PurgeArchivedFlowsResponse);
   rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
   rpc InspectNodePorts(InspectNodePortsRequest) returns (InspectNodePortsResponse);
+  rpc InspectNodeConfigs(InspectNodeConfigsRequest) returns (InspectNodeConfigsResponse);
   rpc RotateLegacyWebhookSecret(RotateLegacyWebhookSecretRequest) returns (RotateLegacyWebhookSecretResponse);
   rpc GetFlowTriggers(GetFlowTriggersRequest) returns (GetFlowTriggersResponse);
   rpc ListenForWebhook(ListenForWebhookRequest) returns (ListenForWebhookResponse);
@@ -146,6 +147,14 @@ message PublishedFleetNodeType {
   string node_type = 1;
   uint32 count = 2;
   bool integration = 3;
+}
+
+message InspectNodeConfigsRequest {
+  repeated FlowNode nodes = 1;
+}
+
+message InspectNodeConfigsResponse {
+  map<string, string> warnings = 1;
 }
 
 message InspectNodePortsRequest {
@@ -671,6 +680,8 @@ message SaveFlowRequest {
   int64 expected_draft_version = 3;
   // Destination for a new flow. Present but empty explicitly selects Unfiled.
   optional string folder_id = 4;
+  // Allow unresolved credentials only when importing a new inactive draft.
+  bool import_draft = 5;
 }
 
 message SaveFlowResponse {

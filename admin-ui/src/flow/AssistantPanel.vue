@@ -5,20 +5,15 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { assistantClient, errorMessage, flowClient } from '@/api/client'
-import CredentialPicker from '@/components/CredentialPicker.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { AssistantPurpose, type AssistantTraceNode } from '@/gen/wormation/v1/assistant_pb'
-import { ModelListPurpose } from '@/gen/wormation/v1/credential_pb'
 import { type Flow, FlowSchema } from '@/gen/wormation/v1/flow_pb'
-import { useFlowStore } from '@/stores/flows'
 
 import { type AssistantEntry, draftChanges } from './assistant'
-import AiModelField from './fields/AiModelField.vue'
 
 type Turn = {
   role: 'user' | 'assistant'
@@ -36,9 +31,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ trace: [nodeId: string] }>()
 const open = defineModel<boolean>('open', { required: true })
-const flows = useFlowStore()
-const providerTypes = computed(() => flows.typeMap.get('ai.chat')?.credentials
-  .find((field) => field.field === 'credential')?.types ?? [])
 const modes = [
   { mode: AssistantPurpose.EDIT, label: 'Build or edit a flow' },
   { mode: AssistantPurpose.EXPLAIN, label: 'Explain an execution' },
@@ -56,12 +48,6 @@ const expressionSample = ref('')
 const error = ref('')
 const status = ref('')
 const applying = ref(false)
-const editingSettings = ref(false)
-const credential = ref<string>()
-const model = ref<string>()
-const includeRunData = ref(false)
-const settingsLoaded = ref(false)
-const settingsBusy = ref(false)
 const changed = computed(() => proposal.value && draftChanges(proposal.value.base, proposal.value.preview))
 let active: AbortController | undefined
 
@@ -71,10 +57,6 @@ watch(() => props.entry, (entry) => {
   prompt.value = entry.prompt ?? ''
 }, { immediate: true })
 
-watch(open, (visible) => {
-  if (visible && !settingsLoaded.value) void loadSettings()
-}, { immediate: true })
-
 onScopeDispose(() => active?.abort())
 
 function selectMode(value?: string) {
@@ -82,46 +64,9 @@ function selectMode(value?: string) {
   if (mode) purpose.value = mode.mode
 }
 
-async function loadSettings() {
-  settingsBusy.value = true
-  error.value = ''
-  try {
-    const { settings } = await assistantClient.getAssistantSettings({})
-    credential.value = settings?.credentialId || undefined
-    model.value = settings?.model || undefined
-    includeRunData.value = settings?.includeRunData ?? false
-    settingsLoaded.value = true
-    if (!credential.value) editingSettings.value = true
-  } catch (failure) {
-    error.value = errorMessage(failure)
-  } finally {
-    settingsBusy.value = false
-  }
-}
-
-async function saveSettings() {
-  settingsBusy.value = true
-  error.value = ''
-  try {
-    await assistantClient.saveAssistantSettings({
-      settings: { credentialId: credential.value, model: model.value, includeRunData: includeRunData.value },
-    })
-    editingSettings.value = !credential.value
-  } catch (failure) {
-    error.value = errorMessage(failure)
-  } finally {
-    settingsBusy.value = false
-  }
-}
-
-function toggleSettings() {
-  editingSettings.value = !editingSettings.value
-  if (!editingSettings.value) void loadSettings()
-}
-
 async function ask() {
   const text = prompt.value.trim()
-  if (!text || status.value || applying.value || !credential.value) return
+  if (!text || status.value || applying.value) return
   const base = props.draft()
   const history = turns.value.slice(-6).map(({ role, text }) => ({ role, text }))
   const runId = props.runId
@@ -216,17 +161,9 @@ async function copyExpression() {
         </SheetTitle>
         <SheetDescription>Review a proposed change before adding it to your draft.</SheetDescription>
       </SheetHeader>
-      <div class="flex items-center justify-between border-b px-4 py-2 text-xs">
-        <span>{{ includeRunData ? 'Run samples can be shared' : 'Run samples are private' }}</span>
-        <Button
-          variant="ghost"
-          size="sm"
-          :disabled="settingsBusy"
-          @click="toggleSettings"
-        >
-          {{ editingSettings ? 'Back to chat' : 'Assistant settings' }}
-        </Button>
-      </div>
+      <p class="border-b px-4 py-2 text-xs text-muted-foreground">
+        Run input sharing follows your tenant’s Flow assistant settings.
+      </p>
       <p
         v-if="error"
         role="alert"
@@ -234,57 +171,7 @@ async function copyExpression() {
       >
         {{ error }}
       </p>
-      <form
-        v-if="editingSettings"
-        class="space-y-3 overflow-auto p-4 text-sm"
-        @submit.prevent="saveSettings"
-      >
-        <div class="space-y-1">
-          <label for="assistant-credential">Tenant AI provider</label>
-          <CredentialPicker
-            v-model="credential"
-            input-id="assistant-credential"
-            :types="providerTypes"
-            :disabled="settingsBusy"
-          />
-        </div>
-        <div class="space-y-1">
-          <label for="assistant-model">Assistant model</label>
-          <AiModelField
-            v-model="model"
-            input-id="assistant-model"
-            :credential="credential"
-            :purpose="ModelListPurpose.CHAT"
-            :readonly="settingsBusy"
-          />
-        </div>
-        <div class="flex items-center gap-2">
-          <Switch
-            id="assistant-run-data"
-            v-model="includeRunData"
-            :disabled="settingsBusy"
-          />
-          <label for="assistant-run-data">Share a small run input sample with the model</label>
-        </div>
-        <p class="text-xs text-muted-foreground">
-          The assistant can use selected run statuses, error messages, and timing for context.
-        </p>
-        <Button
-          :disabled="settingsBusy"
-          type="submit"
-        >
-          Save assistant settings
-        </Button>
-        <Button
-          v-if="credential"
-          type="button"
-          variant="ghost"
-          @click="credential = undefined; saveSettings()"
-        >
-          Disconnect provider
-        </Button>
-      </form>
-      <template v-else>
+      <div class="flex min-h-0 flex-1 flex-col">
         <div
           class="min-h-0 flex-1 space-y-3 overflow-auto p-4"
           aria-live="polite"
@@ -444,12 +331,12 @@ async function copyExpression() {
           />
           <Button
             type="submit"
-            :disabled="!!status || applying || !prompt.trim() || !credential"
+            :disabled="!!status || applying || !prompt.trim()"
           >
             Ask assistant
           </Button>
         </form>
-      </template>
+      </div>
     </SheetContent>
   </Sheet>
 </template>

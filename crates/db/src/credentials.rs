@@ -36,6 +36,21 @@ macro_rules! meta_columns {
     };
 }
 
+pub async fn kinds(pool: &PgPool, tenant: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, type FROM credentials WHERE tenant_id=$1 AND id=ANY($2)",
+    )
+    .bind(tenant)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 pub async fn list(pool: &PgPool, tenant: Uuid) -> Result<Vec<Metadata>> {
     Ok(sqlx::query_as(concat!(
         "SELECT ",

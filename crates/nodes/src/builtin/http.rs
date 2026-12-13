@@ -309,6 +309,28 @@ impl Node for HttpRequest {
         Ok(())
     }
 
+    fn check_editor_config(&self, config: &Value) -> Result<(), String> {
+        if !config["$expressions"]["url"].is_null() {
+            return Ok(());
+        }
+        let url = config["url"].as_str().unwrap_or_default().trim();
+        if url.contains("{{") {
+            let mut syntax = Ok(());
+            wormation_expr::map_templates(url, |body| {
+                if syntax.is_ok() {
+                    syntax = wormation_expr::check_syntax(body);
+                }
+                String::new()
+            })
+            .map_err(|error| error.to_string())?;
+            return syntax.map_err(|error| format!("URL: {error}"));
+        }
+        if !reqwest::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https")) {
+            return Err("Enter a valid HTTP or HTTPS URL.".into());
+        }
+        Ok(())
+    }
+
     fn credential_fields(&self, config: &Value) -> &'static [CredentialField] {
         if config.get("authMode").and_then(Value::as_str) == Some("credential") {
             &[CredentialField {

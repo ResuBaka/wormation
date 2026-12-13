@@ -145,6 +145,7 @@ fn clip(text: &str, chars: usize) -> String {
 
 fn settings(row: jobs::Settings) -> pb::AssistantSettings {
     pb::AssistantSettings {
+        enabled: row.enabled_credential().is_some(),
         credential_id: row
             .credential_id
             .map(|id| id.to_string())
@@ -196,6 +197,10 @@ impl AssistantService for AssistantApi {
             .map_err(db_err)?;
         Ok(Response::new(pb::GetAssistantSettingsResponse {
             settings: Some(settings(row)),
+            credential_types: wormation_ai::CHAT_CREDENTIALS
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
         }))
     }
 
@@ -227,10 +232,16 @@ impl AssistantService for AssistantApi {
         if model.len() > 200 {
             return Err(Status::invalid_argument("model name exceeds 200 bytes"));
         }
+        if input.enabled && (credential_id.is_none() || model.is_empty()) {
+            return Err(Status::invalid_argument(
+                "select a provider credential and a default model to enable the flow assistant",
+            ));
+        }
         let row = jobs::Settings {
             credential_id,
             model,
             include_run_data: input.include_run_data,
+            enabled: input.enabled,
         };
         jobs::save_settings(&self.state.pool, tenant, &row)
             .await
@@ -274,9 +285,9 @@ impl AssistantService for AssistantApi {
         // Verify the flow before fetching a documentation URL or queuing model work.
         flows::get(pool, tenant, flow).await.map_err(app_err)?;
         let settings = jobs::settings(pool, tenant).await.map_err(db_err)?;
-        let credential = settings
-            .credential_id
-            .ok_or_else(|| Status::failed_precondition("configure an assistant credential"))?;
+        let credential = settings.enabled_credential().ok_or_else(|| {
+            Status::failed_precondition("the flow assistant is disabled for this tenant")
+        })?;
         if self.state.credential_key.is_none() {
             return Err(Status::failed_precondition(
                 "encrypted credentials are unavailable",
@@ -327,7 +338,7 @@ impl AssistantService for AssistantApi {
             },
         )
         .map_err(|error| Status::invalid_argument(error.to_string()))?;
-        let job = jobs::submit(
+        let submission = jobs::submit(
             pool,
             jobs::Submit {
                 tenant,
@@ -335,14 +346,27 @@ impl AssistantService for AssistantApi {
                 flow,
                 credential,
                 model: &settings.model,
+                include_run_data: settings.include_run_data,
                 draft_hash: draft_hash.as_slice(),
                 prompt: &prompt,
                 allow_patch,
             },
         )
         .await
-        .map_err(db_err)?
-        .ok_or_else(|| Status::resource_exhausted("too many pending assistant requests"))?;
+        .map_err(db_err)?;
+        let job = match submission {
+            jobs::Submission::Queued(job) => job,
+            jobs::Submission::AtCapacity => {
+                return Err(Status::resource_exhausted(
+                    "too many pending assistant requests",
+                ));
+            }
+            jobs::Submission::SettingsChanged => {
+                return Err(Status::failed_precondition(
+                    "flow assistant settings changed; reload and try again",
+                ));
+            }
+        };
         let pool = pool.clone();
         let base = base.clone();
         let (sender, receiver) = mpsc::channel(4);

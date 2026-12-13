@@ -156,6 +156,7 @@ pub async fn publish(pool: &PgPool, tenant: Uuid, publish: Publish<'_>) -> Resul
     let Some(saved) = saved else {
         return Ok(None);
     };
+    crate::agent_skills::validate(&mut tx, tenant, &saved.definition).await?;
     if publish.published_version != Some(publish.draft_version) {
         sqlx::query(
             "UPDATE flow_versions SET internal_table_access = $4, internal_table_actor = $5

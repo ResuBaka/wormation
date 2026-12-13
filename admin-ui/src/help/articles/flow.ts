@@ -4,6 +4,21 @@ export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
     {
+      title: 'Use the Flow assistant',
+      steps: [
+        'Select the Flow assistant sparkles button in the toolbar. If it is missing, ask a tenant administrator to enable the assistant in Admin settings → Flow assistant.',
+        'Ask for a draft change, an execution explanation, or help with an expression. Review any proposed changes before applying them to the draft, then save the flow when ready.',
+      ],
+    },
+    {
+      title: 'Fix configuration warnings',
+      id: 'configuration-warnings',
+      steps: [
+        'Hover over a warning triangle or select the node to read the issue in Parameters. Fix the setting and the editor checks it again automatically.',
+        'For a missing credential, choose a compatible credential or use the plus button to create one. Save the repaired draft before publishing. These checks do not test provider access.',
+      ],
+    },
+    {
       title: 'Use Gemini, DeepSeek, or Mistral directly',
       id: 'direct-ai-providers',
       steps: [
@@ -100,16 +115,6 @@ export default {
       ],
     },
     {
-      title: 'Start a flow from Workflow Chat',
-      id: 'conversation-trigger',
-      steps: [
-        'Add a Conversation Trigger, then connect it to one enabled Reply to Conversation node.',
-        'In a downstream node, expand Input and find Trigger input. Insert message or conversationId into a parameter. To test with an example message, choose Generate example, then Load input.',
-        'To give an AI Agent memory, choose Remember this conversation under its Session key. Set Reply to text, or use an expression for a string from a previous step. The reply node takes one item.',
-        'Publish and activate the flow, then open Workflow Chat and choose the flow to send a message.',
-      ],
-    },
-    {
       title: 'Map and test trigger input',
       id: 'trigger-input',
       steps: [
@@ -118,6 +123,16 @@ export default {
         'Inspect the sample and any new fields in the mapper. Use Clear to discard it or choose another example or capture to replace it. A sample is tied to this trigger and environment and expires after 15 minutes.',
         'Choose Load input to run the upstream steps with the selected sample. Those steps can have side effects, and execution stops before the selected node. Then choose Test this node to reuse the compatible upstream input.',
         'For a Webhook, Capture one request accepts an event for the mapper. Use Listen for test event in the Webhook panel when you want the request itself to run the draft.',
+      ],
+    },
+    {
+      title: 'Start a flow from Workflow Chat',
+      id: 'conversation-trigger',
+      steps: [
+        'Add a Conversation Trigger, then connect it to one enabled Reply to Conversation node.',
+        'In a downstream node, expand Input and find Trigger input. Insert message or conversationId into a parameter. To test with an example message, choose Generate example, then Load input.',
+        'To give an AI Agent memory, choose Remember this conversation under its Session key. Set Reply to text, or use an expression for a string from a previous step. The reply node takes one item.',
+        'Publish and activate the flow, then open Workflow Chat and choose the flow to send a message.',
       ],
     },
     {
@@ -266,6 +281,17 @@ export default {
         'Add Compute Metrics after the node that supplies your rows. Set Numeric field to a number field such as order.amount, or leave it blank to count items only.',
         'To summarize each group separately, enter a Group by field such as region. Leave it blank for a single summary across all items.',
         'In Output, count includes all rows; numericCount and the numeric metrics use only JSON numbers. Raise Maximum groups if your input needs more groups, or narrow it before this node.',
+      ],
+    },
+    {
+      title: 'Give an AI Agent tools and reusable skills',
+      id: 'agent-skills',
+      steps: [
+        'Select an AI Agent and a model that supports function calls. Open Browse MCP tools, choose an MCP Server credential and select Find tools. This lists available tools without running them.',
+        'Select a tool, review its description and input schema, and give it a local alias such as lookup_order. Select Allow tool. If the server changes the definition, compare it with the saved binding before accepting the update.',
+        'Open Skill library. Enter a name, when the agent should use the skill, and instructions. Alternatively, import a single SKILL.md with name and description on separate lines between --- markers. Add required tool aliases separately.',
+        'Select Save draft, then Publish saved draft. Map each required alias to an allowed tool and select Attach revision. Save the flow. To upgrade, detach the old revision and attach the new one. Archiving hides a skill from the library but keeps existing pins working.',
+        'Run the agent and open its steps to see which skills it loaded. If a remote result is unknown, check the external service before trying the operation again.',
       ],
     },
     {

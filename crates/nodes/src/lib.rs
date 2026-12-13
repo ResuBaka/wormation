@@ -21,6 +21,7 @@ use wormation_engine::{MAIN_PORT, NodeCatalog};
 
 pub mod binary;
 
+pub use builtin::agent::discover_mcp_tools;
 pub use builtin::http_auth::{
     HTTP_CREDENTIALS, apply as apply_http_credential, redact_json as redact_http_json,
 };
@@ -322,6 +323,12 @@ pub trait Node: Send + Sync {
         Ok(())
     }
 
+    /// Advisory checks for incomplete drafts, including fields normally
+    /// validated only at execution time. Never perform I/O here.
+    fn check_editor_config(&self, _config: &Value) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Validate config that is already known before runtime bindings are resolved.
     fn check_config_with_bindings(
         &self,
@@ -449,9 +456,17 @@ impl Registry {
     ) -> Result<Vec<wormation_credentials::Reference>, String> {
         let mut references = Vec::new();
         for node in &definition.nodes {
-            let Some(implementation) = self.nodes.get(node.kind.as_str()) else {
-                continue;
-            };
+            references.extend(self.node_credentials(node)?);
+        }
+        Ok(references)
+    }
+
+    pub fn node_credentials(
+        &self,
+        node: &wormation_engine::Node,
+    ) -> Result<Vec<wormation_credentials::Reference>, String> {
+        let mut references = Vec::new();
+        if let Some(implementation) = self.nodes.get(node.kind.as_str()) {
             for field in implementation.credential_fields(&node.config) {
                 let value = node.config.get(field.field);
                 let id = value.and_then(Value::as_str).filter(|s| !s.is_empty());

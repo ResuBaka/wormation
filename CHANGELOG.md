@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Import flows with missing credentials as inactive drafts. Canvas warning triangles identify nodes that need configuration and explain what to fix.
+
+- Show Workflow Chat input fields before a run, load sample chat input in the editor, and set up per-conversation AI Agent memory in one click.
+- Add versioned skills and MCP tool discovery to **AI Agent**, with explicit tool bindings, on-demand instructions and tool details in the execution trace.
+- Let users permanently delete their own **Workflow Chat** conversations.
 - Document direct Gemini, DeepSeek, and Mistral setup for AI nodes. Gemini agents can continue after tool calls, and DeepSeek supports locally validated structured results and tool calls.
 - Let published flows serialize triggered runs by a business key, while unrelated keys can run concurrently.
 - Add **NocoDB** to look up, filter, create, and update records in a configured base and table.
@@ -41,7 +46,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- Manage the Flow assistant in **Admin settings → Flow assistant**. It starts disabled for new tenants, and an administrator chooses which default model it uses. Existing configured models are kept; tenants that relied on the built-in Anthropic model must choose one.
 - In the flow editor, **Ctrl/⌘+Shift+F** opens Search canvas directly. You can also open it from the Quick menu.
+
+### Fixed
+
+- Group **Internal Table** with the other **Data** nodes in the flow editor.
 
 ## [0.8.0] - 2026-12-12
 

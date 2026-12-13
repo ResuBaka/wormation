@@ -6,6 +6,17 @@ import { errorMessage, runClient } from '@/api/client'
 import ItemPager from '@/components/ItemPager.vue'
 import type { AgentStep } from '@/gen/wormation/v1/run_pb'
 import { formatTime } from './runview'
+import { record } from './fields/agentLibrary'
+
+function summary(step: string) {
+  try {
+    const parsed: unknown = JSON.parse(step)
+    if (!record(parsed) || !record(parsed.tool)) return ''
+    const tool = parsed.tool
+    const label = record(tool.skill) ? `${tool.skill.name} v${tool.skill.revision}` : tool.alias
+    return [label, tool.protocol, tool.outcome, `${tool.duration_ms} ms`].filter(Boolean).join(' · ')
+  } catch { return '' }
+}
 
 const props = defineProps<{ runId: string; nodeId: string; version: string }>()
 const rows = ref<AgentStep[]>([])
@@ -67,6 +78,7 @@ function formatted(step: string) {
     >
       <summary class="cursor-pointer">
         Item {{ row.itemIndex + 1 }} · Attempt {{ row.attempt }} · Step {{ row.ordinal + 1 }}
+        <span class="text-muted-foreground">{{ summary(row.stepJson) }}</span>
       </summary>
       <time class="text-xs text-muted-foreground">{{ formatTime(row.recordedAt) }}</time>
       <JsonView

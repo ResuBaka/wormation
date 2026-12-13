@@ -387,6 +387,7 @@ async fn ai_model_jobs_preserve_purpose_and_tenant_scope(pool: PgPool) {
             credential_id: Some(address.credential),
             model: "vendor/chat".into(),
             include_run_data: false,
+            enabled: true,
         };
         assistant::save_settings(&pool, tenant, &settings)
             .await
@@ -397,7 +398,7 @@ async fn ai_model_jobs_preserve_purpose_and_tenant_scope(pool: PgPool) {
                 .is_err()
         );
         let selected = assistant::settings(&pool, tenant).await.unwrap();
-        assert_eq!(selected.credential_id, settings.credential_id);
+        assert_eq!(selected.enabled_credential(), settings.credential_id);
         assert_eq!(selected.model, settings.model);
     }
 }

@@ -18,7 +18,7 @@ impl Node for InternalTable {
         let mut node = descriptor(
             KIND,
             "Internal Table",
-            "data",
+            "Data",
             "Read or change rows in a tenant-owned table. Write operations in editor tests make real changes.",
             "table-2",
             json!({"fields":[

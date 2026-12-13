@@ -12,7 +12,7 @@ import '@xyflow/vue/dist/style.css'
 
 import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import JsonTextarea from '@/components/JsonTextarea.vue'
-import { errorMessage, flowClient, packageClient, runClient, versionClient } from '@/api/client'
+import { assistantClient, errorMessage, flowClient, packageClient, runClient, versionClient } from '@/api/client'
 import { notifyError } from '@/lib/errorNotifications'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -38,6 +38,7 @@ import ExecutionsDrawer from './ExecutionsDrawer.vue'
 import FlowBreadcrumbs from './FlowBreadcrumbs.vue'
 import FlowEdge from './FlowEdge.vue'
 import FlowNode from './FlowNode.vue'
+import { useNodeDiagnostics } from './nodeDiagnostics'
 import FolderPicker from './FolderPicker.vue'
 import NodeActions from './NodeActions.vue'
 import NodePalette from './NodePalette.vue'
@@ -95,6 +96,7 @@ const showVersions = ref(false)
 const versionMode = ref<'history' | 'publish'>('history')
 const activating = ref(false)
 const nodes = ref<Node<NodeData>[]>([])
+const nodeWarnings = useNodeDiagnostics(nodes)
 const edges = ref<Edge<EdgeData>[]>([])
 const breakpoints = shallowRef(new Set<string>())
 const honorBreakpoints = ref(false)
@@ -167,6 +169,20 @@ let batching = false
 const AssistantPanel = defineAsyncComponent(() => import('./AssistantPanel.vue'))
 const assistantOpen = ref(false)
 const assistantEntry = ref<AssistantEntry>()
+const assistantAvailable = ref(false)
+watch([() => auth.user?.tenantId, () => auth.editor], async ([tenant, editor], _, cleanup) => {
+  assistantAvailable.value = false
+  if (!tenant || !editor) return
+  const controller = new AbortController()
+  const { signal } = controller
+  cleanup(() => controller.abort())
+  try {
+    const { settings } = await assistantClient.getAssistantSettings({}, { signal })
+    if (!signal.aborted) assistantAvailable.value = settings?.enabled === true
+  } catch {
+    // Keep assistant actions hidden until the tenant's settings can be read.
+  }
+}, { immediate: true })
 const flowSettings = ref(create(FlowSettingsSchema))
 provide(editorEnvironment, computed(() => flowSettings.value.environment))
 const pendingSettings = ref(create(FlowSettingsSchema))
@@ -474,6 +490,7 @@ function draft() {
 }
 
 function openAssistant(entry: AssistantEntry) {
+  if (!assistantAvailable.value) return
   const useExpression = entry.useExpression
   assistantEntry.value = {
     ...entry,
@@ -488,7 +505,7 @@ function openAssistant(entry: AssistantEntry) {
   assistantOpen.value = true
 }
 
-provide(editorAssistant, openAssistant)
+provide(editorAssistant, computed(() => assistantAvailable.value ? openAssistant : undefined))
 
 function applyAssistantDraft(result: Flow) {
   if (readonly.value || result.id !== props.id) return false
@@ -1910,7 +1927,7 @@ registerQuickActions('Flow editor actions', [
           <Square /> Stop
         </Button>
         <Button
-          v-if="auth.editor"
+          v-if="assistantAvailable"
           title="Flow assistant"
           variant="ghost"
           size="icon-sm"
@@ -2290,6 +2307,7 @@ registerQuickActions('Flow editor actions', [
           <template #node-wormation="node">
             <FlowNode
               v-bind="node"
+              :warning="nodeWarnings.get(node.id)"
               :breakpoint="!readonly && breakpoints.has(node.id)"
               :paused="paused?.nodeId === node.id"
             >
@@ -2366,6 +2384,7 @@ registerQuickActions('Flow editor actions', [
       :key="selected.id"
       ref="nodePanel"
       :node-id="selected.id"
+      :warning="nodeWarnings.get(selected.id)"
       :node-type="store.typeMap.get(selected.data.type)"
       :config="selected.data.config"
       :max-width="maxNodePanelWidth"
@@ -2482,7 +2501,7 @@ registerQuickActions('Flow editor actions', [
             :active="run.active"
             :on-canvas="traceNodesOnCanvas"
             :focus-node-id="traceJump?.nodeId"
-            :can-explain="auth.editor"
+            :can-explain="assistantAvailable"
             @focus="focusTraceNode"
             @inspect="inspectOutput"
             @explain="openAssistant({
@@ -2496,7 +2515,7 @@ registerQuickActions('Flow editor actions', [
     </div>
 
     <AssistantPanel
-      v-if="assistantEntry"
+      v-if="assistantAvailable && assistantEntry"
       v-model:open="assistantOpen"
       :draft="draft"
       :apply-draft="applyAssistantDraft"

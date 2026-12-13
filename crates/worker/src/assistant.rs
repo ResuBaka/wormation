@@ -54,6 +54,10 @@ async fn execute(
     network: &HttpOptions,
     http: &reqwest::Client,
 ) -> Result<(), String> {
+    let model = job.model.trim();
+    if model.is_empty() {
+        return Err("select a default model in Admin settings → Flow assistant".into());
+    }
     if !wormation_db::ai::within_budget(resolver.pool, job.tenant_id)
         .await
         .map_err(|_| "could not check assistant token budget")?
@@ -69,14 +73,6 @@ async fn execute(
     if !network.allows(client.base_url()) {
         return Err("assistant provider is blocked by the network policy".into());
     }
-    let model = if job.model.is_empty() {
-        client
-            .default_model()
-            .or((credential.kind == "anthropicApi").then_some("claude-sonnet-5-5"))
-            .ok_or("choose an assistant model or set the credential's default model")?
-    } else {
-        &job.model
-    };
     let mut result = wormation_assistant::request(&client, model, job.prompt.clone())
         .await
         .map_err(|error| error.to_string())?;

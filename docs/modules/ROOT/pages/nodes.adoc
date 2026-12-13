@@ -360,11 +360,26 @@ command returns `exitCode`, `stdout`, and `stderr`; use an *If* node to branch
 on a nonzero exit code. Output is returned as UTF-8 text with replacement
 characters for invalid sequences. The total output limit is 256 KiB.
 
-The node is disabled until the installation operator supplies
-`WORMATION_SSH_COMMANDS_FILE` (or `--ssh-commands-file`) to the server and every
-worker. The file is read at startup. For containers, mount it read-only and use
-the path inside the container. Store credentials in Wormation and use their
-approved SFTP host key fingerprint:
+A timeout, lost connection without an exit status, or exceeded output budget
+fails the step. The remote command may have completed or may still be running.
+Retry on failure is unavailable, and a replacement worker does not reissue an
+interrupted command. Check the target's state before running it again.
+
+[#configure-ssh-command]
+=== Configure SSH Command as an installation administrator
+
+. In the tenant that will run the flow, create an *SFTP* credential with the
+  SSH account's username and password. Use a hostname or IP address reachable
+  from every worker. Wormation does not resolve aliases from `~/.ssh/config`.
+  Enter the verified SHA-256 host key fingerprint or use the
+  xref:integrations.adoc#_data_and_files[SFTP host key approval procedure].
+. Get the tenant UUID from `AuthService.GetCurrentUser` (`user.tenantId`) and
+  the credential UUID from `CredentialService.ListCredentials` (`credentials[].id`).
+  Call both APIs while signed in to the target tenant.
+. Save an operator-managed JSON file with one entry per approved operation.
+  Keep the password in the SFTP credential. Replace the sample IDs, destination,
+  fingerprint, and command with your approved values:
++
 
 [source,json]
 ----
@@ -383,16 +398,36 @@ approved SFTP host key fingerprint:
 ]
 ----
 
-Replace the example IDs and fingerprint with the approved tenant, credential,
-and host key. The credential must match the host, port, account, and key in
-the file. Keep approval files consistent across replicas, and use a new
-operation ID when changing what an approved operation does. The timeout is
-1–30 seconds and defaults to 30.
++
+The credential must match the host, port, account, and fingerprint in the file
+exactly. Operation IDs are unique per tenant. Use a new ID when changing what a
+command does. `timeoutSeconds` is optional and accepts 1–30 seconds (default: 30).
+. Set `WORMATION_SSH_COMMANDS_FILE` (or `--ssh-commands-file`) on every server
+  replica and every worker. Keep the file contents identical across replicas.
+  For a checkout running with `just dev`, add this line to the repository's `.env`
+  and save the file at that path:
++
+[source,dotenv]
+----
+WORMATION_SSH_COMMANDS_FILE=.wormation/ssh-commands.json
+----
++
+For containers, mount the file read-only and set the variable to its path inside
+each server and worker container. With the supplied Compose files, use an override
+to add the mount and `environment` entry to both the `server` and `worker`
+services; setting the variable in the Compose `.env` alone does not pass it through.
+. Restart the server and workers to load the file. Recreate containers if their
+  environment or mounts changed. Restart the processes again after approval file
+  changes; they read it only at startup.
+. Add an *SSH Command* node, enter the *Approved operation ID*, and select the
+  *Approved SFTP credential*. Run a flow to verify the command's output.
 
-A timeout, lost connection without an exit status, or exceeded output budget
-fails the step. The remote command may have completed or may still be running.
-Retry on failure is unavailable, and a replacement worker does not reissue an
-interrupted command. Check the target's state before running it again.
+If import reports `SSH Command requires operator approvals in WORMATION_SSH_COMMANDS_FILE`,
+check that the serving API replica loaded a non-empty approvals file, then retry
+the import. If the run reports `operation and credential are not approved for this tenant`,
+check the approval on every worker. Match its tenant UUID to the flow's tenant and
+its operation and credential to the node's selections. Imported bundles resolve
+credentials by type and exact name in the target tenant.
 
 == HTML extraction and Markdown
 

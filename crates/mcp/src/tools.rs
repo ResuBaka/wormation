@@ -522,6 +522,14 @@ struct Page {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct McpDiscovery {
+    /// MCP Server credential UUID.
+    id: String,
+    #[serde(flatten)]
+    page: Page,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct ListCredentials {
     #[serde(flatten)]
     page: Page,
@@ -2735,6 +2743,56 @@ impl Mcp {
         Parameters(input): Parameters<Id>,
     ) -> Tool {
         self.set_active(&parts, &input.id, false).await
+    }
+
+    #[tool(
+        description = "Manage AI Agent skills. List by offset, get by revision id, save draft by name with description, instructions and required aliases, publish or archive by name."
+    )]
+    async fn agent_library(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<wormation_app::agent_library::Request>,
+    ) -> Tool {
+        let tenant_id = tenant(&parts, Scope::FlowsRead)?;
+        if input.writes() {
+            tenant(&parts, Scope::FlowsWrite)?;
+        }
+        let actor = parts
+            .extensions
+            .get::<wormation_auth::Principal>()
+            .and_then(|p| p.api_token.as_ref().map(|t| t.id).or(p.user_id))
+            .ok_or_else(|| ErrorData::invalid_params("missing actor", None))?;
+        output(
+            wormation_app::agent_library::execute(&self.pool, tenant_id, actor, input)
+                .await
+                .map_err(app_error)?,
+        )
+    }
+
+    #[tool(
+        description = "List tools available on an MCP Server credential by id without invoking them. Requires credentials:read and flows:write."
+    )]
+    async fn discover_mcp_tools(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<McpDiscovery>,
+    ) -> Tool {
+        let tenant_id = tenant(&parts, Scope::CredentialsRead)?;
+        tenant(&parts, Scope::FlowsWrite)?;
+        let catalogue = wormation_app::agent_library::discover(&self.pool, tenant_id, &input.id)
+            .await
+            .map_err(app_error)?;
+        let (offset, limit) = input.page.limits(50);
+        let all = catalogue
+            .as_array()
+            .ok_or_else(|| ErrorData::internal_error("invalid catalogue", None))?;
+        let tools: Vec<_> = all
+            .iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect();
+        let next_offset = (all.len() as i64 > offset + limit).then_some(offset + limit);
+        output(json!({"tools":tools,"next_offset":next_offset}))
     }
 
     #[tool(

@@ -90,6 +90,19 @@ async fn execute(
             .map_err(|_| "could not record authorization".into());
     }
 
+    if job.kind == "mcp_tools" {
+        let (version, credential) = resolver
+            .load(job.credential())
+            .await
+            .map_err(|_| "could not resolve MCP credential")?;
+        if Some(version) != job.credential_version {
+            return Err("MCP credential changed".into());
+        }
+        let tools = wormation_nodes::discover_mcp_tools(network, &credential).await?;
+        return credential_jobs::finish_mcp_tools(resolver.pool, job, &tools)
+            .await
+            .map_err(|_| "could not record MCP tools".into());
+    }
     if let Some(request) = &job.database_catalog_request {
         let (version, credential) = resolver
             .load(job.credential())
@@ -196,6 +209,72 @@ mod tests {
     use wormation_db::{DEFAULT_TENANT_ID, Uuid, credentials, users};
 
     use super::*;
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn mcp_discovery_uses_the_worker_and_redacts_the_catalogue(pool: PgPool) {
+        let tenant = DEFAULT_TENANT_ID;
+        let owner = users::create(&pool, tenant, "agent@example.invalid", "Agent", "unused")
+            .await
+            .unwrap();
+        let address = Address {
+            tenant,
+            credential: Uuid::new_v4(),
+        };
+        async fn catalogue(
+            headers: axum::http::HeaderMap,
+            Json(body): Json<serde_json::Value>,
+        ) -> Json<serde_json::Value> {
+            assert_eq!(headers["authorization"], "Bearer discovery-secret");
+            let mut result = match body["method"].as_str().unwrap() {
+                "server/discover" => json!({
+                    "supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}
+                }),
+                "tools/list" => json!({"tools":[{
+                    "name":"lookup","description":"discovery-secret","inputSchema":{"type":"object"}
+                }]}),
+                _ => panic!("discovery must not call a tool"),
+            };
+            result["resultType"] = json!("complete");
+            result["ttlMs"] = json!(0);
+            result["cacheScope"] = json!("private");
+            Json(json!({"jsonrpc":"2.0","id":body["id"],"result":result}))
+        }
+        let app = Router::new().route("/", post(catalogue));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let key = OpenKey::generate();
+        let public = key.public();
+        let secrets =
+            SecretFields::from_strings([("token".into(), "discovery-secret".into())].into());
+        credentials::create(
+            &pool,
+            credentials::Create {
+                address,
+                owner: owner.id,
+                name: "MCP",
+                kind: "mcpServer",
+                key_id: &public.id(),
+                sealed_fields: &public.seal_fields(address, &secrets).unwrap(),
+                public_meta: &[("baseUrl".into(), url)].into(),
+                inbound_verifier: None,
+            },
+        )
+        .await
+        .unwrap();
+        let network = HttpOptions::default();
+        let services = Arc::new(Services::new(network.clone(), Default::default()));
+        let worker = tokio::spawn(run(pool.clone(), Arc::new(key), services, network));
+        let result =
+            wormation_app::agent_library::discover(&pool, tenant, &address.credential.to_string())
+                .await
+                .unwrap();
+        assert_eq!(result[0]["name"], "lookup");
+        assert!(!result.to_string().contains("discovery-secret"));
+        worker.abort();
+        server.abort();
+    }
 
     #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
     #[ignore = "needs Postgres (just test-db)"]

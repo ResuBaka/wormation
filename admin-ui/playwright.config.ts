@@ -5,7 +5,9 @@ import { defineConfig, devices } from '@playwright/test'
 const api = 'http://127.0.0.1:18380'
 const app = 'http://127.0.0.1:18381'
 const fixture = 'http://127.0.0.1:18382'
-const credentialPublicKey = generateKeyPairSync('x25519').publicKey
+const keys = generateKeyPairSync('x25519')
+const credentialPrivateKey = keys.privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(-32).toString('hex')
+const credentialPublicKey = keys.publicKey
   .export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex')
 
 export default defineConfig({
@@ -29,6 +31,7 @@ export default defineConfig({
         'WORMATION_BOOTSTRAP_ADMIN_EMAIL=smoke@example.test',
         'WORMATION_BOOTSTRAP_ADMIN_PASSWORD=browser-smoke-password',
         `WORMATION_CREDENTIALS_PUBLIC_KEY=${credentialPublicKey}`,
+        `WORMATION_CREDENTIALS_PRIVATE_KEY=${credentialPrivateKey}`,
         'WORMATION_EDITOR_TRACE_DETAIL=true',
         'RUST_LOG=info "$E2E_SERVER" all',
       ].join(' '),

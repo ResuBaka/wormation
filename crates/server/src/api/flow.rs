@@ -527,7 +527,7 @@ impl FlowService for FlowApi {
             wormation_app::internal_tables::diagnostics(&self.state.pool, tenant, &definition)
                 .await
                 .map_err(app_err)?;
-        let row = application::save_version(
+        let row = application::save_or_import(
             &self.state.pool,
             &registry,
             tenant,
@@ -548,6 +548,7 @@ impl FlowService for FlowApi {
                 folder: input.folder_id.as_deref().map(optional_id).transpose()?,
                 ..Default::default()
             },
+            input.import_draft,
         )
         .await
         .map_err(app_err)?;
@@ -693,6 +694,61 @@ impl FlowService for FlowApi {
                 .map(node_type_to_pb)
                 .collect(),
         }))
+    }
+
+    async fn inspect_node_configs(
+        &self,
+        req: Request<pb::InspectNodeConfigsRequest>,
+    ) -> Result<Response<pb::InspectNodeConfigsResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let input = req.into_inner();
+        let mut definition = wormation_engine::FlowDefinition::default();
+        let mut warnings = std::collections::HashMap::new();
+        for node in input.nodes {
+            match super::convert::node_from_pb(&node) {
+                Ok(node) => definition.nodes.push(node),
+                Err(error) => {
+                    warnings.insert(node.id, error.message().to_owned());
+                }
+            }
+        }
+        let kinds = definition
+            .nodes
+            .iter()
+            .map(|node| node.kind.as_str())
+            .collect();
+        let registry = self.state.tenant_nodes(tenant, Some(&kinds)).await?;
+        let permit = self
+            .state
+            .node_preview_slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Status::resource_exhausted("node inspection busy"))?;
+        warnings.extend(
+            wormation_app::node_diagnostics::credentials_for_nodes(
+                &self.state.pool,
+                tenant,
+                &registry,
+                definition.nodes.iter(),
+            )
+            .await
+            .map_err(app_err)?,
+        );
+        let warnings = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            for node in &definition.nodes {
+                if !warnings.contains_key(&node.id)
+                    && let Err(message) =
+                        wormation_app::node_diagnostics::check_config(&registry, node)
+                {
+                    warnings.insert(node.id.clone(), message);
+                }
+            }
+            warnings
+        })
+        .await
+        .map_err(|_| Status::internal("could not inspect node configurations"))?;
+        Ok(Response::new(pb::InspectNodeConfigsResponse { warnings }))
     }
 
     async fn inspect_node_ports(

@@ -76,7 +76,8 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.WorkflowChatService/ListChatWorkflows"
         | "/wormation.v1.WorkflowChatService/ListConversations"
         | "/wormation.v1.WorkflowChatService/GetConversation"
-        | "/wormation.v1.WorkflowChatService/SendChatMessage" => {
+        | "/wormation.v1.WorkflowChatService/SendChatMessage"
+        | "/wormation.v1.WorkflowChatService/DeleteConversation" => {
             session && scoped(Scope::RunsExecute)
         }
         "/wormation.v1.FlowService/GetFlowListViews"
@@ -105,6 +106,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/PreviewFlowPurge"
         | "/wormation.v1.FlowService/ListNodeTypes"
         | "/wormation.v1.FlowService/InspectNodePorts"
+        | "/wormation.v1.FlowService/InspectNodeConfigs"
         | "/wormation.v1.FlowService/ListExpressionFunctions"
         | "/wormation.v1.VersionService/ListVersions"
         | "/wormation.v1.VersionService/CompareVersions"
@@ -188,6 +190,10 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.PluginService/UploadPlugin"
         | "/wormation.v1.PluginService/SetPluginActivation"
         | "/wormation.v1.PluginService/DeletePlugin" => scoped(Scope::Admin),
+        "/wormation.v1.CredentialService/AgentLibrary" => scoped(Scope::FlowsRead),
+        "/wormation.v1.CredentialService/DiscoverMcpTools" => {
+            scoped(Scope::CredentialsRead) && scoped(Scope::FlowsWrite)
+        }
         "/wormation.v1.CredentialService/ListCredentials"
         | "/wormation.v1.CredentialService/ListCredentialFlows"
         | "/wormation.v1.CredentialService/ListCredentialTypes" => scoped(Scope::CredentialsRead),

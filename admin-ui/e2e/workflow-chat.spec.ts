@@ -90,7 +90,9 @@ test('published workflow chat persists replies and isolates participants and err
   expect((await chat.listConversations(listRequest, outsider)).conversations).toEqual([])
   await expect(chat.getConversation(get, outsider)).rejects.toMatchObject({ code: Code.NotFound })
   await expect(chat.sendChatMessage(next, outsider)).rejects.toMatchObject({ code: Code.NotFound })
+  await expect(chat.deleteConversation(get, outsider)).rejects.toMatchObject({ code: Code.NotFound })
   await expect(chat.getConversation({ ...get, expectedTenantId: randomUUID() }, caller)).rejects.toMatchObject({ code: Code.FailedPrecondition })
+  await expect(chat.deleteConversation({ ...get, expectedTenantId: randomUUID() }, caller)).rejects.toMatchObject({ code: Code.FailedPrecondition })
 
   const failing = await flows.saveFlow({
     flow: { ...flow, nodes: [trigger, reply('{{ privateFixtureError() }}')] },
@@ -124,14 +126,60 @@ test('published workflow chat persists replies and isolates participants and err
   await chat.sendChatMessage({ ...next, messageId: randomUUID(), message: 'cancel this' }, caller)
   await expect(chat.sendChatMessage({ ...next, messageId: randomUUID() }, caller)).rejects.toMatchObject({ code: Code.FailedPrecondition })
   const { runs: latest } = await runs.listRuns({ flowId, limit: 1 }, caller)
-  if (!latest[0]) throw new Error('Expected the run to cancel')
-  await runs.cancelRun({ runId: latest[0].id }, caller)
+  const cancel = latest[0]
+  if (!cancel) throw new Error('Expected the run to cancel')
+  await expect.poll(async () => (await runs.getRun({ runId: cancel.id }, caller)).state?.run?.status).toBe('waiting')
+  await runs.cancelRun({ runId: cancel.id }, caller)
   await expect.poll(async () => (await chat.getConversation(get, caller)).turns.at(-1)?.status).toBe(ChatTurnStatus.CANCELLED)
   await page.reload()
   await expect(transcript.getByText('The workflow run was cancelled.')).toBeVisible()
+
+  const firstSend = {
+    expectedTenantId,
+    target: { case: 'workflowId' as const, value: flowId },
+    messageId: randomUUID(),
+    message: 'Keep this run after deleting its transcript',
+  }
+  const { conversationId: otherId } = await chat.sendChatMessage(firstSend, caller)
+  const { runs: [pendingRun] } = await runs.listRuns({ flowId, limit: 1 }, caller)
+  if (!pendingRun) throw new Error('Expected the new conversation run')
+  const getPendingRun = async () => (await runs.getRun({ runId: pendingRun.id }, caller)).state?.run?.status
+  await expect.poll(getPendingRun).toBe('waiting')
+
   await versions.setFlowActive({ flowId, expectedPublishedVersion: waitingPublication.flow.publishedVersion, enabled: false }, caller)
   await expect(chat.sendChatMessage({ ...next, messageId: randomUUID() }, caller)).rejects.toMatchObject({ code: Code.FailedPrecondition })
   expect((await chat.getConversation(get, caller)).turns).toHaveLength(4)
+
+  const oldUrl = page.url()
+  const deleteButton = page.getByRole('region', { name: 'Conversation', exact: true })
+    .getByRole('button', { name: 'Delete conversation', exact: true })
+  const confirmDelete = page.getByRole('alertdialog')
+  await deleteButton.click()
+  await confirmDelete.getByRole('button', { name: 'Cancel' }).click()
+  await expect(confirmDelete).toBeHidden()
+  await expect(transcript.getByText('first', { exact: true })).toBeVisible()
+  await deleteButton.click()
+  await confirmDelete.getByRole('button', { name: 'Delete conversation' }).click()
+  await expect(page).toHaveURL(/\/chat$/)
+  await expect(page.locator(`a[href="/chat/${conversationId}"]`)).toHaveCount(0)
+  await expect(page.locator(`a[href="/chat/${otherId}"]`)).toBeVisible()
+  await page.reload()
+  await expect(page.locator(`a[href="/chat/${otherId}"]`)).toBeVisible()
+  await expect(page.locator(`a[href="/chat/${conversationId}"]`)).toHaveCount(0)
+  await page.goto(oldUrl)
+  await expect(page.getByRole('alert')).toContainText('conversation not found')
+  await expect(chat.sendChatMessage(next, caller)).rejects.toMatchObject({ code: Code.NotFound })
+  await chat.deleteConversation(get, caller)
+
+  // Deleting a pending conversation leaves its execution cancellable.
+  await chat.deleteConversation({ expectedTenantId, conversationId: otherId }, caller)
+  expect(await getPendingRun()).toBe('waiting')
+  await runs.cancelRun({ runId: pendingRun.id }, caller)
+  expect(await getPendingRun()).toBe('cancelled')
+  await versions.setFlowActive({ flowId, expectedPublishedVersion: waitingPublication.flow.publishedVersion, enabled: true }, caller)
+  await expect(chat.sendChatMessage(firstSend, caller)).rejects.toMatchObject({ code: Code.NotFound })
+  expect((await chat.listConversations(listRequest, caller)).conversations).toEqual([])
+  expect((await runs.listRuns({ flowId }, caller)).runs).toHaveLength(5)
 })
 
 test('map Workflow Chat input and enable per-conversation memory from the editor', async ({ page, baseURL }) => {

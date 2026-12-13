@@ -13,6 +13,14 @@ export default {
       paragraphs: ['Conversations hold up to 32 messages and expire 30 days after your last message. An inactive workflow keeps its existing transcript but cannot accept new messages.'],
     },
     {
+      title: 'Delete a conversation',
+      steps: [
+        'Open a conversation under Your conversations.',
+        'Select Delete conversation in the conversation header and confirm.',
+      ],
+      paragraphs: ['Only the person who started the conversation can delete it. This permanently deletes the chat transcript. Workflow runs already started can finish, and execution history and AI Agent memory follow their own retention rules.'],
+    },
+    {
       title: 'Make a workflow available in chat',
       steps: [
         'Add a Conversation Trigger to a standalone flow. It supplies message and conversationId to the first step.',

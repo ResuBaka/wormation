@@ -60,6 +60,8 @@ In the editor, downstream nodes list `message` and `conversationId` under *Input
 
 The conversation belongs to its creator. A successful run saves only the designated reply to the transcript; failed and cancelled runs show a generic outcome. The transcript is separate from execution data and AI memory. Normal execution access and retention still apply to run data, including the trigger input.
 
+The creator can open a conversation and select *Delete conversation* to permanently remove its transcript. Workflow runs already started can finish; execution records and AI Agent memory follow their own retention rules.
+
 Messages are limited to 8 KiB and replies to 16 KiB, measured as UTF-8. A conversation holds up to 32 turns and expires 30 days after its last accepted message. Deactivated flows cannot accept messages; purging a flow deletes its conversations.
 
 == Schedule

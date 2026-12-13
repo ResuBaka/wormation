@@ -14,7 +14,7 @@ const assistant = inject(editorAssistant)
 
 function ask(expression: string) {
   open.value = false
-  assistant?.({
+  assistant?.value?.({
     purpose: AssistantPurpose.EXPRESSION,
     nodeId: props.nodeId,
     prompt: `Help me write a Wormation expression for this field. Current expression: ${expression}`,

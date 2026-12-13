@@ -7,6 +7,7 @@ service WorkflowChatService {
   rpc ListConversations(ListConversationsRequest) returns (ListConversationsResponse);
   rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
   rpc SendChatMessage(SendChatMessageRequest) returns (SendChatMessageResponse);
+  rpc DeleteConversation(DeleteConversationRequest) returns (DeleteConversationResponse);
 }
 
 message ChatWorkflow {
@@ -84,3 +85,10 @@ message SendChatMessageRequest {
 message SendChatMessageResponse {
   string conversation_id = 1;
 }
+
+message DeleteConversationRequest {
+  string expected_tenant_id = 1;
+  string conversation_id = 2;
+}
+
+message DeleteConversationResponse {}

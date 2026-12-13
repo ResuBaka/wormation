@@ -30,6 +30,7 @@ import { expressionInputPage, expressionNodes, expressionRunFields, mappingTarge
 
 const props = defineProps<{
   nodeId: string
+  warning?: string
   nodeType?: NodeType
   config: Config
   maxWidth: number
@@ -533,6 +534,13 @@ const usage = computed(() => {
           >
             {{ paneVisible ? 'Hide input' : 'Show input' }}
           </Button>
+          <p
+            v-if="warning"
+            role="status"
+            class="mb-3 rounded-md border border-warning/60 bg-warning/10 p-2 text-sm wrap-anywhere"
+          >
+            <strong>Check configuration:</strong> {{ warning }}
+          </p>
           <NodeConfigPanel
             :node-id="nodeId"
             :node-type="nodeType"

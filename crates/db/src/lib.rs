@@ -2,6 +2,7 @@
 //! a `tenant_id` and must filter on it. Queries use the partitioned parent
 //! tables; PostgreSQL routes rows to the tenant's schema.
 
+pub mod agent_skills;
 pub mod ai;
 pub mod api_tokens;
 pub mod appearance;
@@ -70,6 +71,10 @@ pub enum DbError {
     Credential(#[from] wormation_credentials::Error),
     #[error("flow refers to an unavailable or incompatible credential")]
     InvalidCredentialReference,
+    #[error("select a published skill revision in this tenant and bind every required tool")]
+    InvalidSkill,
+    #[error("remote tool outcome unknown; reconcile before retrying")]
+    UncertainTool,
     #[error("select another flow in this tenant with an Error Trigger")]
     InvalidErrorFlow,
     #[error("flow folder not found")]

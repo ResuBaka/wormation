@@ -213,6 +213,26 @@ pub fn definition_from_pb(flow: &pb::Flow) -> Result<FlowDefinition, Status> {
 }
 
 pub fn node_type_to_pb(d: NodeDescriptor) -> pb::NodeType {
+    let trigger_input = d.trigger_input().map(|contract| pb::TriggerInputContract {
+        item_input: contract.item_input,
+        fields: contract
+            .fields
+            .into_iter()
+            .map(|field| pb::TriggerInputField {
+                path: field.path,
+                value_type: field.value_type.as_str().into(),
+                required: field.required,
+                nullable: field.nullable,
+                description: field.description,
+            })
+            .collect(),
+        capture: contract
+            .capture
+            .map(|capture| capture.as_str())
+            .unwrap_or_default()
+            .into(),
+        hint: contract.hint.into(),
+    });
     pb::NodeType {
         r#type: d.kind.into(),
         display_name: d.display_name.into(),
@@ -223,6 +243,7 @@ pub fn node_type_to_pb(d: NodeDescriptor) -> pb::NodeType {
         outputs: d.outputs,
         dynamic_outputs: d.dynamic_outputs,
         trigger: d.trigger,
+        trigger_input,
         config_schema_json: d.config_schema.to_string(),
         credentials: d
             .credentials

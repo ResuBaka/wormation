@@ -2,6 +2,7 @@
 import { PinOff, Play, StepForward, Trash2, X } from '@lucide/vue'
 import { useStorage } from '@vueuse/core'
 import { computed, inject, nextTick, provide, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { toast } from 'vue-sonner'
 
 import NodeIcon from '@/components/NodeIcon.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -12,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { NodeSettings, NodeType } from '@/gen/wormation/v1/flow_pb'
 import type { NodeRunState } from '@/gen/wormation/v1/run_pb'
 import { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
+import { notifyError } from '@/lib/errorNotifications'
 
 import NodeConfigPanel from './NodeConfigPanel.vue'
 import NodeSettingsPanel from './NodeSettingsPanel.vue'
@@ -24,7 +26,7 @@ import { duration, formatTime, totalItems } from './runview'
 import { editorAssistant } from './assistant'
 import { categoryStyle } from './nodeCategories'
 import { type Config, ERROR, outputPorts } from './schema'
-import { expressionInputPage, expressionNodes, mappingTarget, type InputPage } from './dataMapping'
+import { expressionInputPage, expressionNodes, expressionRunFields, mappingTarget, type DataField, type InputPage } from './dataMapping'
 
 const props = defineProps<{
   nodeId: string
@@ -48,6 +50,9 @@ const props = defineProps<{
   inputTriggers: Option[]
   inputTrigger?: string
   upstreamNodes: Option[]
+  triggerFields: DataField[]
+  workflowChatInput?: boolean
+  sampleBlocksLoad?: boolean
   inputRun?: boolean
   runFinished?: boolean
   inputError?: string
@@ -107,6 +112,7 @@ provide(expressionInputPage, computed(() => {
   return page?.runId === mappingRunId.value && paneVisible.value ? page : undefined
 }))
 provide(expressionNodes, computed(() => props.upstreamNodes))
+provide(expressionRunFields, computed(() => props.triggerFields))
 const mappingPaneId = useId()
 const mappingHeading = useTemplateRef<HTMLHeadingElement>('mappingHeading')
 const editorId = useId()
@@ -118,6 +124,17 @@ watch(mappingRunId, () => { inputPage.value = undefined })
 watch(() => props.recordedRunId, (id) => {
   if (!id && tab.value.startsWith('recorded-')) tab.value = 'params'
 })
+
+async function insertTriggerField(path: string) {
+  const expression = `{{ ${path} }}`
+  if (insertField.value?.(expression)) return
+  try {
+    await navigator.clipboard.writeText(expression)
+    toast.success('Copied')
+  } catch (error) {
+    notifyError('Could not copy the trigger field', { error })
+  }
+}
 
 const DEFAULT_EDITOR_WIDTH = 420
 const MIN_EDITOR_WIDTH = 320
@@ -231,13 +248,13 @@ const usage = computed(() => {
         <Button
           size="sm"
           variant="outline"
-          :disabled="busy || !inputTrigger"
+          :disabled="busy || !inputTrigger || sampleBlocksLoad"
           @click="emit('run', 'input')"
         >
           <StepForward /> {{ inputRun && busy ? 'Loading input…' : 'Load input' }}
         </Button>
         <p class="text-xs text-muted-foreground">
-          Runs upstream steps and stops before this node.
+          Runs upstream steps and stops before this node. Upstream steps can have side effects.
         </p>
         <p
           v-if="!inputTriggers.length"
@@ -246,6 +263,10 @@ const usage = computed(() => {
           Connect the upstream steps to a trigger.
         </p>
       </div>
+      <slot
+        name="trigger-input"
+        :insert="insertTriggerField"
+      />
       <ul
         v-if="!mappingRunId"
         class="space-y-1 text-xs text-muted-foreground"
@@ -518,7 +539,13 @@ const usage = computed(() => {
             :config="config"
             :readonly="readonly"
             :run-id="mappedHistory ?? runId"
+            :workflow-chat-input="workflowChatInput"
             @update:config="emit('update:config', $event)"
+          />
+          <slot
+            v-if="nodeType?.trigger && !readonly"
+            name="trigger-input"
+            :insert="insertTriggerField"
           />
           <slot name="parameters" />
         </TabsContent>

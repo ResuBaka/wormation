@@ -36,6 +36,9 @@ service FlowService {
   rpc ListenForWebhook(ListenForWebhookRequest) returns (ListenForWebhookResponse);
   rpc GetWebhookListener(GetWebhookListenerRequest) returns (GetWebhookListenerResponse);
   rpc CancelWebhookListener(CancelWebhookListenerRequest) returns (CancelWebhookListenerResponse);
+  rpc PrepareTriggerSample(PrepareTriggerSampleRequest) returns (PrepareTriggerSampleResponse);
+  rpc GetTriggerSample(GetTriggerSampleRequest) returns (GetTriggerSampleResponse);
+  rpc CancelTriggerSample(CancelTriggerSampleRequest) returns (CancelTriggerSampleResponse);
   rpc ListExpressionFunctions(ListExpressionFunctionsRequest) returns (ListExpressionFunctionsResponse);
   rpc PreviewExpression(PreviewExpressionRequest) returns (PreviewExpressionResponse);
 }
@@ -407,7 +410,58 @@ message NodeType {
   // Config form description: {"fields": [{name, label, type, ...}]}.
   string config_schema_json = 10;
   repeated NodeCredentialField credentials = 11;
+  TriggerInputContract trigger_input = 12;
 }
+
+message TriggerInputContract {
+  // Map this trigger as a stream of items using item and upstream references.
+  bool item_input = 1;
+  repeated TriggerInputField fields = 2;
+  // Empty, webhook, source, or retained. Every contract accepts example input.
+  string capture = 3;
+  string hint = 4;
+}
+
+message TriggerInputField {
+  repeated string path = 1;
+  string value_type = 2;
+  bool required = 3;
+  bool nullable = 4;
+  string description = 5;
+}
+
+message TriggerSample {
+  string id = 1;
+  // pending, ready, empty, expired, unavailable, oversized, source_error, or timed_out.
+  string status = 2;
+  // example, captured, or retained.
+  string source = 3;
+  optional string input_json = 4;
+  // False when only recorded trigger output is available.
+  bool original_input = 5;
+  string captured_at = 6;
+  string expires_at = 7;
+}
+
+message PrepareTriggerSampleRequest {
+  string flow_id = 1;
+  string trigger_node_id = 2;
+  Flow draft = 3;
+  oneof action {
+    bool generate_example = 4;
+    string example_json = 5;
+    bool capture = 6;
+    string retained_run_id = 7;
+  }
+}
+message PrepareTriggerSampleResponse {
+  TriggerSample sample = 1;
+  string webhook_path = 2;
+}
+message GetTriggerSampleRequest { string sample_id = 1; }
+message GetTriggerSampleResponse { TriggerSample sample = 1; }
+message CancelTriggerSampleRequest { string sample_id = 1; }
+message CancelTriggerSampleResponse {}
 
 message NodeCredentialField {
   string field = 1;

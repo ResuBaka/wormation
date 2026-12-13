@@ -75,7 +75,7 @@ export function activeExpression(text: string): { start: number; quote: string }
   return start < 0 ? undefined : { start, quote }
 }
 
-const memberPath = /(\$json(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[(?:"(?:\\.|[^"\\])*"|\d+)\])*)(\.[\p{L}\p{N}_$]*|\[\d*|\["(?:\\.|[^"\\])*)$/u
+const memberPath = /((?:\$json|\$run\.input|\$\("(?:\\.|[^"\\])*"\)\.item\.json)(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[(?:"(?:\\.|[^"\\])*"|\d+)\])*)(\.[\p{L}\p{N}_$]*|\[\d*|\["(?:\\.|[^"\\])*)$/u
 const collectionCall = /\b(?:mapBy|filterBy|findBy)\s*\(/u
 const roots = ['$json', '$input', '$run', '$vars', '$now', '$itemIndex']
 
@@ -139,7 +139,8 @@ export function expressionCompletion(
     const typed = suffix.slice(quoted ? 2 : 1).toLowerCase()
     const after = context.state.sliceDoc(context.pos)
     const closing = /^"?\]/u.exec(after)
-    const parentType = fields.find(({ path }) => path === parent)?.type ?? (parent === '$json' ? 'object' : '')
+    const parentType = fields.find(({ path }) => path === parent)?.type
+      ?? (parent === '$json' || parent === '$run.input' ? 'object' : '')
     const methods = suffix.startsWith('.') ? availableFunctions.filter(({ name, group }) => {
       return name.toLowerCase().startsWith(typed) && (group === 'Types' || name === 'length'
         || (parentType === 'array' && (group === 'Arrays' || ['slice', 'min', 'max'].includes(name)))
@@ -159,7 +160,7 @@ export function expressionCompletion(
             const matchingForm = quoted ? child.startsWith('["') : suffix.startsWith('.') || child.startsWith('[')
             return segment && matchingForm && label.toLowerCase().startsWith(typed)
           }).map((field) => ({
-            label: field.label, detail: field.type, type: 'property', apply: field.path.slice(parent.length),
+            label: field.label, detail: field.type, info: field.description, type: 'property', apply: field.path.slice(parent.length),
           })),
         ...methods,
       ],

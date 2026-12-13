@@ -228,6 +228,8 @@ message StartRunRequest {
   HistoricalSource historical_source = 8;
   // Explicit debugger opt-in for this draft. Marked nodes pause before execution.
   repeated string breakpoint_node_ids = 9;
+  // Supplies the input for a stop-before-target draft load.
+  string trigger_sample_id = 10;
 }
 
 message HistoricalSource {

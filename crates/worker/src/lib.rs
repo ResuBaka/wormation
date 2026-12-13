@@ -242,7 +242,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         network.clone(),
         external,
     ));
-    let event_poller = {
+    let (event_poller, trigger_samples) = {
         use wormation_credentials::CredentialResolver;
         let resolver_pool = pool.clone();
         let resolver_key = credential_key.clone();
@@ -263,7 +263,16 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
                 .map_err(|error| error.to_string())
             }
         };
-        tokio::spawn(wormation_integrations::events::run(pool.clone(), resolve))
+        (
+            tokio::spawn(wormation_integrations::events::run(
+                pool.clone(),
+                resolve.clone(),
+            )),
+            tokio::spawn(wormation_integrations::events::run_samples(
+                pool.clone(),
+                resolve,
+            )),
+        )
     };
     let credential_jobs = credential_key.as_ref().map(|key| {
         tokio::spawn(credential_jobs::run(
@@ -389,6 +398,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
 
     tracing::info!("waiting for in-flight runs");
     event_poller.abort();
+    trigger_samples.abort();
     git_jobs.abort();
     if let Some(task) = credential_jobs {
         task.abort();

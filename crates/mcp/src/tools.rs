@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use wormation_app::{
     credential_inventory, database_catalog, environments, flow_directory, flows, internal_tables,
-    mcp_workflows, packages, run_trace, runs, search,
+    mcp_workflows, packages, run_trace, runs, search, trigger_samples,
 };
 use wormation_auth::Scope;
 use wormation_db::{
@@ -102,6 +102,53 @@ fn actor(parts: &Parts) -> Option<wormation_db::Uuid> {
         .extensions
         .get::<wormation_auth::Principal>()
         .and_then(|principal| principal.user_id)
+}
+
+fn sample_caller(parts: &Parts) -> Result<trigger_samples::Caller, ErrorData> {
+    let tenant = tenant(parts, Scope::FlowsWrite)?;
+    crate::tenant(parts, Scope::RunsExecute)?;
+    let principal = parts
+        .extensions
+        .get::<wormation_auth::Principal>()
+        .ok_or_else(|| ErrorData::invalid_params("missing caller", None))?;
+    let actor = principal
+        .api_token
+        .as_ref()
+        .map(|token| token.id)
+        .or(principal.user_id)
+        .ok_or_else(|| ErrorData::invalid_params("missing actor", None))?;
+    Ok(trigger_samples::Caller {
+        tenant,
+        actor,
+        can_test: true,
+        can_use_credentials: principal.allows(Scope::CredentialsRead),
+        can_read_runs: principal.allows(Scope::RunsRead),
+    })
+}
+
+fn sample_output(
+    sample: wormation_db::trigger_samples::Sample,
+    webhook_path: Option<String>,
+    input_offset: Option<usize>,
+) -> Tool {
+    let mut result = json!({"sample": sample, "webhook_path": webhook_path});
+    if input_offset.is_some() || result.to_string().len() > RESPONSE_LIMIT {
+        let value = result["sample"]["input"].take();
+        if !value.is_null() {
+            let input = value.to_string();
+            let offset = input_offset.unwrap_or_default();
+            if !input.is_char_boundary(offset) {
+                return Err(ErrorData::invalid_params(
+                    "invalid sample input offset",
+                    None,
+                ));
+            }
+            let end = input.floor_char_boundary(offset.saturating_add(8 * 1024).min(input.len()));
+            result["input_chunk"] = json!(&input[offset..end]);
+            result["next_input_offset"] = json!((end < input.len()).then_some(end));
+        }
+    }
+    output(result)
 }
 
 fn table_authority(parts: &Parts) -> table_store::Authority {
@@ -237,6 +284,10 @@ struct PackageMemberNodeTest {
 enum PackageMemberNodeInput {
     Load {
         items: Vec<Value>,
+        environment: String,
+    },
+    Sample {
+        sample_id: Uuid,
         environment: String,
     },
     Reuse {
@@ -570,6 +621,8 @@ impl Page {
 struct NodeType {
     /// The node type ID returned by list_node_types, for example core.set.
     r#type: String,
+    /// Optional draft configuration, used to describe Sub-flow input schema fields.
+    config: Option<Value>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -618,6 +671,8 @@ struct Start {
     target_node: Option<String>,
     /// With a draft and target, load the target's input without running it.
     stop_before_target: Option<bool>,
+    /// Use a prepared trigger sample for a stop-before-target draft load.
+    trigger_sample_id: Option<Uuid>,
     /// Reuse a completed run's upstream output when testing the target alone.
     reuse_run_id: Option<String>,
     /// Use a retained execution in this flow as test input or in place of a node's output.
@@ -627,6 +682,37 @@ struct Start {
     breakpoint_node_ids: Vec<String>,
     /// Wait up to this many seconds for the status, maximum 30.
     wait_seconds: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PrepareTriggerSample {
+    flow_id: Uuid,
+    trigger_node: String,
+    draft: Value,
+    /// Environment for a package-member sample; omit for the workflow's saved environment.
+    environment: Option<String>,
+    action: TriggerSampleAction,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum TriggerSampleAction {
+    Generate,
+    Example { input: Value },
+    Capture,
+    Retained { run_id: Uuid },
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TriggerSampleId {
+    sample_id: Uuid,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct GetTriggerSample {
+    sample_id: Uuid,
+    /// Byte offset from the previous response. Concatenate chunks before parsing the JSON.
+    input_offset: Option<usize>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1029,17 +1115,39 @@ impl Mcp {
         tenant(&parts, Scope::FlowsWrite)?;
         tenant(&parts, Scope::CredentialsRead)?;
         let tenant_id = tenant(&parts, Scope::RunsExecute)?;
+        let definition = graph(input.draft)?;
+        let flow = id(&input.target.flow_id)?;
         let execution_input = match input.input {
             PackageMemberNodeInput::Load {
                 items,
                 ref environment,
             } => packages::NodeInput::Load { items, environment },
+            PackageMemberNodeInput::Sample {
+                sample_id,
+                ref environment,
+            } => {
+                let items = trigger_samples::load_package_items(
+                    &self.pool,
+                    sample_caller(&parts)?,
+                    trigger_samples::Draft {
+                        flow,
+                        definition: &definition,
+                        trigger: &input.target.trigger_node,
+                        settings: None,
+                    },
+                    &input.node_id,
+                    sample_id,
+                    environment,
+                )
+                .await
+                .map_err(app_error)?;
+                packages::NodeInput::Load { items, environment }
+            }
             PackageMemberNodeInput::Reuse { ref run_id } => {
                 tenant(&parts, Scope::RunsRead)?;
                 packages::NodeInput::Reuse(id(run_id)?)
             }
         };
-        let definition = graph(input.draft)?;
         let registry = self.tenant_nodes(tenant_id).await?;
         let run_id = packages::test_member_node(
             &self.pool,
@@ -1049,7 +1157,7 @@ impl Mcp {
                 table_access: table_authority(&parts).access,
                 package: &input.target.package,
                 member: packages::MemberTest {
-                    flow_id: id(&input.target.flow_id)?,
+                    flow_id: flow,
                     trigger_node: &input.target.trigger_node,
                 },
                 definition,
@@ -1367,6 +1475,7 @@ impl Mcp {
             json!({"node_types": registry.descriptors().into_iter().map(|node| json!({
             "type": node.kind, "name": node.display_name, "category": node.category, "trigger": node.trigger,
             "inputs": node.inputs, "outputs": node.outputs,
+            "trigger_input": node.trigger_input(),
         })).collect::<Vec<_>>()}),
         )
     }
@@ -1381,7 +1490,15 @@ impl Mcp {
         Parameters(query): Parameters<NodeType>,
     ) -> Tool {
         let tenant = tenant(&parts, Scope::FlowsRead)?;
-        self.node_type(tenant, &query.r#type).await.and_then(output)
+        let mut description = self.node_type(tenant, &query.r#type).await?;
+        if let Some(config) = query.config
+            && let Some(contract) =
+                wormation_triggers::sample::draft_contract(&query.r#type, &config)
+                    .map_err(|error| ErrorData::invalid_params(error, None))?
+        {
+            description["triggerInput"] = json!(contract);
+        }
+        output(description)
     }
 
     #[tool(
@@ -2242,14 +2359,47 @@ impl Mcp {
             None
         };
         let draft = input.draft.map(graph).transpose()?;
-        let empty = json!({});
+        let flow = id(&input.flow_id)?;
+        let (run_input, settings) = if let Some(sample) = input.trigger_sample_id {
+            if !input.stop_before_target.unwrap_or_default()
+                || historical.is_some()
+                || input.reuse_run_id.is_some()
+                || input.input.is_some()
+            {
+                return Err(ErrorData::invalid_params(
+                    "a trigger sample supplies input for a draft load only",
+                    None,
+                ));
+            }
+            let loaded = trigger_samples::load(
+                &self.pool,
+                sample_caller(&parts)?,
+                trigger_samples::Draft {
+                    flow,
+                    definition: draft.as_ref().ok_or_else(|| {
+                        ErrorData::invalid_params("the draft canvas is required", None)
+                    })?,
+                    trigger: input.trigger_node.as_deref().ok_or_else(|| {
+                        ErrorData::invalid_params("select the sample trigger", None)
+                    })?,
+                    settings: None,
+                },
+                input.target_node.as_deref().unwrap_or_default(),
+                sample,
+            )
+            .await
+            .map_err(app_error)?;
+            (loaded.input, Some(loaded.settings))
+        } else {
+            (input.input.unwrap_or_else(|| json!({})), None)
+        };
         let registry = self.tenant_nodes(tenant).await?;
         let run = runs::start_authorized(
             &self.pool,
             &registry,
             tenant,
             runs::Start {
-                flow: id(&input.flow_id)?,
+                flow,
                 draft: draft.as_ref(),
                 trace_detail: self.editor_trace_detail,
                 trigger_node: input.trigger_node.as_deref(),
@@ -2258,8 +2408,8 @@ impl Mcp {
                 reuse_run: input.reuse_run_id.as_deref().map(id).transpose()?,
                 historical,
                 breakpoint_nodes: &input.breakpoint_node_ids,
-                settings: None,
-                input: input.input.as_ref().unwrap_or(&empty),
+                settings: settings.as_ref(),
+                input: &run_input,
             },
             table_authority(&parts),
         )
@@ -2274,6 +2424,73 @@ impl Mcp {
                 .map_err(app_error)?;
             output(json!({"run_id": run, "run": run_info(&record)}))
         }
+    }
+
+    #[tool(
+        description = "Prepare example, captured, or retained data for a selected draft trigger. Does not run the workflow. Live reads may contact the configured source."
+    )]
+    async fn prepare_trigger_sample(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PrepareTriggerSample>,
+    ) -> Tool {
+        let caller = sample_caller(&parts)?;
+        let draft = graph(input.draft)?;
+        let settings = input
+            .environment
+            .map(|environment| wormation_db::retention::FlowSettings {
+                environment: Some(environment),
+                ..Default::default()
+            });
+        let action = match input.action {
+            TriggerSampleAction::Generate => trigger_samples::Action::Generate,
+            TriggerSampleAction::Example { input } => trigger_samples::Action::Example(input),
+            TriggerSampleAction::Capture => trigger_samples::Action::Capture,
+            TriggerSampleAction::Retained { run_id } => trigger_samples::Action::Retained(run_id),
+        };
+        let result = trigger_samples::prepare(
+            &self.pool,
+            caller,
+            trigger_samples::Draft {
+                flow: input.flow_id,
+                definition: &draft,
+                trigger: &input.trigger_node,
+                settings: settings.as_ref(),
+            },
+            action,
+        )
+        .await
+        .map_err(app_error)?;
+        sample_output(result.sample, result.webhook_path, None)
+    }
+
+    #[tool(
+        description = "Read the status and available input for a trigger sample owned by this caller. Large input is returned as JSON text chunks; use next_input_offset to continue.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_trigger_sample(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<GetTriggerSample>,
+    ) -> Tool {
+        let sample = trigger_samples::get(&self.pool, sample_caller(&parts)?, input.sample_id)
+            .await
+            .map_err(app_error)?;
+        sample_output(sample, None, input.input_offset)
+    }
+
+    #[tool(
+        description = "Cancel a waiting trigger capture or clear a sample owned by this caller."
+    )]
+    async fn cancel_trigger_sample(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TriggerSampleId>,
+    ) -> Tool {
+        trigger_samples::cancel(&self.pool, sample_caller(&parts)?, input.sample_id)
+            .await
+            .map_err(app_error)?;
+        output(json!({"cleared": true}))
     }
 
     #[tool(
@@ -2704,8 +2921,14 @@ impl Mcp {
         let node = registry.get(kind).ok_or_else(|| {
             ErrorData::invalid_params(format!("node type `{kind}` is unavailable"), None)
         })?;
-        serde_json::to_value(node.descriptor())
-            .map_err(|_| ErrorData::internal_error("node descriptor could not be serialized", None))
+        let descriptor = node.descriptor();
+        let mut output = serde_json::to_value(&descriptor).map_err(|_| {
+            ErrorData::internal_error("node descriptor could not be serialized", None)
+        })?;
+        if let Some(contract) = descriptor.trigger_input() {
+            output["triggerInput"] = json!(contract);
+        }
+        Ok(output)
     }
 
     pub(crate) fn flow_page(

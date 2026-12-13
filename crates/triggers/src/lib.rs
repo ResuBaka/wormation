@@ -11,6 +11,7 @@ pub mod discord_approval;
 pub mod event;
 pub mod github;
 pub mod package;
+pub mod sample;
 pub mod strava;
 pub mod subflow;
 
@@ -249,6 +250,10 @@ impl Cron {
             .after(&time.with_timezone(&timezone))
             .next()
             .map(|next| next.to_utc()))
+    }
+
+    pub fn input(&self, scheduled: DateTime<Utc>, triggered: DateTime<Utc>) -> Value {
+        serde_json::json!({"scheduledAt": scheduled, "triggeredAt": triggered, "timezone": self.timezone})
     }
 }
 

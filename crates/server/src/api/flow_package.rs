@@ -555,10 +555,47 @@ impl FlowPackageService for FlowPackageApi {
         auth::require_scope(&req, Scope::CredentialsRead)?;
         let tenant = principal.tenant_id;
         let actor = principal.user_id;
+        let target = req
+            .get_ref()
+            .target
+            .as_ref()
+            .ok_or_else(|| Status::invalid_argument("select a package member and trigger"))?;
+        let definition = definition_from_pb(
+            req.get_ref()
+                .draft
+                .as_ref()
+                .ok_or_else(|| Status::invalid_argument("the member canvas is required"))?,
+        )?;
+        let flow_id = parse_id(&target.flow_id)?;
         let input = match req.get_ref().input.as_ref() {
             Some(pb::test_package_member_node_request::Input::Load(load)) => {
+                let items = if load.trigger_sample_id.is_empty() {
+                    parse(&load.items_json, 64 * 1024)?
+                } else {
+                    if !load.items_json.trim().is_empty() {
+                        return Err(Status::invalid_argument(
+                            "the selected trigger sample supplies the input",
+                        ));
+                    }
+                    let caller = super::trigger_sample::caller(principal)?;
+                    wormation_app::trigger_samples::load_package_items(
+                        &self.0.pool,
+                        caller,
+                        wormation_app::trigger_samples::Draft {
+                            flow: flow_id,
+                            definition: &definition,
+                            trigger: &target.trigger_node,
+                            settings: None,
+                        },
+                        &req.get_ref().node_id,
+                        parse_id(&load.trigger_sample_id)?,
+                        &load.environment,
+                    )
+                    .await
+                    .map_err(app_err)?
+                };
                 packages::NodeInput::Load {
-                    items: parse(&load.items_json, 64 * 1024)?,
+                    items,
                     environment: &load.environment,
                 }
             }
@@ -572,17 +609,6 @@ impl FlowPackageService for FlowPackageApi {
                 ));
             }
         };
-        let target = req
-            .get_ref()
-            .target
-            .as_ref()
-            .ok_or_else(|| Status::invalid_argument("select a package member and trigger"))?;
-        let definition = definition_from_pb(
-            req.get_ref()
-                .draft
-                .as_ref()
-                .ok_or_else(|| Status::invalid_argument("the member canvas is required"))?,
-        )?;
         let registry = self.0.tenant_nodes(tenant, None).await?;
         let run_id = packages::test_member_node(
             &self.0.pool,
@@ -592,7 +618,7 @@ impl FlowPackageService for FlowPackageApi {
                 table_access: principal.internal_table_authority().access,
                 package: &target.package_name,
                 member: packages::MemberTest {
-                    flow_id: parse_id(&target.flow_id)?,
+                    flow_id,
                     trigger_node: &target.trigger_node,
                 },
                 definition,

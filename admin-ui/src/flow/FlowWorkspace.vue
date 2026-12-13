@@ -45,6 +45,7 @@ import QuickAddPopup from './QuickAddPopup.vue'
 import NodeSidePanel from './NodeSidePanel.vue'
 import PackageMemberTestDialog from './PackageMemberTestDialog.vue'
 import TagPicker from './TagPicker.vue'
+import TriggerInput from './TriggerInput.vue'
 import TriggerPanel from './TriggerPanel.vue'
 import VersionDialog from './VersionDialog.vue'
 import { type EdgeData, NODE_COMPONENT, type NodeData, fromGraph, graphEdge, nextNodeId, parseConfig, port, toGraph } from './convert'
@@ -59,6 +60,7 @@ import type { PortNeed } from './nodeSearch'
 import { flowPackage } from './packageContext'
 import { type QuickAddLink, type XY, inputPortFree, outputKey, overlaps, placeAtPoint, quickAddConnection, quickAddKey } from './quickAdd'
 import { rememberNodeType } from './recentNodes'
+import { useTriggerSamples, type SampleAction, type SampleTrigger } from './triggerSamples'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
@@ -139,9 +141,14 @@ const showDebug = ref(false)
 const traceJump = ref<{ nodeId: string; key: number }>()
 const debugPanelId = useId()
 const debugRun = shallowRef<{ id: string; names: ReadonlyMap<string, string> }>()
-const partialRun = shallowRef<{ id: string; nodeId: string; action: 'input' | 'test' }>()
+const partialRun = shallowRef<{
+  id: string
+  nodeId: string
+  action: 'input' | 'test'
+  sample?: { id: string; wiring: string }
+}>()
 const inputTrigger = ref<string>()
-watch(selectedId, () => { inputTrigger.value = undefined })
+watch(() => props.id, () => { inputTrigger.value = undefined })
 const showInput = ref(false)
 const runAfterInputEdit = shallowRef<() => Promise<void>>()
 const showMemberTest = ref(false)
@@ -1262,7 +1269,7 @@ const upstreamNodes = computed<{ value: string; label: string }[]>((previous) =>
 const inputTriggers = computed(() => {
   const triggers = upstreamNodes.value.filter(({ value }) => packageName.value
     ? memberTestTriggers.value.some((trigger) => trigger.value === value)
-    : typeOf(value)?.trigger)
+    : typeOf(value)?.trigger && !nodes.value.find((node) => node.id === value)?.data?.disabled)
   return triggers.map(({ value, label }) => ({ value, label: label === value ? label : `${label} (${value})` }))
 })
 const inputTriggerId = computed(() => {
@@ -1376,6 +1383,7 @@ function canTest(id: string) {
   if (packageName.value && (partialRun.value?.id !== run.runId || partialRun.value?.nodeId !== id)) return false
   const status = runStatus.value
   return !!run.runId && !!status?.finishedAt && !status.dataDiscarded
+    && !staleSampleRun.value
     && (selectedId.value !== id || !inputTriggerId.value || inputTriggerId.value === status.triggerNodeId)
     && (incomingByNode.value.get(id) ?? []).some((edge) => (edgeItems(run.nodes, edge) ?? 0) > 0)
 }
@@ -1389,8 +1397,12 @@ async function nodeAction(nodeId: string, action: 'input' | 'test') {
   if (action === 'input') nodePanel.value?.openInput()
   if (readonly.value || runBusy.value) return
   if (action === 'test' && !canTest(nodeId)) return
+  if (action === 'input' && sampleBlocksLoad.value) return
+  const sample = action === 'input' && canLoadSample.value ? triggerSample.value?.id : undefined
   if (packageName.value) {
-    if (action === 'input' && inputTriggers.value.length) {
+    if (sample && inputTriggerId.value) {
+      await loadMemberSample(nodeId, inputTriggerId.value, sample)
+    } else if (action === 'input' && inputTriggers.value.length) {
       memberInputLoad.value = { draft: draft(), nodeId, ...memberSamples.value }
     } else if (action === 'test') {
       if (typeOf(nodeId)?.trigger) openMemberTest(nodeId)
@@ -1399,12 +1411,33 @@ async function nodeAction(nodeId: string, action: 'input' | 'test') {
     return
   }
   if (action === 'input' && !inputTriggerId.value) return
-  await execute(nodeId, action)
+  await execute(nodeId, action, undefined, sample)
 }
 
-function followNodeRun(runId: string, definition: Flow, nodeId: string, action: 'input' | 'test') {
+async function loadMemberSample(nodeId: string, triggerNode: string, sampleId: string) {
+  const definition = sampleDraft()
+  const wiring = sampleWiring(nodeId)
+  starting.value = true
+  try {
+    const { runId } = await packageClient.testPackageMemberNode({
+      target: { packageName: packageName.value, flowId: props.id, triggerNode },
+      draft: definition,
+      nodeId,
+      input: { case: 'load', value: { triggerSampleId: sampleId, environment: memberSamples.value.environment } },
+    })
+    followNodeRun(runId, definition, nodeId, 'input', { id: sampleId, wiring })
+  } catch (error) {
+    notifyError('Could not load package node input', { error })
+  } finally {
+    starting.value = false
+  }
+}
+
+function followNodeRun(
+  runId: string, definition: Flow, nodeId: string, action: 'input' | 'test', sample?: { id: string; wiring: string },
+) {
   debugRun.value = { id: runId, names: debugLogNames(definition.nodes, action === 'test' ? nodeId : undefined) }
-  partialRun.value = { id: runId, nodeId, action }
+  partialRun.value = { id: runId, nodeId, action, sample }
   void run.watch(runId)
 }
 
@@ -1457,6 +1490,7 @@ async function execute(
   targetNodeId?: string,
   action?: 'input' | 'test',
   replay?: RecordedData,
+  sampleId?: string,
 ) {
   if (packageName.value) {
     if (!targetNodeId) openMemberTest()
@@ -1465,20 +1499,22 @@ async function execute(
   const reuse = action === 'test' && !typeOf(targetNodeId)?.trigger
   const source = replay ?? (reuse && recorded.value?.nodeId === targetNodeId ? recorded.value : undefined)
   if (!auth.operator || stash.value || (readonly.value && (targetNodeId || reuse)) || runBusy.value) return
-  if (inputError.value && !reuse && !source) {
+  if (!sampleId && inputError.value && !reuse && !source) {
     runAfterInputEdit.value = () => execute(targetNodeId, action)
     showInput.value = true
     return
   }
   starting.value = true
   try {
-    localStorage.setItem(inputKey(), runInput.value)
+    if (!sampleId) localStorage.setItem(inputKey(), runInput.value)
     const selectedTrigger = typeOf(selectedId.value)?.trigger ? selectedId.value : undefined
     const definition = draft()
+    const sample = sampleId && targetNodeId ? { id: sampleId, wiring: sampleWiring(targetNodeId) } : undefined
     const names = debugLogNames(definition.nodes, reuse ? targetNodeId : undefined)
     const { runId } = await runClient.startRun({
       flowId: props.id,
-      inputJson: reuse || source ? undefined : runInput.value,
+      inputJson: reuse || source || sampleId ? undefined : runInput.value,
+      triggerSampleId: sampleId,
       draft: auth.editor ? definition : undefined,
       triggerNodeId: source ? undefined : action === 'input' ? inputTriggerId.value : reuse ? runStatus.value?.triggerNodeId
         : typeOf(targetNodeId)?.trigger ? targetNodeId : selectedTrigger,
@@ -1494,7 +1530,7 @@ async function execute(
         ? markedNodeIds.value : [],
     })
     debugRun.value = { id: runId, names }
-    partialRun.value = targetNodeId && action ? { id: runId, nodeId: targetNodeId, action } : undefined
+    partialRun.value = targetNodeId && action ? { id: runId, nodeId: targetNodeId, action, sample } : undefined
     void run.watch(runId)
   } catch (err) {
     notifyError('Could not start the flow', { error: err })
@@ -1618,6 +1654,69 @@ function onRunDeleted(id: string) {
 }
 
 const runStatus = computed(() => run.state?.run)
+
+const sampleSource = computed<SampleTrigger | undefined>(() => {
+  if (readonly.value || !auth.operator) return
+  const id = typeOf(selectedId.value)?.trigger ? selectedId.value : inputTriggerId.value
+  const node = nodes.value.find((node) => node.id === id)
+  const type = typeOf(id)
+  if (!node?.data || node.data.disabled || !type?.triggerInput) return
+  return {
+    id: node.id, kind: node.data.type, label: node.data.name || type.displayName,
+    contract: type.triggerInput, config: node.data.config, pinned: !!node.data.pinData,
+  }
+})
+
+function sampleDraft() {
+  const definition = draft()
+  if (packageName.value) {
+    definition.settings = create(FlowSettingsSchema, { environment: memberSamples.value.environment })
+  }
+  return definition
+}
+
+function sampleScopeKey(id: string) {
+  const node = nodes.value.find((node) => node.id === id)
+  if (!node?.data || node.data.disabled || readonly.value) return
+  const environment = packageName.value ? memberSamples.value.environment : flowSettings.value.environment
+  return JSON.stringify([props.id, node.id, node.data.type, node.data.config, environment])
+}
+
+function sampleWiring(target: string) {
+  const ancestors = new Set([target])
+  const pending = [target]
+  for (const id of pending) {
+    for (const edge of incomingByNode.value.get(id) ?? []) {
+      if (!ancestors.has(edge.source)) {
+        ancestors.add(edge.source)
+        pending.push(edge.source)
+      }
+    }
+  }
+  return JSON.stringify([...ancestors].sort().map((id) => [id, inputWiring(id)]))
+}
+
+const {
+  sample: triggerSample, webhookPath: sampleWebhookPath, busy: sampleBusy, error: sampleError,
+  editing: sampleEditing, example: sampleExample, fields: triggerFields, canLoad: canLoadSample,
+  prepare: prepareSample, clear: clearSample, edit: editSample,
+} = useTriggerSamples(sampleDraft, sampleSource, sampleScopeKey)
+function prepareSelectedSample(action: SampleAction) {
+  if (sampleSource.value) inputTrigger.value = sampleSource.value.id
+  return prepareSample(action)
+}
+
+const sampleBlocksLoad = computed(() => !!sampleSource.value
+  && (sampleSource.value.pinned || sampleBusy.value || !!triggerSample.value || sampleEditing.value || !!sampleError.value)
+  && !canLoadSample.value)
+const staleSampleRun = computed(() => {
+  const partial = partialRun.value
+  if (!partial || partial.action !== 'input' || partial.id !== run.runId) return false
+  if (!partial.sample) return !!triggerSample.value || sampleEditing.value
+  return partial.sample.id !== triggerSample.value?.id || !canLoadSample.value
+    || partial.sample.wiring !== sampleWiring(partial.nodeId)
+    || inputTriggerId.value !== runStatus.value?.triggerNodeId
+})
 const paused = computed(() => runStatus.value?.breakpoint)
 const pausedNodeName = computed(() => {
   const node = nodes.value.find((node) => node.id === paused.value?.nodeId)
@@ -2274,7 +2373,7 @@ registerQuickActions('Flow editor actions', [
       :runtime-ports="selected.data.runtimePorts"
       :readonly="readonly || paused?.nodeId === selected.id"
       :protect-from-delete="protectedTriggerId === selected.id"
-      :run-id="run.runId"
+      :run-id="staleSampleRun ? undefined : run.runId"
       :run-data-discarded="runStatus?.dataDiscarded"
       :node-state="run.nodes.get(selected.id)"
       :run-error="runFailure?.node?.id === selected.id || (partialRun?.id === run.runId && partialRun?.nodeId === selected.id && partialRun.action === 'test') ? runFailure?.message : undefined"
@@ -2287,6 +2386,9 @@ registerQuickActions('Flow editor actions', [
       :input-triggers="inputTriggers"
       :input-trigger="inputTriggerId"
       :upstream-nodes="upstreamNodes"
+      :trigger-fields="triggerFields"
+      :workflow-chat-input="sampleSource?.kind === 'trigger.conversation'"
+      :sample-blocks-load="sampleBlocksLoad"
       :run-finished="!!runStatus?.finishedAt"
       :input-run="partialRun?.id === run.runId && partialRun?.nodeId === selected.id && partialRun.action === 'input'"
       :input-error="runFailure?.message"
@@ -2298,13 +2400,37 @@ registerQuickActions('Flow editor actions', [
       @update:settings="updateNodeSettings"
       @update:name="updateNodePresentation({ name: $event })"
       @run="nodeAction(selected.id, $event)"
-      @update:input-trigger="inputTrigger = $event"
+      @update:input-trigger="(trigger) => { if (trigger !== inputTriggerId) void clearSample(); inputTrigger = trigger }"
       @pin="pinOutput"
       @unpin="updateNodePresentation({ pinData: '' })"
       @attach-recorded="useRecordedData"
       @delete="deleteNode(selected.id)"
       @close="selectedId = undefined"
     >
+      <template #trigger-input="{ insert }">
+        <EnvironmentSelect
+          v-if="sampleSource && packageName"
+          v-model="memberSamples.environment"
+          aria-label="Sample environment"
+          class="mb-2"
+        />
+        <TriggerInput
+          v-if="sampleSource"
+          v-model:example="sampleExample"
+          :flow-id="id"
+          :trigger="sampleSource"
+          :fields="triggerFields"
+          :sample="triggerSample"
+          :webhook-path="sampleWebhookPath"
+          :busy="sampleBusy"
+          :error="sampleError"
+          :editing="sampleEditing"
+          @insert="insert"
+          @prepare="prepareSelectedSample"
+          @clear="clearSample"
+          @edit="editSample"
+        />
+      </template>
       <template #parameters>
         <TriggerPanel
           v-if="selectedTriggerPanel"

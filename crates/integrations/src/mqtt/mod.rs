@@ -434,6 +434,54 @@ pub(crate) async fn read(
         .map_err(|error| settings.error(&error))
 }
 
+fn message_event(delivery: Delivery) -> Option<event_triggers::Event> {
+    let payload = super::brokers::payload_value(&delivery.payload);
+    let id = payload["id"]
+        .as_str()
+        .filter(|id| !id.is_empty() && id.len() <= 256)?;
+    let key = Sha256::digest(format!("{}\0{id}", delivery.topic)).into();
+    let input = json!({"topic": delivery.topic, "payload": payload});
+    Some(event_triggers::Event { key, input })
+}
+
+pub(super) async fn sample(credential: &Resolved, topic: &str) -> Result<Option<Value>, String> {
+    if topic.starts_with("$share/") || topic.starts_with("$queue/") {
+        return Err("select a non-shared MQTT topic for capture".into());
+    }
+    let settings = ConnectionSettings::new(credential)?;
+    let (mut session, resumed) = Session::connect(&settings, Uuid::new_v4(), false).await?;
+    if resumed {
+        return Err("the broker did not open an independent clean session".into());
+    }
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut subscription = session.subscribe(topic).await?;
+    let mut subscribed = false;
+    let mut sample = None;
+    loop {
+        match timeout_at(until, session.poll()).await {
+            Ok(Ok(Event::Sent(Outgoing::Subscribe(id)))) => subscription = Some(id),
+            Ok(Ok(Event::SubAck { id, result })) if subscription == Some(id) => {
+                result?;
+                subscribed = true;
+            }
+            Ok(Ok(Event::Delivery(delivery))) if sample.is_none() && delivery.topic == topic => {
+                sample = Some(
+                    message_event(delivery)
+                        .ok_or("the MQTT message needs a stable string payload.id")?
+                        .input,
+                );
+            }
+            Ok(Err(error)) => return Err(settings.error(&error)),
+            Err(_) if !subscribed => return Err("subscription acknowledgement timed out".into()),
+            Err(_) => return Ok(None),
+            _ => {}
+        }
+        if subscribed && sample.is_some() {
+            return Ok(sample);
+        }
+    }
+}
+
 async fn read_batch(
     settings: &ConnectionSettings<'_>,
     topic: &str,
@@ -462,14 +510,8 @@ async fn read_batch(
                 if let Some(id) = delivery.ack {
                     pending.insert(id);
                 }
-                let payload = super::brokers::payload_value(&delivery.payload);
-                if let Some(id) = payload["id"]
-                    .as_str()
-                    .filter(|id| !id.is_empty() && id.len() <= 256)
-                {
-                    let key = Sha256::digest(format!("{}\0{id}", delivery.topic)).into();
-                    let input = json!({"topic": delivery.topic, "payload": payload});
-                    events.push(event_triggers::Event { key, input });
+                if let Some(event) = message_event(delivery) {
+                    events.push(event);
                 } else {
                     tracing::warn!("MQTT trigger ignored a message without a stable string id");
                 }

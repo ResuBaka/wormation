@@ -135,6 +135,8 @@ pub async fn prune(pool: &PgPool) -> Result<Option<u64>> {
         return Ok(None);
     }
 
+    crate::trigger_samples::prune(&mut tx, BATCH_SIZE).await?;
+
     sqlx::query(
         "DELETE FROM webhook_listeners WHERE id IN (
         SELECT id FROM webhook_listeners WHERE expires_at < now()

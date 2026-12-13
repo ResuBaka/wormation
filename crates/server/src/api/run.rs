@@ -306,6 +306,9 @@ impl RunService for RunApi {
         let principal = auth::principal(&req)?;
         let tenant = principal.tenant_id;
         let table_authority = principal.internal_table_authority();
+        let sample_caller = (!req.get_ref().trigger_sample_id.is_empty())
+            .then(|| super::trigger_sample::caller(principal))
+            .transpose()?;
         if req.get_ref().draft.is_some() {
             auth::require_scope(&req, wormation_auth::Scope::FlowsWrite)?;
         }
@@ -333,12 +336,6 @@ impl RunService for RunApi {
         } else {
             None
         };
-        let input = if req.input_json.trim().is_empty() {
-            serde_json::json!({})
-        } else {
-            serde_json::from_str(&req.input_json)
-                .map_err(|e| Status::invalid_argument(format!("invalid input JSON: {e}")))?
-        };
         let definition = req.draft.as_ref().map(definition_from_pb).transpose()?;
         let kinds = definition.as_ref().map(|definition| {
             definition
@@ -354,6 +351,42 @@ impl RunService for RunApi {
             .and_then(|draft| draft.settings.as_ref())
             .map(settings_from_pb)
             .transpose()?;
+        let (input, settings) = if let Some(caller) = sample_caller {
+            if !req.stop_before_target
+                || historical.is_some()
+                || !req.reuse_run_id.is_empty()
+                || !req.input_json.trim().is_empty()
+            {
+                return Err(Status::invalid_argument(
+                    "a trigger sample supplies input for a draft load only",
+                ));
+            }
+            let loaded = wormation_app::trigger_samples::load(
+                &self.state.pool,
+                caller,
+                wormation_app::trigger_samples::Draft {
+                    flow: flow_id,
+                    definition: definition
+                        .as_ref()
+                        .ok_or_else(|| Status::invalid_argument("the draft canvas is required"))?,
+                    trigger: &req.trigger_node_id,
+                    settings: draft_settings.as_ref(),
+                },
+                &req.target_node_id,
+                parse_id(&req.trigger_sample_id)?,
+            )
+            .await
+            .map_err(app_err)?;
+            (loaded.input, Some(loaded.settings))
+        } else if req.input_json.trim().is_empty() {
+            (serde_json::json!({}), draft_settings)
+        } else {
+            (
+                serde_json::from_str(&req.input_json)
+                    .map_err(|e| Status::invalid_argument(format!("invalid input JSON: {e}")))?,
+                draft_settings,
+            )
+        };
         let run_id = application::start_authorized(
             &self.state.pool,
             &registry,
@@ -372,7 +405,7 @@ impl RunService for RunApi {
                     .transpose()?,
                 historical,
                 breakpoint_nodes: &req.breakpoint_node_ids,
-                settings: draft_settings.as_ref(),
+                settings: settings.as_ref(),
                 input: &input,
             },
             table_authority,

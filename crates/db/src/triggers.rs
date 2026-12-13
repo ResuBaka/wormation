@@ -354,17 +354,33 @@ pub async fn cancel_listener(pool: &PgPool, tenant: Uuid, user: Uuid, id: Uuid) 
     Ok(())
 }
 
+#[derive(sqlx::FromRow)]
+pub struct TestListener {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub config: Json<Webhook>,
+    pub sample_id: Option<Uuid>,
+}
+
 pub async fn lookup_listener(
     pool: &PgPool,
     tenant: &str,
     path: &str,
     token_hash: &[u8],
-) -> Result<Option<(Uuid, Uuid, Json<Webhook>)>> {
+) -> Result<Option<TestListener>> {
     Ok(sqlx::query_as(
-        "SELECT l.id, l.tenant_id, l.config FROM webhook_listeners l JOIN tenants t ON t.id = l.tenant_id
+        "SELECT l.id, l.tenant_id, l.config, l.sample_id FROM webhook_listeners l
+         JOIN tenants t ON t.id = l.tenant_id
+         LEFT JOIN trigger_samples s ON s.tenant_id = l.tenant_id AND s.id = l.sample_id
          WHERE t.slug = $1 AND l.token_hash = $2 AND l.config->>'path' = $3
-           AND l.definition IS NOT NULL AND l.expires_at > now()",
-    ).bind(tenant).bind(token_hash).bind(path).fetch_optional(pool).await?)
+            AND (l.definition IS NOT NULL OR (s.status = 'pending' AND s.wait_until > now()))
+            AND l.expires_at > now()",
+    )
+    .bind(tenant)
+    .bind(token_hash)
+    .bind(path)
+    .fetch_optional(pool)
+    .await?)
 }
 
 pub async fn enqueue_listener(
@@ -631,7 +647,7 @@ pub async fn fire_due(pool: &PgPool) -> Result<usize> {
         if cron.missed == Missed::CatchUpOnce
             || now - row.next_fire_at < chrono::Duration::seconds(2)
         {
-            let input = json!({"scheduledAt": row.next_fire_at, "triggeredAt": now, "timezone": cron.timezone});
+            let input = cron.input(row.next_fire_at, now);
             let start = queue::Start {
                 node: Some(&row.node_id),
                 ..queue::Start::new("cron", queue::RunMode::Trigger)

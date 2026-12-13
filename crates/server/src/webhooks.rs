@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::{Semaphore, broadcast};
 use wormation_credentials::Address;
-use wormation_db::{DbError, Uuid, credentials, runs, triggers};
+use wormation_db::{DbError, Uuid, credentials, runs, trigger_samples, triggers};
 use wormation_triggers::{ResponseMode, Webhook, WebhookResponse};
 use zeroize::Zeroizing;
 
@@ -121,23 +121,53 @@ pub async fn test(
         return Err(StatusCode::NOT_FOUND);
     }
     let hash = Sha256::digest(token.as_bytes());
-    let (listener, tenant, config) = triggers::lookup_listener(&state.pool, &tenant, &path, &hash)
+    let listener = triggers::lookup_listener(&state.pool, &tenant, &path, &hash)
         .await
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;
-    let input = input(&state, tenant, &config.0, &path, request).await?;
+    let tenant = listener.tenant_id;
+    let config = listener.config.0;
+    if let Some(sample) = listener.sample_id {
+        let limit = state
+            .webhook_max_body_bytes
+            .min(wormation_triggers::sample::MAX_BYTES);
+        let outcome = match input_with_limit(&state, tenant, &config, &path, request, limit).await {
+            Ok(input) => trigger_samples::Outcome::from_input(input),
+            Err(StatusCode::PAYLOAD_TOO_LARGE) => {
+                trigger_samples::note_oversized(&state.pool, tenant, sample)
+                    .await
+                    .map_err(internal)?;
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            Err(failure) => return Err(failure),
+        };
+        let oversized = matches!(outcome, trigger_samples::Outcome::Oversized);
+        if !trigger_samples::webhook(&state.pool, tenant, sample, outcome)
+            .await
+            .map_err(internal)?
+        {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        return Ok(if oversized {
+            StatusCode::PAYLOAD_TOO_LARGE
+        } else {
+            StatusCode::NO_CONTENT
+        }
+        .into_response());
+    }
+    let input = input(&state, tenant, &config, &path, request).await?;
     let events = state.events.subscribe();
     let run = triggers::enqueue_listener(
         &state.pool,
         tenant,
-        listener,
+        listener.id,
         &input,
         state.editor_trace_detail,
     )
     .await
     .map_err(internal)?
     .ok_or(StatusCode::NOT_FOUND)?;
-    respond(&state, tenant, run, &config.0, events).await
+    respond(&state, tenant, run, &config, events).await
 }
 
 async fn input(
@@ -146,6 +176,25 @@ async fn input(
     config: &Webhook,
     path: &str,
     request: Request,
+) -> Result<Value, StatusCode> {
+    input_with_limit(
+        state,
+        tenant,
+        config,
+        path,
+        request,
+        state.webhook_max_body_bytes,
+    )
+    .await
+}
+
+async fn input_with_limit(
+    state: &AppState,
+    tenant: Uuid,
+    config: &Webhook,
+    path: &str,
+    request: Request,
+    body_limit: usize,
 ) -> Result<Value, StatusCode> {
     if !config
         .methods
@@ -174,7 +223,7 @@ async fn input(
     {
         append(&mut query, &key, value.into_owned());
     }
-    let body = body_value(request, state.webhook_max_body_bytes, false).await?;
+    let body = body_value(request, body_limit, false).await?;
     Ok(json!({ "headers": headers, "query": query, "body": body, "method": method, "path": path }))
 }
 

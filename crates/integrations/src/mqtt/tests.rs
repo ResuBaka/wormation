@@ -9,6 +9,46 @@ pub(crate) const VERSIONS: [MqttVersion; 3] =
 const TOPIC: &str = "test/mqtt";
 const INPUT: &str = r#"{"id":"message"}"#;
 
+#[tokio::test]
+async fn mapping_reads_one_message_in_a_fresh_clean_session() {
+    for version in VERSIONS {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let broker = tokio::spawn(async move {
+            let mut ids = Vec::new();
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                ids.push(connect(&mut socket, version, false, false, 0).await);
+                deliver(&mut socket, version, false, 1).await;
+                let mut replies = Vec::new();
+                tokio::time::timeout(Duration::from_secs(2), socket.read_to_end(&mut replies))
+                    .await
+                    .unwrap()
+                    .unwrap();
+            }
+            assert_ne!(ids[0], ids[1]);
+        });
+        let credential = credential(port, Some(version));
+        for _ in 0..2 {
+            let input = sample(&credential, TOPIC).await.unwrap().unwrap();
+            assert_eq!(input, json!({"topic":TOPIC,"payload":{"id":"message"}}));
+            wormation_triggers::sample::validate_example(
+                wormation_triggers::event::MQTT,
+                &json!({}),
+                &input,
+            )
+            .unwrap();
+        }
+        broker.await.unwrap();
+        assert!(
+            sample(&credential, "$share/team/test/mqtt")
+                .await
+                .unwrap_err()
+                .contains("non-shared")
+        );
+    }
+}
+
 pub(crate) fn credential(port: u16, version: Option<MqttVersion>) -> Resolved {
     let mut credential = Resolved {
         kind: "mqtt".into(),

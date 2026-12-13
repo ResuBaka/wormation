@@ -166,6 +166,52 @@ impl Trigger {
 }
 
 impl InputSchema {
+    pub(super) fn sample_fields(&self) -> Vec<crate::sample::Field> {
+        use crate::sample::{Field, ValueType};
+        self.properties
+            .iter()
+            .map(|(name, property)| Field {
+                path: vec![name.clone()],
+                value_type: match property.kind {
+                    Type::String => ValueType::String,
+                    Type::Number => ValueType::Number,
+                    Type::Integer => ValueType::Integer,
+                    Type::Boolean => ValueType::Boolean,
+                    Type::Object => ValueType::Object,
+                    Type::Array => ValueType::Array,
+                },
+                required: self.required.contains(name),
+                nullable: false,
+                description: property.description.clone(),
+            })
+            .collect()
+    }
+
+    pub(super) fn sample_item(&self) -> Value {
+        use serde_json::json;
+        Value::Object(
+            self.properties
+                .iter()
+                .map(|(name, property)| {
+                    let sample = match property.kind {
+                        Type::String => json!(
+                            "Example"
+                                .chars()
+                                .take(property.max_length.unwrap_or(7) as usize)
+                                .collect::<String>()
+                        ),
+                        Type::Number => json!(1.5),
+                        Type::Integer => json!(1),
+                        Type::Boolean => json!(true),
+                        Type::Object => json!({}),
+                        Type::Array => json!([]),
+                    };
+                    (name.clone(), sample)
+                })
+                .collect(),
+        )
+    }
+
     pub fn validate(&self) -> Result<(), crate::Error> {
         if self.properties.len() > 100 || self.properties.keys().any(|name| name.trim().is_empty())
         {

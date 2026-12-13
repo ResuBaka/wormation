@@ -9,6 +9,7 @@ use wormation_credentials::Resolved;
 use wormation_db::{
     PgPool, Uuid,
     event_triggers::{self, Claim, Event},
+    trigger_samples::{self, Outcome},
 };
 use wormation_nodes::{
     CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, Registry,
@@ -121,14 +122,10 @@ impl Node for Trigger {
             let url = ctx.config["url"]
                 .as_str()
                 .ok_or_else(|| NodeError::Config("enter a feed URL".into()))?;
-            let entries = self.rss.read(url, ReadMode::Trigger).await?;
-            // max_by_key takes the last entry on ties; prefer the first in feed order.
-            let latest = entries
-                .into_iter()
-                .rev()
-                .max_by_key(|entry| entry.published.or(entry.updated))
+            let latest = latest_rss(&self.rss, url)
+                .await?
                 .ok_or_else(|| NodeError::Execution("feed contains no entries".into()))?;
-            return Ok(NodeResult::main(vec![rss_event(latest).input]));
+            return Ok(NodeResult::main(vec![latest]));
         }
         let items = match ctx.run.input {
             item @ Value::Object(_) => vec![item.clone()],
@@ -136,6 +133,87 @@ impl Node for Trigger {
             _ => Vec::new(),
         };
         Ok(NodeResult::main(items))
+    }
+}
+
+async fn latest_rss(rss: &RssClient, url: &str) -> Result<Option<Value>, NodeError> {
+    // max_by_key takes the last entry on ties; prefer the first in feed order.
+    Ok(rss
+        .read(url, ReadMode::Trigger)
+        .await?
+        .into_iter()
+        .rev()
+        .max_by_key(|entry| entry.published.or(entry.updated))
+        .map(|entry| rss_event(entry).input))
+}
+
+/// Read one preview event without consulting or advancing production trigger state.
+pub async fn sample<F>(
+    source: &Source,
+    tenant: Uuid,
+    resolve: impl Fn(Uuid, Uuid) -> F,
+) -> Result<Option<Value>, String>
+where
+    F: Future<Output = Result<Resolved, String>>,
+{
+    let credential = |id, kind| {
+        let resolve = resolve(tenant, id);
+        async move {
+            let credential = resolve
+                .await
+                .map_err(|_| "the sample credential is unavailable")?;
+            if credential.kind == kind {
+                Ok::<_, &str>(credential)
+            } else {
+                Err("select a compatible sample credential")
+            }
+        }
+    };
+    match source {
+        Source::Rss { url } => latest_rss(&RssClient::new(), url)
+            .await
+            .map_err(|error| error.to_string()),
+        Source::File { directory } => {
+            let directory = directory.clone();
+            tokio::task::spawn_blocking(move || {
+                let root = std::env::var_os("WORMATION_EVENT_FILE_ROOT")
+                    .ok_or("file triggers need WORMATION_EVENT_FILE_ROOT")?;
+                let root = Dir::open_ambient_dir(root, ambient_authority())
+                    .and_then(|root| root.open_dir(tenant.to_string()))
+                    .map_err(|_| "the tenant file root is unavailable")?;
+                latest_file(&root, Path::new(&directory))
+            })
+            .await
+            .map_err(|_| "could not read file metadata")?
+        }
+        Source::Imap {
+            credential: id,
+            mailbox,
+        } => {
+            let credential = credential(*id, "imap").await?;
+            super::imap::sample(&credential, mailbox)
+                .await
+                .map_err(|error| credential.secrets.redact(&error))
+        }
+        Source::Kafka {
+            credential: id,
+            topic,
+            partition,
+        } => {
+            let credential = credential(*id, "kafka").await?;
+            super::brokers::sample_kafka(&credential, topic, *partition)
+                .await
+                .map_err(|error| credential.secrets.redact(&error))
+        }
+        Source::Mqtt {
+            credential: id,
+            topic,
+        } => {
+            let credential = credential(*id, "mqtt").await?;
+            super::mqtt::sample(&credential, topic)
+                .await
+                .map_err(|error| credential.secrets.redact(&error))
+        }
     }
 }
 
@@ -181,6 +259,39 @@ where
                     }
                 }
             }
+        }
+    }
+}
+
+pub async fn run_samples<F>(pool: PgPool, resolve: impl Fn(Uuid, Uuid) -> F)
+where
+    F: Future<Output = Result<Resolved, String>>,
+{
+    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tick.tick().await;
+        let job = match trigger_samples::claim(&pool).await {
+            Ok(Some(job)) => job,
+            Ok(None) => continue,
+            Err(error) => {
+                tracing::warn!(%error, "could not claim trigger sample");
+                continue;
+            }
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(15),
+            sample(&job.worker_source.0, job.tenant_id, &resolve),
+        )
+        .await;
+        let outcome = match result {
+            Ok(Ok(Some(value))) => Outcome::from_input(value),
+            Ok(Ok(None)) => Outcome::Empty,
+            Ok(Err(_)) => Outcome::SourceError,
+            Err(_) => Outcome::TimedOut,
+        };
+        if let Err(error) = trigger_samples::finish(&pool, job, outcome).await {
+            tracing::warn!(%error, "could not finish trigger sample");
         }
     }
 }
@@ -371,6 +482,21 @@ fn files(root: &Dir, directory: &Path) -> Result<Vec<Event>, String> {
     Ok(output)
 }
 
+fn latest_file(root: &Dir, directory: &Path) -> Result<Option<Value>, String> {
+    Ok(files(root, directory)?
+        .into_iter()
+        .max_by_key(|event| {
+            let modified = event.input["modifiedAt"]
+                .as_str()
+                .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok());
+            (
+                modified,
+                event.input["name"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .map(|event| event.input))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,6 +506,125 @@ mod tests {
     };
     use wormation_credentials::NoCredentials;
     use wormation_nodes::{HttpOptions, RunInfo};
+
+    #[test]
+    fn full_catalog_declares_all_thirteen_trigger_inputs() {
+        let mut registry = Registry::with_builtins(&wormation_nodes::BuiltinOptions::default());
+        register(&mut registry);
+        let descriptors = registry.descriptors();
+        let triggers = descriptors
+            .iter()
+            .filter(|node| node.trigger)
+            .collect::<Vec<_>>();
+        assert_eq!(triggers.len(), 13);
+        for node in triggers {
+            assert!(
+                node.trigger_input().is_some(),
+                "missing contract for {}",
+                node.kind
+            );
+        }
+    }
+
+    #[test]
+    fn file_sample_uses_only_regular_file_metadata() {
+        let parent = Dir::open_ambient_dir(std::env::temp_dir(), ambient_authority()).unwrap();
+        let directory = format!("wormation-trigger-test-{}", Uuid::new_v4());
+        parent.create_dir(&directory).unwrap();
+        let root = parent.open_dir(&directory).unwrap();
+        root.create_dir("incoming").unwrap();
+        let empty = latest_file(&root, Path::new("incoming")).unwrap();
+        root.create_dir("incoming/subdir").unwrap();
+        root.write("incoming/data.txt", b"private file contents")
+            .unwrap();
+        let latest = latest_file(&root, Path::new("incoming")).unwrap();
+        let poll = files(&root, Path::new("incoming")).unwrap();
+        let escaped = latest_file(&root, Path::new("../"));
+        parent.remove_dir_all(directory).unwrap();
+        assert!(empty.is_none());
+        let file = latest.unwrap();
+        wormation_triggers::sample::validate_example(FILE, &json!({}), &file).unwrap();
+        assert_eq!(file["name"], "data.txt");
+        assert_eq!(file["size"], 21);
+        assert!(!file.to_string().contains("private file contents"));
+        assert_eq!(poll[0].input, file);
+        assert!(escaped.is_err());
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn slow_sample_times_out_without_completing_a_production_poll(pool: PgPool) {
+        use wormation_db::{DEFAULT_TENANT_ID, flows, trigger_samples::Acquisition};
+
+        let tenant = DEFAULT_TENANT_ID;
+        let credential = Uuid::new_v4();
+        let actor = Uuid::new_v4();
+        let graph = serde_json::from_value(json!({
+            "nodes": [{"id":"mail","type":IMAP,"config":{"credential":credential,"mailbox":"INBOX"}}]
+        })).unwrap();
+        let flow = flows::save(
+            &pool,
+            tenant,
+            flows::Save {
+                id: None,
+                name: "Sample timeout fixture",
+                definition: &graph,
+                enabled: true,
+                settings: None,
+                credentials: &[],
+                registrations: &wormation_triggers::registrations(&graph).unwrap(),
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let sample = trigger_samples::create(
+            &pool,
+            trigger_samples::Selection {
+                tenant,
+                actor,
+                flow: flow.id,
+                node: "mail",
+                draft_key: &[1; 32],
+            },
+            Acquisition::Read(&Source::Imap {
+                credential,
+                mailbox: "INBOX".into(),
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let started = tokio::time::Instant::now();
+        let worker = tokio::spawn(run_samples(pool.clone(), |_, _| std::future::pending()));
+        let status = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let result = trigger_samples::get(&pool, tenant, actor, sample.id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                if result.status != "pending" {
+                    break result.status;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        worker.abort();
+        assert_eq!(status.unwrap(), "timed_out");
+        assert!(started.elapsed() >= Duration::from_secs(15));
+        let health = wormation_db::triggers::list(&pool, tenant, flow.id)
+            .await
+            .unwrap();
+        assert!(health[0].poll.last_attempt_at.is_none());
+        assert_eq!(
+            wormation_db::runs::list(&pool, tenant, flow.id, 10, 0)
+                .await
+                .unwrap()
+                .1,
+            0
+        );
+    }
 
     #[tokio::test]
     async fn manual_rss_without_sample_fetches_only_the_newest_entry() {
@@ -392,14 +637,16 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let config = json!({"url": format!("http://{}/feed", listener.local_addr().unwrap())});
         let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0; 1024];
-            assert!(socket.read(&mut request).await.unwrap() > 0);
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{feed}",
-                feed.len()
-            );
-            socket.write_all(response.as_bytes()).await.unwrap();
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0; 1024];
+                assert!(socket.read(&mut request).await.unwrap() > 0);
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{feed}",
+                    feed.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
         });
         let trigger = Trigger {
             kind: RSS,
@@ -434,6 +681,12 @@ mod tests {
         else {
             panic!("expected preview output");
         };
+        let preview = latest_rss(&trigger.rss, config["url"].as_str().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        wormation_triggers::sample::validate_example(RSS, &config, &preview).unwrap();
+        assert_eq!(preview["id"], "newest");
         server.await.unwrap();
         assert_eq!(output["main"].len(), 1);
         assert_eq!(output["main"][0]["id"], "newest");

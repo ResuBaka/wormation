@@ -158,6 +158,12 @@ async fn one_strava_callback_routes_only_linked_athletes_and_deduplicates_betwee
             .map(|(_, node, input)| {
                 assert_eq!(node, "activity");
                 assert_eq!(input["verified"], false);
+                wormation_triggers::sample::validate_example(
+                    wormation_triggers::strava::KIND,
+                    &serde_json::Value::Null,
+                    input,
+                )
+                .unwrap();
                 assert_eq!(input["event"]["owner_id"], 222);
                 (
                     input["event"]["aspect_type"].as_str().unwrap(),

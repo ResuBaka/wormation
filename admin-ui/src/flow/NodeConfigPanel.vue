@@ -20,9 +20,10 @@ import DatabaseCatalogPicker from './fields/DatabaseCatalogPicker.vue'
 import DatabaseSelectField from './fields/DatabaseSelectField.vue'
 import CredentialPicker from '@/components/CredentialPicker.vue'
 import { type Config, type Field, fields, inputPorts, isVisible, parameterExpression, setParameterExpression } from './schema'
+import { conversationSessionKey } from './workflowChat'
 
 const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptField.vue'))
-const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string }>()
+const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean }>()
 const emit = defineEmits<{ 'update:config': [Config] }>()
 
 const all = computed(() => fields(props.nodeType))
@@ -49,6 +50,12 @@ function stringValue(name: string): string | undefined {
   const selection = value(name)
   return typeof selection === 'string' ? selection : undefined
 }
+
+const canSetChatMemory = computed(() => {
+  const key = value('sessionKey')
+  return props.workflowChatInput && props.nodeType?.type === 'ai.agent' && !props.readonly
+    && (key === undefined || key === '') && parameterExpression(props.config, 'sessionKey') === undefined
+})
 
 function set(name: string, v: unknown) {
   emit('update:config', { ...props.config, [name]: v })
@@ -320,6 +327,22 @@ function applyJson() {
           >
             Choose one of the configured inputs.
           </p>
+          <div
+            v-if="field.name === 'sessionKey' && canSetChatMemory"
+            class="grid justify-items-start gap-1"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              @click="set('sessionKey', conversationSessionKey)"
+            >
+              Remember this conversation
+            </Button>
+            <p class="text-xs text-muted-foreground">
+              Stores the agent’s last ten exchanges separately for each Workflow Chat conversation.
+            </p>
+          </div>
           <div
             v-if="database && field.name === 'sql' && props.config.sqlVersion !== 1 && !readonly"
             class="grid justify-items-start gap-1"

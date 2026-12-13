@@ -104,8 +104,20 @@ export default {
       id: 'conversation-trigger',
       steps: [
         'Add a Conversation Trigger, then connect it to one enabled Reply to Conversation node.',
-        'Use {{ $json.message }} to read the incoming message. Set Reply to text, or use an expression for a string from a previous step. The reply node takes one item.',
+        'In a downstream node, expand Input and find Trigger input. Insert message or conversationId into a parameter. To test with an example message, choose Generate example, then Load input.',
+        'To give an AI Agent memory, choose Remember this conversation under its Session key. Set Reply to text, or use an expression for a string from a previous step. The reply node takes one item.',
         'Publish and activate the flow, then open Workflow Chat and choose the flow to send a message.',
+      ],
+    },
+    {
+      title: 'Map and test trigger input',
+      id: 'trigger-input',
+      steps: [
+        'Open a trigger or the Input pane of a downstream node and find Trigger input. If several triggers reach the node, choose the route you want to test.',
+        'Click or drag a declared field into a parameter. Generate or paste an example to explore its values, or use the available action to capture a real event, read one from the source, or choose a retained execution.',
+        'Inspect the sample and any new fields in the mapper. Use Clear to discard it or choose another example or capture to replace it. A sample is tied to this trigger and environment and expires after 15 minutes.',
+        'Choose Load input to run the upstream steps with the selected sample. Those steps can have side effects, and execution stops before the selected node. Then choose Test this node to reuse the compatible upstream input.',
+        'For a Webhook, Capture one request accepts an event for the mapper. Use Listen for test event in the Webhook panel when you want the request itself to run the draft.',
       ],
     },
     {

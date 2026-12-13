@@ -922,6 +922,86 @@ impl FlowService for FlowApi {
         Ok(Response::new(pb::CancelWebhookListenerResponse {}))
     }
 
+    async fn prepare_trigger_sample(
+        &self,
+        req: Request<pb::PrepareTriggerSampleRequest>,
+    ) -> Result<Response<pb::PrepareTriggerSampleResponse>, Status> {
+        use pb::prepare_trigger_sample_request::Action;
+        use wormation_app::trigger_samples as samples;
+
+        let caller = super::trigger_sample::caller(auth::principal(&req)?)?;
+        let req = req.into_inner();
+        let draft = req
+            .draft
+            .ok_or_else(|| Status::invalid_argument("the draft canvas is required"))?;
+        let definition = definition_from_pb(&draft)?;
+        let settings = draft.settings.as_ref().map(settings_from_pb).transpose()?;
+        let action = match req.action {
+            Some(Action::GenerateExample(true)) => samples::Action::Generate,
+            Some(Action::ExampleJson(input)) => {
+                if input.len() > wormation_triggers::sample::MAX_BYTES {
+                    return Err(Status::resource_exhausted("sample exceeds 256 KiB"));
+                }
+                samples::Action::Example(
+                    serde_json::from_str(&input)
+                        .map_err(|_| Status::invalid_argument("invalid sample JSON"))?,
+                )
+            }
+            Some(Action::Capture(true)) => samples::Action::Capture,
+            Some(Action::RetainedRunId(id)) => samples::Action::Retained(parse_id(&id)?),
+            _ => return Err(Status::invalid_argument("choose a trigger sample action")),
+        };
+        let prepared = samples::prepare(
+            &self.state.pool,
+            caller,
+            samples::Draft {
+                flow: parse_id(&req.flow_id)?,
+                definition: &definition,
+                trigger: &req.trigger_node_id,
+                settings: settings.as_ref(),
+            },
+            action,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::PrepareTriggerSampleResponse {
+            sample: Some(super::trigger_sample::into_pb(prepared.sample)),
+            webhook_path: prepared.webhook_path.unwrap_or_default(),
+        }))
+    }
+
+    async fn get_trigger_sample(
+        &self,
+        req: Request<pb::GetTriggerSampleRequest>,
+    ) -> Result<Response<pb::GetTriggerSampleResponse>, Status> {
+        let caller = super::trigger_sample::caller(auth::principal(&req)?)?;
+        let sample = wormation_app::trigger_samples::get(
+            &self.state.pool,
+            caller,
+            parse_id(&req.get_ref().sample_id)?,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::GetTriggerSampleResponse {
+            sample: Some(super::trigger_sample::into_pb(sample)),
+        }))
+    }
+
+    async fn cancel_trigger_sample(
+        &self,
+        req: Request<pb::CancelTriggerSampleRequest>,
+    ) -> Result<Response<pb::CancelTriggerSampleResponse>, Status> {
+        let caller = super::trigger_sample::caller(auth::principal(&req)?)?;
+        wormation_app::trigger_samples::cancel(
+            &self.state.pool,
+            caller,
+            parse_id(&req.get_ref().sample_id)?,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::CancelTriggerSampleResponse {}))
+    }
+
     async fn list_expression_functions(
         &self,
         req: Request<pb::ListExpressionFunctionsRequest>,

@@ -12,6 +12,7 @@ mod search;
 mod system;
 mod table;
 mod team;
+mod trigger_sample;
 mod version;
 mod workflow_chat;
 mod workflow_endpoint;

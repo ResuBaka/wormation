@@ -19,7 +19,15 @@ export default {
         'Connect the trigger to one enabled Reply to Conversation node, directly or through other steps. Set Reply to plain text or to an expression that reads text from its input item.',
         'Publish and activate the workflow, then choose it in Workflow Chat.',
       ],
-      paragraphs: ['For optional AI Agent memory, set its Session key to the conversationId from the trigger. Keep that ID available when you map inputs between nodes.'],
+    },
+    {
+      title: 'Map chat fields and enable agent memory',
+      steps: [
+        'Open a node downstream of the Conversation Trigger. Under Input → Trigger input, choose or drag message or conversationId to an expression-capable parameter. The original chat fields are available even if earlier nodes changed the current item.',
+        'Choose Generate example to preview a test message and conversation ID. Choose Load input when you want to run the upstream steps with that sample without adding a real Workflow Chat message.',
+        'On an AI Agent with a blank Session key, select Remember this conversation. Save and publish the draft to use memory in Workflow Chat.',
+      ],
+      paragraphs: ['The agent stores its last ten exchanges per conversation. It starts remembering after you enable memory; it does not import previous transcript messages.'],
     },
   ],
 } satisfies GuideArticle

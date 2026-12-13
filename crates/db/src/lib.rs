@@ -34,6 +34,7 @@ pub mod sessions;
 pub mod subflows;
 pub mod team;
 pub mod trace;
+pub mod trigger_samples;
 pub mod triggers;
 pub mod users;
 pub mod versions;

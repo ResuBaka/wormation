@@ -2,7 +2,7 @@ import type { InjectionKey, Ref } from 'vue'
 
 export const DATA_FIELD = 'application/x-wormation-field'
 
-export type DataField = { path: string; label: string; depth: number; type: string; preview?: string }
+export type DataField = { path: string; label: string; depth: number; type: string; preview?: string; description?: string }
 export type InputPage = {
   runId: string
   nodeId: string
@@ -15,6 +15,7 @@ export type InputPage = {
 
 export const expressionInputPage: InjectionKey<Readonly<Ref<InputPage | undefined>>> = Symbol('expression input page')
 export const expressionNodes: InjectionKey<Readonly<Ref<{ value: string; label: string }[]>>> = Symbol('expression nodes')
+export const expressionRunFields: InjectionKey<Readonly<Ref<readonly DataField[]>>> = Symbol('expression run fields')
 export const mappingTarget: InjectionKey<(insert: (expression: string) => boolean) => void> = Symbol('mapping target')
 
 const MAX_PREVIEW_LENGTH = 80
@@ -41,14 +42,18 @@ function previewValue(value: unknown): string {
   return String(value)
 }
 
-export function dataFields(items: unknown[], includePreviews = false): DataField[] {
+export function fieldSegment(name: string): string {
+  return /^[A-Za-z_]\w*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`
+}
+
+export function dataFields(items: unknown[], includePreviews = false, root = '$json'): DataField[] {
   const fields = new Map<string, DataField>()
   function visit(value: unknown, path: string, depth: number) {
     if (depth > 6 || value === null || typeof value !== 'object') return
     const children = Array.isArray(value) ? Object.entries(value.slice(0, 3)) : Object.entries(value)
     for (const [name, child] of children) {
       if (fields.size >= 120) break
-      const segment = Array.isArray(value) ? `[${name}]` : /^[A-Za-z_]\w*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`
+      const segment = Array.isArray(value) ? `[${name}]` : fieldSegment(name)
       const next = path + segment
       const type = child === null ? 'null' : Array.isArray(child) ? 'array' : typeof child
       if (!fields.has(next)) {
@@ -59,7 +64,7 @@ export function dataFields(items: unknown[], includePreviews = false): DataField
       visit(child, next, depth + 1)
     }
   }
-  for (const item of items) visit(item, '$json', 0)
+  for (const item of items) visit(item, root, 0)
   return [...fields.values()]
 }
 

@@ -19,6 +19,10 @@ async fn replica(pool: &PgPool) -> (String, JoinHandle<()>) {
     .unwrap();
     let app = Router::new()
         .route("/webhook/{tenant}/{*path}", any(crate::webhooks::webhook))
+        .route(
+            "/webhook-test/{tenant}/{token}/{*path}",
+            any(crate::webhooks::test),
+        )
         .with_state(AppState {
             pool: pool.clone(),
             registry: Default::default(),
@@ -147,6 +151,14 @@ async fn verifies_raw_delivery_and_deduplicates_between_replicas(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(queued.len(), 2);
+    for event in &queued {
+        wormation_triggers::sample::validate_example(
+            wormation_triggers::github::KIND,
+            &Value::Null,
+            &event.0,
+        )
+        .unwrap();
+    }
     assert!(
         queued
             .iter()
@@ -225,6 +237,127 @@ async fn verifies_raw_delivery_and_deduplicates_between_replicas(pool: PgPool) {
             .delivery
             .delivery_received_at
             .is_none()
+    );
+    first.abort();
+    second.abort();
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn capture_webhook_accepts_only_one_valid_request_across_http_replicas(pool: PgPool) {
+    use wormation_db::trigger_samples::{self, Acquisition, Selection};
+    use wormation_triggers::Webhook;
+
+    let flow = save(&pool, None, false).await;
+    let actor = Uuid::new_v4();
+    let config = Webhook::parse(&json!({"path":"capture"})).unwrap();
+    let prepare = |token: String| {
+        let pool = &pool;
+        let config = &config;
+        async move {
+            let hash = Sha256::digest(token.as_bytes());
+            trigger_samples::create(
+                pool,
+                Selection {
+                    tenant: DEFAULT_TENANT_ID,
+                    flow,
+                    actor,
+                    node: "draft-webhook",
+                    draft_key: &[1; 32],
+                },
+                Acquisition::Webhook {
+                    config,
+                    token_hash: hash.as_slice(),
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap()
+        }
+    };
+    let token = "1".repeat(64);
+    let sample = prepare(token.clone()).await;
+    let (a, first) = replica(&pool).await;
+    let (b, second) = replica(&pool).await;
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let request =
+        |base: &str, token: &str| http.post(format!("{base}/webhook-test/default/{token}/capture"));
+
+    assert_eq!(
+        request(&a, &token)
+            .header("content-type", "application/json")
+            .body("{")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    assert_eq!(
+        request(&b, &token)
+            .body("x".repeat(5000))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        413
+    );
+    let (one, two) = tokio::join!(
+        request(&a, &token)
+            .header("cookie", "sample=secret")
+            .json(&json!({"id":7}))
+            .send(),
+        request(&b, &token)
+            .header("cookie", "sample=secret")
+            .json(&json!({"id":7}))
+            .send(),
+    );
+    let mut statuses = [one.unwrap().status(), two.unwrap().status()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND]);
+    let stored = trigger_samples::get(&pool, DEFAULT_TENANT_ID, actor, sample.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let input = stored.input.unwrap().0;
+    wormation_triggers::sample::validate_example(wormation_triggers::WEBHOOK, &Value::Null, &input)
+        .unwrap();
+    assert_eq!(input["body"]["id"], 7);
+    assert!(input["headers"].get("cookie").is_none());
+    let token = "2".repeat(64);
+    let expired = prepare(token.clone()).await;
+    sqlx::query(
+        "UPDATE webhook_listeners SET expires_at = now() WHERE tenant_id = $1 AND sample_id = $2",
+    )
+    .bind(DEFAULT_TENANT_ID)
+    .bind(expired.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        request(&a, &token)
+            .json(&json!({"id":8}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        request(&b, &token)
+            .json(&json!({"id":8}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        wormation_db::runs::list(&pool, DEFAULT_TENANT_ID, flow, 10, 0)
+            .await
+            .unwrap()
+            .1,
+        0
     );
     first.abort();
     second.abort();

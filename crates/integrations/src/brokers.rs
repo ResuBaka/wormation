@@ -6,7 +6,7 @@ use rskafka::{
         Client, ClientBuilder, Credentials, SaslConfig,
         partition::{Compression, OffsetAt, UnknownTopicHandling},
     },
-    record::Record,
+    record::{Record, RecordAndOffset},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -99,15 +99,112 @@ pub async fn read_kafka(
     for row in records.into_iter().take(100) {
         next = row.offset.saturating_add(1);
         let key = Sha256::digest(row.offset.to_le_bytes()).into();
-        let payload = row.record.value.as_deref().map(payload_value);
-        let message_key = row.record.key.as_deref().map(payload_value);
-        let input = json!({
-            "topic":topic,"partition":partition,"offset":row.offset,"key":message_key,
-            "payload":payload,"timestamp":row.record.timestamp,
-        });
+        let input = kafka_input(topic, partition, &row);
         events.push(event_triggers::Event { key, input });
     }
     Ok((events, json!({"offset":next})))
+}
+
+fn kafka_input(topic: &str, partition: i32, row: &RecordAndOffset) -> Value {
+    json!({
+        "topic":topic,"partition":partition,"offset":row.offset,
+        "key":row.record.key.as_deref().map(payload_value),
+        "payload":row.record.value.as_deref().map(payload_value),
+        "timestamp":row.record.timestamp,
+    })
+}
+
+pub(super) async fn sample_kafka(
+    credential: &Resolved,
+    topic: &str,
+    partition: i32,
+) -> Result<Option<Value>, String> {
+    let client = kafka(credential).await?;
+    let partition_client = client
+        .partition_client(topic, partition, UnknownTopicHandling::Error)
+        .await
+        .map_err(|error| error.to_string())?;
+    let minimum = partition_client
+        .get_offset(OffsetAt::Earliest)
+        .await
+        .map_err(|error| error.to_string())?;
+    let end = partition_client
+        .get_offset(OffsetAt::Latest)
+        .await
+        .map_err(|error| error.to_string())?;
+    if minimum >= end {
+        return Ok(None);
+    }
+    // Leave room for compacted offsets without scanning the whole partition.
+    let from = end.saturating_sub(100).max(minimum);
+    let (records, _) = partition_client
+        .fetch_records(from, 1..524_288, 500)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(records
+        .iter()
+        .filter(|row| row.offset < end)
+        .max_by_key(|row| row.offset)
+        .map(|row| kafka_input(topic, partition, row)))
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "needs a Kafka fixture on WORMATION_TEST_KAFKA_PORT"]
+async fn kafka_sample_reads_a_recent_record_without_consuming_the_poll_cursor() {
+    let Ok(port) = std::env::var("WORMATION_TEST_KAFKA_PORT") else {
+        return;
+    };
+    let credential = Resolved {
+        kind: "kafka".into(),
+        public: [
+            ("host".into(), "127.0.0.1".into()),
+            ("port".into(), port),
+            ("tls".into(), "disable".into()),
+        ]
+        .into(),
+        secrets: Default::default(),
+    };
+    let topic = format!("wormation-sample-{}", wormation_db::Uuid::new_v4());
+    let broker = kafka(&credential).await.unwrap();
+    broker
+        .controller_client()
+        .unwrap()
+        .create_topic(&topic, 1, 1, 5000)
+        .await
+        .unwrap();
+    assert!(
+        sample_kafka(&credential, &topic, 0)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let records = [41, 42].map(|id| Record {
+        key: None,
+        value: Some(serde_json::to_vec(&json!({"orderId":id})).unwrap()),
+        headers: Default::default(),
+        timestamp: chrono::Utc::now(),
+    });
+    broker
+        .partition_client(&topic, 0, UnknownTopicHandling::Error)
+        .await
+        .unwrap()
+        .produce(records.to_vec(), Compression::NoCompression)
+        .await
+        .unwrap();
+    let cursor = json!({"offset":0});
+    let sample = sample_kafka(&credential, &topic, 0).await.unwrap().unwrap();
+    assert_eq!(sample["payload"]["orderId"], 42);
+    wormation_triggers::sample::validate_example(
+        wormation_triggers::event::KAFKA,
+        &json!({}),
+        &sample,
+    )
+    .unwrap();
+    let (events, next) = read_kafka(&credential, &topic, 0, &cursor).await.unwrap();
+    assert_eq!(events[0].input["payload"]["orderId"], 41);
+    assert_eq!(events[1].input, sample);
+    assert_eq!(next["offset"], 2);
 }
 
 pub(super) fn payload_value(value: &[u8]) -> Value {

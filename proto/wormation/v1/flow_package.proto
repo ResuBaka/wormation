@@ -228,6 +228,7 @@ message TestPackageMemberResponse {
 message PackageMemberNodeInput {
   string items_json = 1;
   string environment = 2;
+  string trigger_sample_id = 3;
 }
 message TestPackageMemberNodeRequest {
   PackageMemberTestTarget target = 1;

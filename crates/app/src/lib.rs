@@ -13,6 +13,7 @@ pub mod published_fleet;
 pub mod run_trace;
 pub mod runs;
 pub mod search;
+pub mod trigger_samples;
 pub mod version_diff;
 pub mod workflow_archive;
 pub mod workflow_chat;

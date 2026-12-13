@@ -289,6 +289,14 @@ pub struct NodeDescriptor {
     pub credentials: &'static [CredentialField],
 }
 
+impl NodeDescriptor {
+    pub fn trigger_input(&self) -> Option<wormation_triggers::sample::Contract> {
+        self.trigger
+            .then(|| wormation_triggers::sample::contract(&self.kind))
+            .flatten()
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct CredentialField {
     pub field: &'static str,

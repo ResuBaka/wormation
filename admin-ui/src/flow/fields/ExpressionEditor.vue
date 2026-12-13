@@ -21,7 +21,7 @@ import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { computed, inject, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 
 import { errorMessage } from '@/api/client'
-import { DATA_FIELD, dataFields, expressionInputPage, expressionNodes } from '../dataMapping'
+import { DATA_FIELD, dataFields, expressionInputPage, expressionNodes, expressionRunFields } from '../dataMapping'
 import { codeAppearance, expressionAppearance } from './codeAppearance'
 import { activeExpression, expressionCompletion, expressionLanguage } from './expressionLanguage'
 
@@ -30,7 +30,8 @@ const model = defineModel<string>({ required: true })
 const emit = defineEmits<{ focus: []; catalogError: [message: string] }>()
 const input = inject(expressionInputPage)
 const nodes = inject(expressionNodes)
-const fields = computed(() => dataFields(input?.value?.items ?? []))
+const runFields = inject(expressionRunFields)
+const fields = computed(() => [...dataFields(input?.value?.items ?? []), ...(runFields?.value ?? [])])
 const container = useTemplateRef('container')
 let editor: EditorView | undefined
 let functions: ExpressionFunction[] = []
@@ -101,7 +102,7 @@ watch(model, (value) => {
   if (!editor || editor.state.doc.toString() === value) return
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } })
 })
-watch([() => input?.value, () => nodes?.value], () => {
+watch([() => input?.value, () => nodes?.value, () => runFields?.value], () => {
   if (editor) closeCompletion(editor)
 })
 

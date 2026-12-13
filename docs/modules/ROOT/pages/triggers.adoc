@@ -5,6 +5,24 @@ To run a draft manually, select its trigger and click *Execute*. With no trigger
 Active flows register webhooks and schedules from their published version. Publishing a new
 version updates those registrations; switching *Active* off removes them.
 
+== Map and test trigger input
+
+Open *Trigger input* on the trigger itself or in a downstream node's *Input* pane.
+Select the route if multiple triggers reach the node. Click or drag a declared field into an expression, or complete its path in the expression editor.
+Single-event fields use `$run.input`, which still refers to the original event after an upstream step changes `$json`.
+Start and Sub-flow can emit several items, so their mappings reference the trigger's item using `$("node-id").item.json`.
+
+* *Paste example* previews the shape of your JSON as you edit it. *Use example* validates and selects it. *Generate example* uses the trigger's contract, including the draft input schema for Sub-flow or the next occurrence for Schedule.
+* *Capture one request* accepts one valid Webhook request on a temporary URL, with the draft's method and authentication checks and the same header exclusions as production.
+* RSS fetches the latest feed entry. File and IMAP return metadata only. Kafka reads the configured partition without committing an offset. MQTT listens on a separate clean session and requires a concrete, non-shared topic and a stable string `payload.id`.
+* GitHub Issues and Strava can use a retained event from the same flow and trigger. If just the trigger output remains, inspect it in the mapper or use the recorded output in Executions.
+
+Samples do not run the workflow or change production trigger state. The mapper shows the sample's source and time and reveals extra keys, such as a Webhook body field or a Kafka JSON payload field.
+To execute with the selected sample, open a downstream node and choose *Load input*. It runs upstream steps, which can have side effects, and stops before the node. Use *Test this node* after a successful load to reuse compatible input.
+
+Use *Clear* to remove a sample. Selecting another trigger, changing the trigger configuration, or changing the environment invalidates the selection. Samples are at most 256 KiB and expire after 15 minutes; a waiting Webhook URL expires after two minutes. Live source reads time out after 15 seconds.
+The gRPC flow service and MCP expose the same actions. Preparing or loading a sample requires `flows:write` and `runs:execute`; sampling with a credential also requires `credentials:read`, and retained events require `runs:read`.
+
 == Webhook
 
 . Add a *Webhook* node and set a path such as `orders/new`. A path is unique among active webhooks in the tenant.
@@ -36,7 +54,9 @@ Call the authenticated `FlowService.RotateLegacyWebhookSecret` RPC to issue a pe
 . Configure *Reply* as literal text or an expression that returns text from its one input item. For example, `{{ $json.message }}` echoes a direct trigger connection.
 . Publish and activate the flow. A signed-in user with run permission can select it in *Workflow Chat*.
 
-Each message runs the current published version in the normal worker queue. The stable `conversationId` can be used as an AI Agent's session key if memory is enabled. Only one turn can be pending per conversation.
+Each message runs the current published version in the normal worker queue. Only one turn can be pending per conversation.
+
+In the editor, downstream nodes list `message` and `conversationId` under *Input → Trigger input* before the first run. Choose *Generate example* to get a new test conversation ID without creating a chat thread. To give an AI Agent per-conversation memory, select *Remember this conversation* below its blank *Session key*. This inserts `{{ $run.input.conversationId }}` into the draft.
 
 The conversation belongs to its creator. A successful run saves only the designated reply to the transcript; failed and cancelled runs show a generic outcome. The transcript is separate from execution data and AI memory. Normal execution access and retention still apply to run data, including the trigger input.
 

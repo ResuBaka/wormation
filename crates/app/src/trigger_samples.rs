@@ -1,0 +1,371 @@
+use chrono::Utc;
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use wormation_credentials::Address;
+use wormation_db::{
+    PgPool, Uuid, credentials,
+    retention::FlowSettings,
+    trigger_samples::{self as store, Acquisition, Outcome, Sample, Selection},
+};
+use wormation_engine::{FlowDefinition, Node};
+use wormation_triggers::{
+    Webhook,
+    event::{Poll, Source},
+    sample::{self, Capture},
+};
+
+use crate::{Error, Result, flows};
+
+#[derive(Clone, Copy)]
+pub struct Caller {
+    pub tenant: Uuid,
+    pub actor: Uuid,
+    pub can_test: bool,
+    pub can_use_credentials: bool,
+    pub can_read_runs: bool,
+}
+
+impl Caller {
+    fn test(self) -> Result<()> {
+        if !self.can_test {
+            return Err(Error::Permission(
+                "trigger samples require flows:write and runs:execute",
+            ));
+        }
+        Ok(())
+    }
+
+    fn read_runs(self) -> Result<()> {
+        if !self.can_read_runs {
+            return Err(Error::Permission(
+                "retained trigger samples require runs:read",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn credential(self, pool: &PgPool, id: Uuid, kinds: &[&str]) -> Result<()> {
+        if !self.can_use_credentials {
+            return Err(Error::Permission("this sample requires credential access"));
+        }
+        let current = credentials::get(
+            pool,
+            Address {
+                tenant: self.tenant,
+                credential: id,
+            },
+        )
+        .await?;
+        if !current.is_some_and(|credential| kinds.contains(&credential.kind.as_str())) {
+            return Err(Error::Invalid(
+                "select an available credential for this trigger".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub struct Draft<'a> {
+    pub flow: Uuid,
+    pub definition: &'a FlowDefinition,
+    pub trigger: &'a str,
+    pub settings: Option<&'a FlowSettings>,
+}
+
+pub enum Action {
+    Generate,
+    Example(Value),
+    Capture,
+    Retained(Uuid),
+}
+
+#[derive(Serialize)]
+pub struct Prepared {
+    pub sample: Sample,
+    pub webhook_path: Option<String>,
+}
+
+struct Binding<'a> {
+    node: &'a Node,
+    draft_key: [u8; 32],
+    settings: FlowSettings,
+}
+
+async fn binding<'a>(pool: &PgPool, tenant: Uuid, draft: &Draft<'a>) -> Result<Binding<'a>> {
+    let flow = flows::get(pool, tenant, draft.flow).await?;
+    if flow.archived_at.is_some() {
+        return Err(Error::Conflict("restore the archived flow before sampling"));
+    }
+    let node = draft
+        .definition
+        .node(draft.trigger)
+        .filter(|node| !node.disabled && sample::contract(&node.kind).is_some())
+        .ok_or(Error::NotFound("enabled draft trigger"))?;
+    if draft.definition.edges.iter().any(|edge| edge.to == node.id) {
+        return Err(Error::Invalid(
+            "a trigger must be a root node in the draft".into(),
+        ));
+    }
+    let settings = draft.settings.cloned().unwrap_or(flow.settings.0);
+    let draft_key = Sha256::digest(
+        serde_json::to_vec(&json!({
+            "flow":draft.flow,"trigger":node.id,"kind":node.kind,"config":node.config,
+            "environment":settings.environment,
+        }))
+        .expect("draft key inputs serialize"),
+    );
+    Ok(Binding {
+        node,
+        draft_key: draft_key.into(),
+        settings,
+    })
+}
+
+pub async fn prepare(
+    pool: &PgPool,
+    caller: Caller,
+    draft: Draft<'_>,
+    action: Action,
+) -> Result<Prepared> {
+    caller.test()?;
+    let Binding {
+        node, draft_key, ..
+    } = binding(pool, caller.tenant, &draft).await?;
+    let selection = Selection {
+        tenant: caller.tenant,
+        actor: caller.actor,
+        flow: draft.flow,
+        node: &node.id,
+        draft_key: &draft_key,
+    };
+    let mut webhook_path = None;
+    let action = match action {
+        Action::Generate => Action::Example(
+            sample::example(&node.kind, &node.config, Utc::now()).map_err(Error::Invalid)?,
+        ),
+        action => action,
+    };
+    let created = match action {
+        Action::Example(input) => {
+            let outcome = Outcome::from_input(input);
+            if let Outcome::Ready(value) = &outcome {
+                sample::validate_example(&node.kind, &node.config, value)
+                    .map_err(Error::Invalid)?;
+            }
+            store::create(pool, selection, Acquisition::Example(outcome)).await?
+        }
+        Action::Retained(run) => {
+            caller.read_runs()?;
+            let trigger = match node.kind.as_str() {
+                wormation_triggers::github::KIND => "github_issues",
+                wormation_triggers::strava::KIND => "strava_activity",
+                _ => {
+                    return Err(Error::Invalid(
+                        "this trigger does not use retained events as samples".into(),
+                    ));
+                }
+            };
+            let retained = store::retained(pool, caller.tenant, draft.flow, &node.id, run, trigger)
+                .await?
+                .ok_or(Error::NotFound("retained trigger event"))?;
+            let outcome = if retained.oversized {
+                Outcome::Oversized
+            } else {
+                retained
+                    .input
+                    .map_or(Outcome::Unavailable, |input| Outcome::from_input(input.0))
+            };
+            store::create(
+                pool,
+                selection,
+                Acquisition::Retained {
+                    run,
+                    outcome,
+                    original: retained.original_input,
+                },
+            )
+            .await?
+        }
+        Action::Capture => {
+            let contract =
+                sample::contract(&node.kind).expect("binding requires a sample contract");
+            match contract.capture {
+                Some(Capture::Webhook) => {
+                    if node.config["auth"] == "credential" && !caller.can_use_credentials {
+                        return Err(Error::Permission(
+                            "authenticated Webhook capture requires credential access",
+                        ));
+                    }
+                    let config = Webhook::parse(&node.config)
+                        .map_err(|error| Error::Invalid(error.to_string()))?;
+                    if config.auth == wormation_triggers::AuthMode::Credential {
+                        let id = Uuid::parse_str(&config.credential).map_err(|_| {
+                            Error::Invalid("select an available Webhook credential".into())
+                        })?;
+                        caller
+                            .credential(pool, id, wormation_triggers::WEBHOOK_CREDENTIAL_TYPES)
+                            .await?;
+                    }
+                    let slug = wormation_db::triggers::tenant_slug(pool, caller.tenant)
+                        .await?
+                        .ok_or(Error::NotFound("tenant"))?;
+                    let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+                    let token_hash = Sha256::digest(token.as_bytes());
+                    webhook_path = Some(format!("/webhook-test/{slug}/{token}/{}", config.path));
+                    store::create(
+                        pool,
+                        selection,
+                        Acquisition::Webhook {
+                            config: &config,
+                            token_hash: token_hash.as_ref(),
+                        },
+                    )
+                    .await?
+                }
+                Some(Capture::Source) => {
+                    let poll = Poll::parse(&node.kind, &node.config)
+                        .map_err(|error| Error::Invalid(error.to_string()))?;
+                    match &poll.source {
+                        Source::Imap { credential, .. } => {
+                            caller.credential(pool, *credential, &["imap"]).await?
+                        }
+                        Source::Kafka { credential, .. } => {
+                            caller.credential(pool, *credential, &["kafka"]).await?
+                        }
+                        Source::Mqtt { credential, topic } => {
+                            if topic.starts_with("$share/") || topic.starts_with("$queue/") {
+                                return Err(Error::Invalid(
+                                    "capture requires a non-shared MQTT topic".into(),
+                                ));
+                            }
+                            caller.credential(pool, *credential, &["mqtt"]).await?;
+                        }
+                        _ => {}
+                    }
+                    store::create(pool, selection, Acquisition::Read(&poll.source)).await?
+                }
+                _ => {
+                    return Err(Error::Invalid(
+                        "this trigger has no live capture action".into(),
+                    ));
+                }
+            }
+        }
+        Action::Generate => unreachable!("generation is normalized to an example"),
+    }
+    .ok_or(Error::Conflict(
+        "a capture is already waiting for this trigger",
+    ))?;
+    Ok(Prepared {
+        sample: created,
+        webhook_path,
+    })
+}
+
+pub async fn get(pool: &PgPool, caller: Caller, id: Uuid) -> Result<Sample> {
+    caller.test()?;
+    let sample = store::get(pool, caller.tenant, caller.actor, id)
+        .await?
+        .ok_or(Error::NotFound("trigger sample"))?;
+    if sample.source == "retained" {
+        caller.read_runs()?;
+    }
+    Ok(sample)
+}
+
+pub async fn cancel(pool: &PgPool, caller: Caller, id: Uuid) -> Result<()> {
+    caller.test()?;
+    store::cancel(pool, caller.tenant, caller.actor, id).await?;
+    Ok(())
+}
+
+pub struct Loaded {
+    pub input: Value,
+    /// Use the same settings snapshot for enqueueing, including when a client
+    /// omitted settings and a concurrent save changes the flow environment.
+    pub settings: FlowSettings,
+}
+
+pub async fn load(
+    pool: &PgPool,
+    caller: Caller,
+    draft: Draft<'_>,
+    target: &str,
+    id: Uuid,
+) -> Result<Loaded> {
+    let sample = get(pool, caller, id).await?;
+    let Binding {
+        node,
+        draft_key,
+        settings,
+    } = binding(pool, caller.tenant, &draft).await?;
+    if sample.draft_key != draft_key {
+        return Err(Error::Conflict(
+            "the trigger or environment changed; select a new sample",
+        ));
+    }
+    if draft.trigger == target
+        || !draft
+            .definition
+            .run_scope(target, true)
+            .contains(draft.trigger)
+    {
+        return Err(Error::Invalid(
+            "select a downstream target reachable from the sample trigger".into(),
+        ));
+    }
+    if !node.pin_data.is_empty() {
+        return Err(Error::Conflict(
+            "unpin the trigger before loading the sample",
+        ));
+    }
+    if !sample.original_input {
+        return Err(Error::Conflict(
+            "only recorded trigger output is retained; original input cannot be loaded",
+        ));
+    }
+    if sample.status != "ready" {
+        return Err(Error::Conflict(
+            "this trigger sample is not ready or has expired",
+        ));
+    }
+    let input = sample
+        .input
+        .ok_or(Error::NotFound("trigger sample input"))?
+        .0;
+    Ok(Loaded { input, settings })
+}
+
+pub async fn load_package_items(
+    pool: &PgPool,
+    caller: Caller,
+    draft: Draft<'_>,
+    target: &str,
+    id: Uuid,
+    environment: &str,
+) -> Result<Vec<Value>> {
+    let settings = FlowSettings {
+        environment: Some(environment.to_owned()),
+        ..Default::default()
+    };
+    match load(
+        pool,
+        caller,
+        Draft {
+            settings: Some(&settings),
+            ..draft
+        },
+        target,
+        id,
+    )
+    .await?
+    .input
+    {
+        input @ Value::Object(_) => Ok(vec![input]),
+        Value::Array(items) => Ok(items),
+        _ => Err(Error::Invalid(
+            "sample must be an object or array of items".into(),
+        )),
+    }
+}

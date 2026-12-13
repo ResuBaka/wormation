@@ -333,6 +333,16 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
             .contains(&json!("clipboard-check"))
     );
     assert_eq!(list["tables"][0]["icon"], "clipboard-check");
+    let full = reader
+        .call_tool(tool("list_table_icon_choices", json!({})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let choices = full["icon_choices"].as_array().unwrap();
+    assert!(choices.len() >= 2241);
+    assert!(choices.contains(&json!("warehouse")));
+    assert!(choices.contains(&json!("emoji:👩‍💻")));
     reader.cancel().await.unwrap();
     manager.cancel().await.unwrap();
     outsider.cancel().await.unwrap();

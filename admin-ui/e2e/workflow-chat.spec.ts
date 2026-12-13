@@ -33,8 +33,29 @@ test('published workflow chat persists replies and isolates participants and err
   const trigger = create(FlowNodeSchema, { id: 'chat', type: 'trigger.conversation', configJson: '{}' })
   const reply = (text: string) => create(FlowNodeSchema, { id: 'reply', type: 'core.conversationReply', configJson: JSON.stringify({ text }) })
   const edge = (from: string, to: string) => create(FlowEdgeSchema, { from, to })
+  const replyMarkdown = [
+    'Received {{ $json.message }} / {{ $json.conversationId }}',
+    '',
+    '## Run summary',
+    '',
+    '| Status |',
+    '| --- |',
+    '| **Complete** |',
+    '',
+    '```text',
+    '  indented code',
+    '```',
+    '',
+    '<span>Raw HTML</span>',
+    '',
+    '[Report](https://example.test/report)',
+    '',
+    '[invalid link](file:///example.txt)',
+    '',
+    '![Report preview](https://example.test/preview.png)',
+  ].join('\n')
   const saved = await flows.saveFlow({
-    flow: { name, nodes: [trigger, reply('Received {{ $json.message }} / {{ $json.conversationId }}')], edges: [edge('chat', 'reply')], settings: { dataPolicy: DataPolicy.NONE } },
+    flow: { name, nodes: [trigger, reply(replyMarkdown)], edges: [edge('chat', 'reply')], settings: { dataPolicy: DataPolicy.NONE } },
   }, caller)
   if (!saved.flow) throw new Error('Expected the saved chat workflow')
   const flow = saved.flow
@@ -54,20 +75,31 @@ test('published workflow chat persists replies and isolates participants and err
   await workflowPicker.click()
   await page.getByRole('option', { name, exact: true }).click()
   const message = page.getByRole('textbox', { name: 'Message', exact: true })
-  const send = page.getByRole('button', { name: 'Send', exact: true })
   await message.fill('first')
-  await send.click()
+  await message.press('Enter')
+  await expect(message).toHaveValue('first\n')
+  await message.fill('first')
+  await message.press('Meta+Enter')
   const transcript = page.getByRole('log', { name: 'Chat transcript' })
   await expect(transcript.getByText(/^Received first/)).toBeVisible()
   const conversationId = new URL(page.url()).pathname.split('/').at(-1)
   if (!conversationId) throw new Error('Expected the conversation ID in the URL')
   await expect(transcript.getByText(`Received first / ${conversationId}`)).toBeVisible()
+  await expect(transcript.getByRole('heading', { name: 'Run summary', level: 2 })).toBeVisible()
+  await expect(transcript.getByRole('table').locator('strong')).toHaveText('Complete')
+  await expect(transcript.locator('pre > code')).toHaveJSProperty('textContent', '  indented code\n')
+  await expect(transcript.getByText('<span>Raw HTML</span>', { exact: true })).toBeVisible()
+  await expect(transcript.getByRole('link', { name: 'Report', exact: true })).toHaveAttribute('href', 'https://example.test/report')
+  await expect(transcript.locator('a[href]').filter({ hasText: 'invalid link' })).toHaveCount(0)
+  await expect(transcript.getByText('Report preview', { exact: true })).toBeVisible()
+  await expect(transcript.getByRole('img')).toHaveCount(0)
   await message.fill('second')
-  await send.click()
+  await message.press('Control+Enter')
   await expect(transcript.getByText(`Received second / ${conversationId}`)).toBeVisible()
   await page.reload()
   await expect(transcript.getByText(`Received first / ${conversationId}`)).toBeVisible()
   await expect(transcript.getByText(`Received second / ${conversationId}`)).toBeVisible()
+  await expect(transcript.getByRole('heading', { name: 'Run summary', level: 2 })).toHaveCount(2)
   const { runs: executed } = await runs.listRuns({ flowId }, caller)
   expect(executed).toHaveLength(2)
   for (const run of executed) {

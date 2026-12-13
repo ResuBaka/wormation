@@ -20,16 +20,19 @@ dev-deps *compose_args:
 dev-down:
     {{compose}} down
 
-# Start the full dev stack at once: Postgres, server, worker and Admin UI (Ctrl+C stops all)
+# Restart this checkout's server, workers and Admin UI, starting Postgres if needed
 dev:
     #!/usr/bin/env bash
     set -euo pipefail
     command -v curl >/dev/null || { echo "just dev requires curl" >&2; exit 1; }
+    bash scripts/stop-dev.sh
     listen="${WORMATION_LISTEN:-0.0.0.0:8080}"
     if command -v lsof >/dev/null; then
       for port in "${listen##*:}" 5173; do
-        if lsof -nP -t -a -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
-          echo "TCP port $port is already in use. Run 'just dev-free-port $port' to review and stop its listener." >&2
+        if listeners=$(lsof -nP -t -a -iTCP:"$port" -sTCP:LISTEN); then
+          echo "TCP port $port is already in use by:" >&2
+          ps -ww -o pid,user,comm -p "${listeners//$'\n'/,}" >&2 || true
+          echo "Run 'just dev-free-port $port' to review and stop its listener." >&2
           exit 1
         fi
       done

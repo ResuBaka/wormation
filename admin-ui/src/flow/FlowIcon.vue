@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { Workflow } from '@lucide/vue'
+import ResourceIcon from '@/components/ResourceIcon.vue'
+
+defineProps<{ icon?: string }>()
 </script>
 
 <template>
-  <Workflow
-    aria-hidden="true"
-    class="size-4 shrink-0 text-muted-foreground"
+  <ResourceIcon
+    :icon="icon"
+    fallback="workflow"
+    class="text-muted-foreground"
   />
 </template>

@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.mocked(flowClient.listFlows).mockImplementation(async ({ filters }) => {
     const orderFlow = { id: 'process-order', folderId: 'orders', name: 'Process order' }
     return create(ListFlowsResponseSchema, {
-      flows: filters?.search ? [orderFlow] : [orderFlow, { id: 'send-email', name: 'Send email' }],
+      flows: filters?.search ? [orderFlow] : [orderFlow, { id: 'send-email', name: 'Send email', icon: 'emoji:📦' }],
     })
   })
 })
@@ -117,10 +117,21 @@ it('selects only visible flow rows and drops selection when those rows are hidde
   expect(view.text()).not.toContain('selected')
 })
 
-it('does not present flow selection or Flow health to readers', async () => {
+it('shows default and custom icons without flow selection or Flow health for readers', async () => {
   const { view } = await openFlows('/flows?view=flat')
   expect(view.findAll('tbody a')).toHaveLength(2)
-  expect(view.findAll('tbody a > svg.lucide-workflow[aria-hidden="true"]')).toHaveLength(2)
+  expect(view.get('a[href="/flows/process-order"] [data-resource-icon="workflow"]').attributes('aria-hidden')).toBe('true')
+  expect(view.get('a[href="/flows/send-email"] [data-resource-icon="emoji:📦"]').attributes('aria-hidden')).toBe('true')
   expect(view.find('[aria-label="Select all visible flows"]').exists()).toBe(false)
   expect(view.find('a[href="/flows/health"]').exists()).toBe(false)
+})
+
+it('falls back to the workflow glyph when this client does not know the stored icon', async () => {
+  vi.mocked(flowClient.listFlows).mockResolvedValueOnce(create(ListFlowsResponseSchema, {
+    flows: [{ id: 'later-release', name: 'Later release', icon: 'future-lucide-glyph' }],
+  }))
+  const { view } = await openFlows('/flows?view=flat')
+  const link = view.get('a[href="/flows/later-release"]')
+  await vi.waitFor(() => expect(link.find('[data-resource-icon="workflow"]').exists()).toBe(true))
+  expect(link.text()).toBe('Later release')
 })

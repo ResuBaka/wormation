@@ -55,6 +55,7 @@ Call the authenticated `FlowService.RotateLegacyWebhookSecret` RPC to issue a pe
 . Publish and activate the flow. A signed-in user with run permission can select it in *Workflow Chat*.
 
 Each message runs the current published version in the normal worker queue. Only one turn can be pending per conversation.
+*Workflow Chat* renders reply text as Markdown. HTML appears as text, and images show their descriptions without loading.
 
 In the editor, downstream nodes list `message` and `conversationId` under *Input → Trigger input* before the first run. Choose *Generate example* to get a new test conversation ID without creating a chat thread. To give an AI Agent per-conversation memory, select *Remember this conversation* below its blank *Session key*. This inserts `{{ $run.input.conversationId }}` into the draft.
 

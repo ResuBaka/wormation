@@ -5,7 +5,8 @@ use wormation_app::{
     flow_directory::{self as directory, ActivityFilter, Filters, SubflowRole, VersionView},
 };
 use wormation_db::{
-    DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, flow_directory::TargetStatus, flows, retention, runs,
+    DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, flow_directory::TargetStatus, flows, retention,
+    runs, versions,
 };
 
 async fn save(
@@ -35,6 +36,84 @@ async fn save(
     .await
     .unwrap()
     .unwrap()
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn icon_updates_preserve_version_history_and_concurrent_graph_edits(pool: PgPool) {
+    let node = json!([{ "id": "start", "type": "trigger.start" }]);
+    let flow = save(&pool, TENANT, None, "Intake", node.clone(), "").await;
+    let id = flow.id;
+    assert_eq!(flow.published_version, Some(flow.draft_version));
+    assert!(matches!(
+        directory::update_icon(&pool, TENANT, id, Some("emoji:📊📋"), None).await,
+        Err(Error::Invalid(_))
+    ));
+    for (tenant, id) in [(Uuid::new_v4(), id), (TENANT, Uuid::new_v4())] {
+        assert!(matches!(
+            directory::update_icon(&pool, tenant, id, Some("emoji:👩‍💻"), None).await,
+            Err(Error::NotFound("flow"))
+        ));
+    }
+
+    for _ in 0..2 {
+        directory::update_icon(&pool, TENANT, id, Some("emoji:👩‍💻"), None)
+            .await
+            .unwrap();
+    }
+    let changed = flows::get(&pool, TENANT, id).await.unwrap().unwrap();
+    assert_eq!(changed.icon.as_deref(), Some("emoji:👩‍💻"));
+    assert_eq!(changed.updated_at, flow.updated_at);
+    assert_eq!(changed.draft_version, flow.draft_version);
+    assert_eq!(changed.published_version, flow.published_version);
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND target_id = $2 AND action = 'flow.icon.update'",
+    )
+    .bind(TENANT)
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_count, 1);
+
+    let (draft, changed) = tokio::join!(
+        save(&pool, TENANT, Some(id), "Renamed", node, ""),
+        directory::update_icon(&pool, TENANT, id, Some("warehouse"), None),
+    );
+    changed.unwrap();
+    assert_eq!(draft.draft_version, flow.draft_version + 1);
+    assert_eq!(draft.published_version, flow.published_version);
+    let versions = versions::history(&pool, TENANT, id, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(versions.len(), 2);
+    let listed = directory::list(&pool, TENANT, None).await.unwrap();
+    assert_eq!(listed[0].name, "Renamed");
+    assert_eq!(listed[0].icon.as_deref(), Some("warehouse"));
+
+    wormation_app::workflow_archive::set_archived(&pool, TENANT, id, None, true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        directory::update_icon(&pool, TENANT, id, None, None).await,
+        Err(Error::NotFound("flow"))
+    ));
+    wormation_app::workflow_archive::set_archived(&pool, TENANT, id, None, false)
+        .await
+        .unwrap();
+    let restored = flows::get(&pool, TENANT, id).await.unwrap().unwrap();
+    assert_eq!(restored.icon.as_deref(), Some("warehouse"));
+    directory::update_icon(&pool, TENANT, id, None, None)
+        .await
+        .unwrap();
+    assert!(
+        flows::get(&pool, TENANT, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .icon
+            .is_none()
+    );
 }
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]

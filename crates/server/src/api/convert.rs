@@ -103,6 +103,7 @@ pub fn flow_to_pb(row: FlowRow) -> pb::Flow {
         draft_version: row.draft_version,
         published_version: row.published_version.unwrap_or_default(),
         archived_at: time(row.archived_at),
+        icon: row.icon,
         ..Default::default()
     }
 }
@@ -131,6 +132,7 @@ pub fn flow_list_to_pb(row: flow_directory::Entry) -> pb::Flow {
         published_version: row.published_version.unwrap_or_default(),
         folder_id: row.folder_id.map(|id| id.to_string()).unwrap_or_default(),
         folder_path: row.folder_path,
+        icon: row.icon,
         subflow_count: u32::try_from(row.subflow_count).unwrap_or(u32::MAX),
         activity: row.observed_since.map(|since| pb::FlowActivity {
             last_started_at: time(row.last_started_at),

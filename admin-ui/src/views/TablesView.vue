@@ -4,7 +4,8 @@ import { useEventListener, useStorage } from '@vueuse/core'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { errorMessage, tableClient } from '@/api/client'
+import { errorMessage, loadTableIconChoices, tableClient } from '@/api/client'
+import IconPicker from '@/components/IconPicker.vue'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -22,7 +23,6 @@ import { useDirectoryDrag, type DirectoryItem } from '@/flow/useDirectoryDrag'
 import type { InternalTable, InternalTableFolder } from '@/gen/wormation/v1/table_pb'
 import { useAuthStore } from '@/stores/auth'
 import TableIcon from '@/tables/TableIcon.vue'
-import TableIconPicker from '@/tables/TableIconPicker.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -30,7 +30,6 @@ const router = useRouter()
 const confirm = useConfirm()
 const tables = ref<InternalTable[]>([])
 const folders = ref<InternalTableFolder[]>([])
-const iconChoices = ref<string[]>([])
 const error = ref('')
 const loading = ref(true)
 const refreshing = ref(false)
@@ -160,7 +159,6 @@ async function refresh(scope = session) {
     if (!request.signal.aborted && !scope.signal.aborted) {
       tables.value = response.tables
       folders.value = response.folders
-      iconChoices.value = response.iconChoices
     }
   } catch (failure) {
     if (!request.signal.aborted && !scope.signal.aborted && !error.value) error.value = errorMessage(failure)
@@ -201,7 +199,6 @@ watch(directorySession, (current) => {
   dialog.value = undefined
   tables.value = []
   folders.value = []
-  iconChoices.value = []
   collapsedDuringSearch.clear()
   error.value = ''
   busy.value = false
@@ -514,7 +511,7 @@ function folderActions(folder: InternalTableFolder): RowAction[] {
       :open="dialog?.kind === 'table' || dialog?.kind === 'move'"
       @update:open="closeDialog"
     >
-      <DialogContent>
+      <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{{ dialog?.kind === 'move' ? 'Move to folder' : 'New table' }}</DialogTitle>
           <DialogDescription v-if="dialog?.kind === 'move'">
@@ -537,9 +534,13 @@ function folderActions(folder: InternalTableFolder): RowAction[] {
               :disabled="busy"
               required
             />
-            <TableIconPicker
+            <IconPicker
               v-model="icon"
-              :choices="iconChoices"
+              label="Table icon"
+              search-label="Search table icons"
+              default-label="Default table icon"
+              fallback="table-2"
+              :load-choices="loadTableIconChoices"
               :disabled="busy"
             />
           </template>

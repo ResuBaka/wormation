@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "icons:brands": "node scripts/build-brand-icons.mjs",
-    "icons:check": "node scripts/build-brand-icons.mjs --check"
+    "icons:resources": "node scripts/build-resource-icons.mjs",
+    "icons:check": "node scripts/build-brand-icons.mjs --check && node scripts/build-resource-icons.mjs --check"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
@@ -31,6 +32,8 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.1",
     "pinia": "^4.1.0",
     "reka-ui": "^2.12.0",
     "tailwind-merge": "^3.7.3",

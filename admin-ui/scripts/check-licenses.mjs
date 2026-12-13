@@ -2,7 +2,7 @@
 // (OSI-approved) license. Usage: pnpm licenses list --prod --json | node scripts/check-licenses.mjs
 const ALLOWED = new Set([
   '0BSD', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BlueOak-1.0.0', 'ISC', 'MIT', 'MPL-2.0',
-  '(Apache-2.0 AND BSD-3-Clause)',
+  '(Apache-2.0 AND BSD-3-Clause)', '(MPL-2.0 OR Apache-2.0)',
 ])
 
 let input = ''

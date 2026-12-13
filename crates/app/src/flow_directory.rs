@@ -262,3 +262,21 @@ pub async fn update_tags(
         }
     }
 }
+
+pub async fn update_icon(
+    pool: &PgPool,
+    tenant: Uuid,
+    id: Uuid,
+    icon: Option<&str>,
+    actor: Option<Uuid>,
+) -> Result<()> {
+    if icon.is_some_and(|id| !wormation_db::resource_icons::contains(id)) {
+        return Err(Error::Invalid(
+            "select an icon from the flow icon catalog".into(),
+        ));
+    }
+    if !store::update_icon(pool, tenant, id, icon, actor).await? {
+        return Err(Error::NotFound("flow"));
+    }
+    Ok(())
+}

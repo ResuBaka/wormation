@@ -22,6 +22,19 @@ with its first publication. Updating an existing flow writes a draft; use
 production controls. In MCP, use `publish_flow` with the reviewed version numbers.
 `activate_flow` can publish and enable a newly created flow on first activation.
 
+== Flow icons
+
+For a standalone flow, choose *Edit icon* from its row actions in *Flows*, or
+open *Flow settings* in the editor and choose *Edit icon*, then *Apply settings*.
+The icon appears in the directory and editor header. Changing it does not
+create a draft version, require publication, or carry over to a duplicate or
+export.
+
+Use gRPC `ListFlowIconChoices` and `UpdateFlowIcon`, or MCP
+`list_flow_icon_choices` and `update_flow_icon`, to discover and set supported
+IDs. Catalog reads require `flows:read`; setting or clearing the icon requires
+`flows:write`.
+
 == Variables
 
 In *Environments*, editors can search the tenant's environments and look up

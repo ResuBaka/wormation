@@ -464,6 +464,16 @@ impl TableService for TableApi {
         }))
     }
 
+    async fn list_table_icon_choices(
+        &self,
+        req: Request<pb::ListTableIconChoicesRequest>,
+    ) -> Result<Response<pb::ListTableIconChoicesResponse>, Status> {
+        auth::require_scope(&req, Scope::TablesRead)?;
+        Ok(Response::new(pb::ListTableIconChoicesResponse {
+            icon_choices: wormation_db::resource_icons::choices().to_vec(),
+        }))
+    }
+
     async fn get_table(
         &self,
         req: Request<pb::GetTableRequest>,

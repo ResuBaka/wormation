@@ -18,6 +18,8 @@ service FlowService {
   rpc MoveFlow(MoveFlowRequest) returns (MoveFlowResponse);
   rpc MoveFlows(MoveFlowsRequest) returns (MoveFlowsResponse);
   rpc UpdateFlowTags(UpdateFlowTagsRequest) returns (UpdateFlowTagsResponse);
+  rpc ListFlowIconChoices(ListFlowIconChoicesRequest) returns (ListFlowIconChoicesResponse);
+  rpc UpdateFlowIcon(UpdateFlowIconRequest) returns (UpdateFlowIconResponse);
   rpc ListFlowSubflows(ListFlowSubflowsRequest) returns (ListFlowSubflowsResponse);
   rpc GetFlow(GetFlowRequest) returns (GetFlowResponse);
   // Creates an empty flow that already contains a Start node.
@@ -314,6 +316,8 @@ message Flow {
   bool package_snapshot = 18;
   // RFC 3339; empty unless the workflow is archived. Output only.
   string archived_at = 19;
+  // Output only. Current directory icon, outside version history.
+  optional string icon = 20;
 }
 
 message FlowSettings {
@@ -627,6 +631,18 @@ message UpdateFlowTagsRequest {
   int64 expected_draft_version = 3;
 }
 message UpdateFlowTagsResponse {}
+
+message ListFlowIconChoicesRequest {}
+message ListFlowIconChoicesResponse { repeated string icon_choices = 1; }
+
+message UpdateFlowIconRequest {
+  string id = 1;
+  oneof change {
+    string set_icon = 2;
+    bool clear_icon = 3;
+  }
+}
+message UpdateFlowIconResponse {}
 
 enum SubflowTargetStatus {
   SUBFLOW_TARGET_STATUS_UNSPECIFIED = 0;

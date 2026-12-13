@@ -4,6 +4,14 @@ export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
     {
+      title: 'Change the flow icon',
+      steps: [
+        'In the editor for a standalone flow, open Flow settings and choose Edit icon.',
+        'Choose an icon or emoji, or select Default flow icon to reset it.',
+        'Choose Apply settings. The new icon appears in the editor header and the Flows directory without publishing a version.',
+      ],
+    },
+    {
       title: 'Use the Flow assistant',
       steps: [
         'Select the Flow assistant sparkles button in the toolbar. If it is missing, ask a tenant administrator to enable the assistant in Admin settings → Flow assistant.',

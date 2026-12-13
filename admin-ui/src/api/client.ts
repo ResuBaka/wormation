@@ -63,6 +63,16 @@ export const versionClient = createClient(VersionService, transport)
 export const workflowChatClient = createClient(WorkflowChatService, transport)
 export const workflowEndpointClient = createClient(WorkflowEndpointService, transport)
 
+export async function loadTableIconChoices(signal: AbortSignal): Promise<string[]> {
+  const { iconChoices } = await tableClient.listTableIconChoices({}, { signal })
+  return iconChoices
+}
+
+export async function loadFlowIconChoices(signal: AbortSignal): Promise<string[]> {
+  const { iconChoices } = await flowClient.listFlowIconChoices({}, { signal })
+  return iconChoices
+}
+
 /** Human-readable message of an API error. */
 export function errorMessage(err: unknown): string {
   return ConnectError.from(err).rawMessage

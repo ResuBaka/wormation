@@ -3,7 +3,8 @@ import { create } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { computed, onMounted, ref, watch } from 'vue'
 
-import { errorMessage, tableClient } from '@/api/client'
+import { errorMessage, loadTableIconChoices, tableClient } from '@/api/client'
+import IconPicker from '@/components/IconPicker.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -15,7 +16,6 @@ import {
 } from '@/gen/wormation/v1/table_pb'
 import TableColumnTypePicker from '@/tables/TableColumnTypePicker.vue'
 import TableFieldSettings from '@/tables/TableFieldSettings.vue'
-import TableIconPicker from '@/tables/TableIconPicker.vue'
 import { isText, Kind, selectOptions } from '@/tables/values'
 
 const props = defineProps<{
@@ -30,7 +30,6 @@ const kind = computed(() => choice.value === 'checkbox' ? Kind.BOOLEAN : choice.
 const settings = ref<InternalFieldSettings | undefined>(existingSpec?.settings)
 const lockedKeys = new Set(existingSpec ? selectOptions(existingSpec).map(({ key }) => key) : [])
 const icon = ref(props.table.icon)
-const iconChoices = ref<string[]>([])
 const length = ref<number | string>(255)
 const targets = ref<InternalTable[]>([])
 const target = ref('')
@@ -44,11 +43,10 @@ const targetOptions = computed(() => targets.value.filter((table) => table.id !=
   .map((table) => ({ value: table.id, label: table.name })))
 
 onMounted(async () => {
-  if (props.action.kind === 'column') return
+  if (props.action.kind !== 'add') return
   try {
-    const response = await tableClient.listTables({})
-    targets.value = response.tables
-    iconChoices.value = response.iconChoices
+    const { tables } = await tableClient.listTables({})
+    targets.value = tables
   } catch (failure) {
     error.value = errorMessage(failure)
   }
@@ -137,10 +135,14 @@ async function save() {
           maxlength="100"
           required
         />
-        <TableIconPicker
+        <IconPicker
           v-if="action.kind === 'table'"
           v-model="icon"
-          :choices="iconChoices"
+          label="Table icon"
+          search-label="Search table icons"
+          default-label="Default table icon"
+          fallback="table-2"
+          :load-choices="loadTableIconChoices"
           :disabled="saving"
         />
         <template v-if="action.kind === 'add'">

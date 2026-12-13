@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgExecutor, Postgres, Transaction, types::Json};
 
+pub use crate::resource_icons::IconEdit;
 use crate::{PgPool, Uuid, team};
 
 use super::{Error, FieldSettings, Kind, Result, folders::require_folder, set_timeouts, settings};
@@ -89,13 +90,6 @@ pub struct ColumnSpec {
     pub target_table: Option<Uuid>,
     pub label_column: Option<Uuid>,
     pub settings: Option<FieldSettings>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum IconEdit {
-    Set { id: String },
-    Clear,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -431,7 +425,7 @@ pub async fn update_schema(
 }
 
 fn icon_id(icon: &str) -> Result<&str> {
-    if TABLE_ICONS.contains(&icon) {
+    if crate::resource_icons::contains(icon) {
         Ok(icon)
     } else {
         Err(Error::Invalid(

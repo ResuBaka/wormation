@@ -24,7 +24,9 @@ just dev
 
 Open the Admin UI at <http://localhost:5173> and sign in with the bootstrap credentials. The API listens on port `8080`. Run `just` to list development commands or `just docs` to build the documentation into `docs/build/site/`.
 
-If a port is already in use, run `just dev-free-port 8080` (or `just dev-free-port 5173` for the Admin UI). This requires `lsof`, shows the listening process, and sends `SIGTERM` only after you confirm. If a Docker container owns the port, stop the container instead; for Wormation's dev Postgres, use `just dev-down`.
+Running `just dev` again stops your existing dev server, workers and Admin UI in this checkout before starting fresh instances. It reuses the running Postgres container. On macOS, process identification requires `lsof`.
+
+If another application occupies a port, run `just dev-free-port 8080` (or `just dev-free-port 5173` for the Admin UI). This requires `lsof`, shows the listening process, and sends `SIGTERM` only after you confirm. If a Docker container owns the port, stop the container instead; for Wormation's dev Postgres, use `just dev-down`.
 
 Already running Rustmation? See [Upgrade from Rustmation](docs/modules/ROOT/pages/deployment.adoc#upgrade-from-rustmation) to reuse your database and settings.
 

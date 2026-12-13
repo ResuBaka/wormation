@@ -29,6 +29,8 @@ pub struct Entry {
     pub folder_ancestors: Vec<Uuid>,
     pub subflow_count: i64,
     pub has_subflow_trigger: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(skip)]
     pub has_error_trigger: bool,
     #[serde(skip)]
@@ -55,7 +57,7 @@ pub async fn list(
 ) -> Result<Vec<Entry>> {
     Ok(sqlx::query_as(
         "WITH folders AS MATERIALIZED (SELECT * FROM rustmation_folder_tree($1))
-         SELECT f.id, f.name, f.enabled, f.updated_at, f.draft_version, f.published_version, f.settings,
+         SELECT f.id, f.name, f.enabled, f.updated_at, f.draft_version, f.published_version, f.settings, f.icon,
                 f.folder_id, coalesce(d.path, '{}') AS folder_path,
                 coalesce(d.ancestors, '{}') AS folder_ancestors,
                 CASE WHEN $3 THEN (SELECT count(*) FROM rustmation_flow_call_targets(g.definition))
@@ -365,6 +367,46 @@ pub enum TagUpdate {
     Conflict,
 }
 
+pub async fn update_icon(
+    pool: &PgPool,
+    tenant: Uuid,
+    id: Uuid,
+    icon: Option<&str>,
+    actor: Option<Uuid>,
+) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    let current = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT icon FROM flows WHERE tenant_id = $1 AND id = $2
+          AND package_name IS NULL AND archive_id IS NULL FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(current) = current else {
+        return Ok(false);
+    };
+    if current.as_deref() != icon {
+        sqlx::query("UPDATE flows SET icon = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(id)
+            .bind(icon)
+            .execute(&mut *tx)
+            .await?;
+        crate::team::audit(
+            &mut *tx,
+            tenant,
+            actor,
+            "flow.icon.update",
+            Some(id),
+            &serde_json::json!({ "icon": icon }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
+}
+
 pub async fn update_tags(
     pool: &PgPool,
     tenant: Uuid,
@@ -393,7 +435,7 @@ pub async fn update_tags(
                  draft_version = draft_version + 1,
                  updated_at = greatest(clock_timestamp(), updated_at + interval '1 microsecond')
              WHERE tenant_id = $1 AND id = $2
-              RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
+              RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at, icon",
         )
         .bind(tenant)
         .bind(id)

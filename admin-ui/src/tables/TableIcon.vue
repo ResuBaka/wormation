@@ -1,17 +1,12 @@
 <script setup lang="ts">
-import { Table2 } from '@lucide/vue'
-import { computed } from 'vue'
+import ResourceIcon from '@/components/ResourceIcon.vue'
 
-import { findNodeIcon } from '@/lib/icons'
-
-const props = defineProps<{ icon?: string }>()
-const glyph = computed(() => findNodeIcon(props.icon))
+defineProps<{ icon?: string }>()
 </script>
 
 <template>
-  <component
-    :is="glyph ?? Table2"
-    :data-table-icon="glyph ? icon : 'table-2'"
-    aria-hidden="true"
+  <ResourceIcon
+    :icon="icon"
+    fallback="table-2"
   />
 </template>

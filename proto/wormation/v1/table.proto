@@ -4,6 +4,7 @@ package wormation.v1;
 
 service TableService {
   rpc ListTables(ListTablesRequest) returns (ListTablesResponse);
+  rpc ListTableIconChoices(ListTableIconChoicesRequest) returns (ListTableIconChoicesResponse);
   rpc GetTable(GetTableRequest) returns (GetTableResponse);
   rpc EditTable(EditTableRequest) returns (EditTableResponse);
   rpc SaveTableFolder(SaveTableFolderRequest) returns (SaveTableFolderResponse);
@@ -144,9 +145,12 @@ message ListTablesRequest {
 }
 message ListTablesResponse {
   repeated InternalTable tables = 1;
+  // Legacy choices. Use ListTableIconChoices for the full catalog.
   repeated string icon_choices = 2;
   repeated InternalTableFolder folders = 3;
 }
+message ListTableIconChoicesRequest {}
+message ListTableIconChoicesResponse { repeated string icon_choices = 1; }
 message GetTableRequest { string table_id = 1; }
 message GetTableResponse { InternalTableSchema schema = 1; }
 

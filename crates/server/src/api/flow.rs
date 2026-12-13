@@ -367,6 +367,41 @@ impl FlowService for FlowApi {
         Ok(Response::new(pb::UpdateFlowTagsResponse {}))
     }
 
+    async fn list_flow_icon_choices(
+        &self,
+        req: Request<pb::ListFlowIconChoicesRequest>,
+    ) -> Result<Response<pb::ListFlowIconChoicesResponse>, Status> {
+        auth::require_scope(&req, Scope::FlowsRead)?;
+        Ok(Response::new(pb::ListFlowIconChoicesResponse {
+            icon_choices: wormation_db::resource_icons::choices().to_vec(),
+        }))
+    }
+
+    async fn update_flow_icon(
+        &self,
+        req: Request<pb::UpdateFlowIconRequest>,
+    ) -> Result<Response<pb::UpdateFlowIconResponse>, Status> {
+        use pb::update_flow_icon_request::Change;
+
+        let principal = auth::require_scope(&req, Scope::FlowsWrite)?;
+        let input = req.get_ref();
+        let icon = match &input.change {
+            Some(Change::SetIcon(icon)) => Some(icon.as_str()),
+            Some(Change::ClearIcon(true)) => None,
+            _ => return Err(Status::invalid_argument("specify set_icon or clear_icon")),
+        };
+        directory::update_icon(
+            &self.state.pool,
+            principal.tenant_id,
+            parse_id(&input.id)?,
+            icon,
+            principal.user_id,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::UpdateFlowIconResponse {}))
+    }
+
     async fn list_flow_subflows(
         &self,
         req: Request<pb::ListFlowSubflowsRequest>,

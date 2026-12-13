@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { clone, create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Background, type Connection, ConnectionLineType, Controls, type Edge, type EdgeMouseEvent, type FinalConnectionState, MiniMap, type Node, type NodeMouseEvent, type OnBeforeDelete, PanOnScrollMode, VueFlow, useConnection, useVueFlow } from '@xyflow/vue'
-import { Archive, ArrowLeft, Bug, FileClock, FileJson, History, Info, Play, Save, Search, Settings, Sparkles, Square, StickyNote, TriangleAlert } from '@lucide/vue'
+import { Archive, ArrowLeft, Bug, ChevronDown, FileClock, FileJson, History, Info, Play, Save, Search, Settings, Sparkles, Square, StickyNote, TriangleAlert } from '@lucide/vue'
 import { useElementBounding, useWindowSize } from '@vueuse/core'
-import { ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot } from 'reka-ui'
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot } from 'reka-ui'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, useId, watch, watchEffect } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -11,8 +11,9 @@ import { toast } from 'vue-sonner'
 import '@xyflow/vue/dist/style.css'
 
 import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
+import IconPicker from '@/components/IconPicker.vue'
 import JsonTextarea from '@/components/JsonTextarea.vue'
-import { assistantClient, errorMessage, flowClient, packageClient, runClient, versionClient } from '@/api/client'
+import { assistantClient, errorMessage, flowClient, loadFlowIconChoices, packageClient, runClient, versionClient } from '@/api/client'
 import { notifyError } from '@/lib/errorNotifications'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -37,6 +38,7 @@ import ExecutionError from './ExecutionError.vue'
 import ExecutionsDrawer from './ExecutionsDrawer.vue'
 import FlowBreadcrumbs from './FlowBreadcrumbs.vue'
 import FlowEdge from './FlowEdge.vue'
+import FlowIcon from './FlowIcon.vue'
 import FlowNode from './FlowNode.vue'
 import { useNodeDiagnostics } from './nodeDiagnostics'
 import FolderPicker from './FolderPicker.vue'
@@ -80,6 +82,7 @@ const arrowColors = { main: 'var(--flow-edge-color)', routed: 'var(--success)', 
 const loaded = ref(false)
 const loadError = ref('')
 const name = ref('')
+const icon = ref<string>()
 const packageName = ref('')
 const packageSnapshot = ref(false)
 provide(flowPackage, packageName)
@@ -186,6 +189,8 @@ watch([() => auth.user?.tenantId, () => auth.editor], async ([tenant, editor], _
 const flowSettings = ref(create(FlowSettingsSchema))
 provide(editorEnvironment, computed(() => flowSettings.value.environment))
 const pendingSettings = ref(create(FlowSettingsSchema))
+const pendingIcon = ref<string>()
+const iconError = ref('')
 const folderId = ref('')
 const pendingFolder = ref('')
 const folders = ref<FlowFolder[]>([])
@@ -214,6 +219,8 @@ async function loadFolderCatalogue() {
 
 async function openSettings() {
   pendingSettings.value = clone(FlowSettingsSchema, flowSettings.value)
+  pendingIcon.value = icon.value
+  iconError.value = ''
   pendingFolder.value = folderId.value
   showSettings.value = true
   loadingFolders.value = true
@@ -235,11 +242,25 @@ function selectPolicy(value: string | undefined) {
 async function applySettings() {
   if (applyingSettings.value || archivingFlow.value) return
   applyingSettings.value = true
+  iconError.value = ''
+  const selectedIcon = pendingIcon.value
   try {
     const destination = pendingFolder.value
     if (destination !== folderId.value) {
       await flowClient.moveFlow({ id: props.id, folderId: destination })
       folderId.value = destination
+    }
+    if (!packageName.value && selectedIcon !== icon.value) {
+      try {
+        await flowClient.updateFlowIcon({
+          id: props.id,
+          change: selectedIcon === undefined ? { case: 'clearIcon', value: true } : { case: 'setIcon', value: selectedIcon },
+        })
+        icon.value = selectedIcon
+      } catch (error) {
+        iconError.value = `Could not update the flow icon: ${errorMessage(error)}`
+        return
+      }
     }
     flowSettings.value = pendingSettings.value
     showSettings.value = false
@@ -645,6 +666,7 @@ function applySavedFlow(flow: Flow) {
   clearConnectionActions()
   nodeMenu.value = undefined
   updateVersionState(flow)
+  icon.value = flow.icon
   name.value = flow.name
   flowSettings.value = flow.settings ?? create(FlowSettingsSchema)
   ;({ nodes: nodes.value, edges: edges.value } = toGraph(flow))
@@ -1851,6 +1873,10 @@ registerQuickActions('Flow editor actions', [
     />
     <div class="col-span-full h-11 min-w-0 overflow-x-auto border-b [scrollbar-width:thin]">
       <div class="flex h-full w-max min-w-full items-center gap-2 whitespace-nowrap px-3 md:px-5">
+        <FlowIcon
+          v-if="loaded"
+          :icon="icon"
+        />
         <Input
           v-model="name"
           class="h-8 w-64 font-semibold"
@@ -2589,12 +2615,47 @@ registerQuickActions('Flow editor actions', [
       </DialogContent>
     </Dialog>
 
-    <Dialog v-model:open="showSettings">
+    <Dialog
+      :open="showSettings"
+      @update:open="(open) => { if (!applyingSettings) showSettings = open }"
+    >
       <DialogContent class="max-h-[90vh] overflow-auto">
         <DialogHeader>
           <DialogTitle>Flow settings</DialogTitle>
           <DialogDescription>Organize the flow and configure execution settings.</DialogDescription>
         </DialogHeader>
+        <CollapsibleRoot
+          v-if="!packageName"
+          :disabled="applyingSettings"
+        >
+          <CollapsibleTrigger
+            as-child
+            class="group w-full justify-start"
+          >
+            <Button
+              type="button"
+              variant="outline"
+            >
+              <FlowIcon :icon="pendingIcon" />
+              Edit icon
+              <ChevronDown
+                aria-hidden="true"
+                class="ms-auto group-data-[state=open]:rotate-180"
+              />
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent class="pt-3">
+            <IconPicker
+              v-model="pendingIcon"
+              label="Flow icon"
+              search-label="Search flow icons"
+              default-label="Default flow icon"
+              fallback="workflow"
+              :load-choices="loadFlowIconChoices"
+              :disabled="applyingSettings"
+            />
+          </CollapsibleContent>
+        </CollapsibleRoot>
         <div class="space-y-2">
           <template v-if="!packageName">
             <label
@@ -2608,7 +2669,7 @@ registerQuickActions('Flow editor actions', [
               :disabled="loadingFolders || applyingSettings"
             />
             <p class="text-xs text-muted-foreground">
-              Folder changes apply immediately. Tags are saved with the draft.
+              Icon and folder changes take effect when you apply settings. Tags are saved with the draft.
             </p>
           </template>
           <div class="text-sm font-medium">
@@ -2745,6 +2806,13 @@ registerQuickActions('Flow editor actions', [
           <Info />
           <AlertDescription>Runs started from the editor keep their node data for inspection.</AlertDescription>
         </Alert>
+        <p
+          v-if="iconError"
+          role="alert"
+          class="text-sm wrap-anywhere text-destructive"
+        >
+          {{ iconError }}
+        </p>
         <DialogFooter>
           <Button
             v-if="!readonly && !packageName"

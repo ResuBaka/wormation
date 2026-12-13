@@ -28,6 +28,7 @@ pub mod packages;
 pub mod plugins;
 pub mod published_fleet;
 pub mod queue;
+pub mod resource_icons;
 pub mod retention;
 pub mod runs;
 pub mod search;

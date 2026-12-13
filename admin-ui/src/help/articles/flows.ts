@@ -16,9 +16,17 @@ export default {
       paragraphs: [
         'Use Quick menu in the header or press Ctrl+K (⌘+K on macOS) to see Flow list actions. New flow and New folder use the current folder. Select several flows to make Move selected flows available, or choose Clear filters to reset the list.',
         'Search by name, browse folders, or use the available filters. Use Save view to return to a particular set of filters.',
-        'In both Folders and Flat list, the workflow icon marks a flow. Expand its sub-flow links to see the other flows it calls.',
+        'In both Folders and Flat list, the icon next to a flow name identifies the flow. Expand its sub-flow links to see the other flows it calls.',
         'Select a tag in the Tags column to filter the list. When a flow has more tags than shown, open its + count to see and select the rest.',
         'Use the row actions or select several flows to organize them together. Choose Archive to find flows taken out of normal use.',
+      ],
+    },
+    {
+      title: 'Choose a flow icon',
+      steps: [
+        'If you can edit flows, open a standalone flow’s row actions and choose Edit icon.',
+        'Browse Icons by topic, switch to Emoji, or search for a symbol. Choose Default flow icon to reset it.',
+        'Choose Save. The icon appears in Flows and in the editor header immediately; you do not need to publish the flow.',
       ],
     },
     {

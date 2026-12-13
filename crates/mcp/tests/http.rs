@@ -547,6 +547,39 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     }))).await.unwrap();
     let reply = serde_json::to_value(reply).unwrap();
     let flow = reply["structuredContent"]["id"].as_str().expect("flow ID");
+    let catalog = reader_client
+        .call_tool(tool("list_flow_icon_choices", json!({})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert!(
+        catalog["icon_choices"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("emoji:👩‍💻"))
+    );
+    let icon = json!({"id":flow,"change":{"action":"set","id":"emoji:👩‍💻"}});
+    assert!(
+        reader_client
+            .call_tool(tool("update_flow_icon", icon.clone()))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("flows:write")
+    );
+    writer_client
+        .call_tool(tool("update_flow_icon", icon))
+        .await
+        .unwrap();
+    let detail = writer_client
+        .call_tool(tool("get_flow", json!({"id":flow})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(detail["flow"]["icon"], "emoji:👩‍💻");
+    assert_eq!(detail["flow"]["draft_version"], 1);
     let folder = writer_client
         .call_tool(tool("save_flow_folder", json!({"name": "Orders"})))
         .await
@@ -577,6 +610,7 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
         .structured_content
         .unwrap();
     assert_eq!(result["flows"][0]["id"], flow);
+    assert_eq!(result["flows"][0]["icon"], "emoji:👩‍💻");
     assert_eq!(result["flows"][0]["folder_id"], folder["id"]);
     assert!(
         reader_client

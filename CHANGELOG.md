@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Tables and standalone flows share a searchable icon picker with the full Lucide catalog grouped by topic and a collection of emoji. Change a flow icon from the directory or the editor's **Flow settings** without publishing.
+- Send a **Workflow Chat** message with **⌘+Enter** on macOS or **Ctrl+Enter** on Windows and Linux.
+- Render Markdown in **Workflow Chat** replies, including tables and code blocks.
+
+### Changed
+
+- `just dev` now stops existing dev servers, workers and Admin UI instances in the same checkout before restarting them.
+
 ## [0.9.0] - 2026-12-13
 
 ### Added

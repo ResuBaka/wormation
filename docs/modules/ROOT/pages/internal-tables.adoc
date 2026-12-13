@@ -32,8 +32,9 @@ optional `folder_id`. Reading requires `tables:read`; organizing requires
 == Manage tables and rows
 
 . Choose *New table* and optionally pick an icon. Use *Edit table* to change
-  the name or icon, or select *Default table icon* to clear it. The icon
-  appears in the table list and the Internal Table node picker.
+  the name or icon. Browse Lucide icons by topic, switch to *Emoji*, or search
+  by name or keyword. Select *Default table icon* to clear it. The icon
+  appears in the table list, the table header, and the Internal Table node picker.
   Use the *+* at the end of the headers to add a column.
   The type picker groups related types and shows an example of each. New columns default to
   *Short text* with a 255-character limit and leave existing rows empty.
@@ -187,6 +188,12 @@ change must restart from the first page.
 `list_internal_table_views`, `create_internal_table_view`, and
 `delete_internal_table_view` to manage saved views through MCP. MCP uses a smaller
 response budget.
+
+Use `ListTableIconChoices` or the MCP tool `list_table_icon_choices` for the
+full list of supported IDs. The legacy `icon_choices` on table list responses
+still returns the original Lucide subset. Icon IDs are bare Lucide names such
+as `warehouse` or exact catalog emoji values such as `emoji:📦`. An icon uses
+the existing table revision and `tables:manage` permission when changed.
 
 Existing clients continue to read flat filters with `ListRows` and list flat
 views with `ListViews`. For grouped filters, use `ListRowsWithFilterGroup`,

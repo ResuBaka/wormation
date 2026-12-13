@@ -105,10 +105,16 @@ test('organize tables by drag and by menu, and preserve the directory view', asy
   await page.getByRole('menuitem', { name: 'New table', exact: true }).click()
   const create = page.getByRole('dialog', { name: 'New table' })
   await create.getByRole('textbox', { name: 'Table name' }).fill('Created in nested folder')
+  await create.getByLabel('Search table icons').fill('📦')
+  await create.getByRole('radio', { name: 'Package', exact: true }).check()
   await create.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('heading', { name: 'Created in nested folder' })).toBeVisible()
   const created = (await tables.listTables({ search: 'Created in nested folder' }, auth)).tables[0]
   expect(created?.folderId).toBe(child.id)
+  expect(created?.icon).toBe('emoji:📦')
+  await page.goto('/tables?view=flat')
+  await expect(page.getByRole('link', { name: 'Created in nested folder', exact: true })
+    .locator('[data-resource-icon="emoji:📦"]')).toBeVisible()
 })
 
 test('gRPC table directory permissions distinguish reading, row editing, and organizing', async ({ baseURL }) => {

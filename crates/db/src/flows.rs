@@ -21,6 +21,7 @@ pub struct FlowRow {
     pub draft_version: i64,
     pub published_version: Option<i64>,
     pub archived_at: Option<DateTime<Utc>>,
+    pub icon: Option<String>,
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]
@@ -32,11 +33,13 @@ pub struct Brief {
     pub draft_version: i64,
     pub published_version: Option<i64>,
     pub folder_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 pub async fn list_page(pool: &PgPool, tenant: Uuid, offset: i64, limit: i64) -> Result<Vec<Brief>> {
     Ok(sqlx::query_as(
-        "SELECT id, name, enabled, updated_at, draft_version, published_version, folder_id FROM flows WHERE tenant_id = $1 AND package_name IS NULL AND archive_id IS NULL
+        "SELECT id, name, enabled, updated_at, draft_version, published_version, folder_id, icon FROM flows WHERE tenant_id = $1 AND package_name IS NULL AND archive_id IS NULL
          ORDER BY lower(name), id LIMIT $3 OFFSET $2",
     )
     .bind(tenant)
@@ -48,7 +51,7 @@ pub async fn list_page(pool: &PgPool, tenant: Uuid, offset: i64, limit: i64) -> 
 
 pub async fn get(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<Option<FlowRow>> {
     Ok(sqlx::query_as(
-        "SELECT id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at
+        "SELECT id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at, icon
          FROM flows WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant_id)
@@ -130,7 +133,7 @@ pub async fn save_in(
              VALUES ($1, coalesce($2, gen_random_uuid()), $3, $4, $5, coalesce($6::jsonb - 'folder', '{}'::jsonb),
                       CASE WHEN $5 THEN 1 END, coalesce($7, gen_random_uuid()), $8)
              ON CONFLICT (tenant_id, portable_id) DO NOTHING
-              RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
+              RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at, icon",
         ),
         Some(_) => sqlx::query_as(
             "UPDATE flows SET name = $3, definition = $4,
@@ -141,7 +144,7 @@ pub async fn save_in(
                  AND archive_id IS NULL
                  AND ($6::timestamptz IS NULL OR updated_at = $6)
                  AND ($7::bigint IS NULL OR draft_version = $7)
-                RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
+                 RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at, icon",
         ),
     };
     crate::agent_skills::validate(tx, tenant_id, flow.definition).await?;

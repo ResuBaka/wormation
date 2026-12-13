@@ -1,0 +1,72 @@
+{
+  "Work and tools": [
+    ["📦", "Package", "box, shipping, inventory"],
+    ["📊", "Bar chart", "analytics, report, data"],
+    ["📈", "Chart increasing", "growth, sales, analytics"],
+    ["📉", "Chart decreasing", "trend, analytics"],
+    ["👩‍💻", "Woman technologist", "developer, coder, software"],
+    ["👨‍💻", "Man technologist", "developer, coder, software"],
+    ["💻", "Laptop", "computer, development"],
+    ["🖥️", "Desktop computer", "monitor, workstation"],
+    ["🛠️", "Hammer and wrench", "tool, build, operations"],
+    ["⚙️", "Gear", "settings, automation"],
+    ["🔧", "Wrench", "tool, repair"],
+    ["🧰", "Toolbox", "tool, repair"]
+  ],
+  "Files and planning": [
+    ["📋", "Clipboard", "checklist, tasks"],
+    ["📁", "File folder", "directory, files"],
+    ["📂", "Open file folder", "directory, files"],
+    ["📄", "Page facing up", "document, files"],
+    ["📝", "Memo", "notes, writing"],
+    ["🗂️", "Card index dividers", "files, categories"],
+    ["🗃️", "Card file box", "database, archive, records"],
+    ["🗄️", "File cabinet", "storage, archive"],
+    ["🗓️", "Spiral calendar", "planning, schedule"],
+    ["📅", "Calendar", "date, event, schedule"],
+    ["⏱️", "Stopwatch", "time, duration"],
+    ["📌", "Pushpin", "pin, important"]
+  ],
+  "People and communication": [
+    ["👤", "Bust in silhouette", "user, account, profile"],
+    ["👥", "Busts in silhouette", "users, group, team"],
+    ["🤝", "Handshake", "agreement, customer, partnership"],
+    ["💬", "Speech balloon", "chat, message"],
+    ["✉️", "Envelope", "email, mail, message"],
+    ["📬", "Open mailbox", "email, inbox, mail"],
+    ["📣", "Megaphone", "announcement, marketing"],
+    ["📞", "Telephone receiver", "call, phone, support"],
+    ["🔔", "Bell", "alert, notification"],
+    ["📡", "Satellite antenna", "network, broadcast"],
+    ["🙂", "Slightly smiling face", "happy, smile"],
+    ["👋", "Waving hand", "hello, greeting"]
+  ],
+  "Commerce and logistics": [
+    ["🛒", "Shopping cart", "store, order, basket"],
+    ["🏷️", "Label", "tag, price"],
+    ["💳", "Credit card", "payment, billing"],
+    ["🧾", "Receipt", "invoice, finance"],
+    ["💰", "Money bag", "cash, budget, finance"],
+    ["🪙", "Coin", "money, currency"],
+    ["🏪", "Convenience store", "shop, retail"],
+    ["🚚", "Delivery truck", "logistics, shipping"],
+    ["✈️", "Airplane", "travel, shipping"],
+    ["🌐", "Globe with meridians", "web, internet"],
+    ["📍", "Round pushpin", "location, map"],
+    ["🏢", "Office building", "business, work"]
+  ],
+  "Symbols and status": [
+    ["✅", "Check mark button", "done, approved, success"],
+    ["❌", "Cross mark", "error, reject, stop"],
+    ["⚠️", "Warning", "alert, caution"],
+    ["❓", "Red question mark", "question, help"],
+    ["🔒", "Locked", "lock, security, access"],
+    ["🔑", "Key", "credentials, access"],
+    ["🏁", "Chequered flag", "finish, done"],
+    ["🚀", "Rocket", "launch, deploy"],
+    ["⭐", "Star", "rating, favorite"],
+    ["✨", "Sparkles", "magic, AI"],
+    ["💡", "Light bulb", "idea, suggestion"],
+    ["🎯", "Bullseye", "target, goal"]
+  ]
+}

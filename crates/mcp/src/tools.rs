@@ -13,7 +13,7 @@ use wormation_app::{
 use wormation_auth::Scope;
 use wormation_db::{
     Uuid, credentials, internal_tables as table_store, mcp_workflows as workflow_store,
-    runs::RunSummary,
+    resource_icons, runs::RunSummary,
 };
 use wormation_engine::FlowDefinition;
 
@@ -92,7 +92,7 @@ fn run_info(run: &RunSummary) -> Value {
 
 fn flow_info(flow: &wormation_db::flows::FlowRow) -> Value {
     json!({"id": flow.id, "name": flow.name, "active": flow.enabled, "updated_at": flow.updated_at,
-           "archived_at": flow.archived_at,
+           "archived_at": flow.archived_at, "icon": flow.icon,
            "draft_version": flow.draft_version, "published_version": flow.published_version,
            "node_count": flow.definition.0.nodes.len(), "edge_count": flow.definition.0.edges.len()})
 }
@@ -601,6 +601,13 @@ struct UpdateFlowTags {
     id: String,
     expected_draft_version: i64,
     tags: Vec<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct UpdateFlowIcon {
+    id: String,
+    /// Set a catalog icon by ID, or clear it to restore the default.
+    change: resource_icons::IconEdit,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1530,6 +1537,15 @@ impl Mcp {
     }
 
     #[tool(
+        description = "List all Lucide and emoji IDs available for Internal Table icons.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_table_icon_choices(&self, Extension(parts): Extension<Parts>) -> Tool {
+        tenant(&parts, Scope::TablesRead)?;
+        output(json!({"icon_choices": resource_icons::choices()}))
+    }
+
+    #[tool(
         description = "Read an internal table's schema, immutable column IDs and keys.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -1546,7 +1562,7 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Create, rename, update, or delete an internal table or column. Creation accepts an optional folder_id. List tables for allowed icon IDs. Updates and deletes require the current table revision.",
+        description = "Create, rename, update, or delete an internal table or column. Creation accepts an optional folder_id. Use list_table_icon_choices for allowed icon IDs. Updates and deletes require the current table revision.",
         annotations(destructive_hint = true, open_world_hint = false)
     )]
     async fn edit_internal_table(
@@ -2075,6 +2091,39 @@ impl Mcp {
         .await
         .map_err(app_error)?;
         output(json!({"id": input.id}))
+    }
+
+    #[tool(
+        description = "List all Lucide and emoji IDs available for flow icons.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_flow_icon_choices(&self, Extension(parts): Extension<Parts>) -> Tool {
+        tenant(&parts, Scope::FlowsRead)?;
+        output(json!({"icon_choices": resource_icons::choices()}))
+    }
+
+    #[tool(
+        description = "Set or clear a standalone flow's directory icon without changing its draft or published version.",
+        annotations(
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_flow_icon(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<UpdateFlowIcon>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let icon = match &input.change {
+            resource_icons::IconEdit::Set { id } => Some(id.as_str()),
+            resource_icons::IconEdit::Clear => None,
+        };
+        flow_directory::update_icon(&self.pool, tenant, id(&input.id)?, icon, actor(&parts))
+            .await
+            .map_err(app_error)?;
+        output(json!({"id": input.id, "icon": icon}))
     }
 
     #[tool(

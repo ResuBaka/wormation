@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
-import { Activity, Archive, Copy, Download, FolderInput, FolderPlus, ListTree, Pencil, Plus, Search, Tags, Trash2, Upload, X } from '@lucide/vue'
+import { Activity, Archive, Copy, Download, FolderInput, FolderPlus, ListTree, Pencil, Plus, Search, Shapes, Tags, Trash2, Upload, X } from '@lucide/vue'
 import { useStorage } from '@vueuse/core'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { toast } from 'vue-sonner'
 
-import { errorMessage, flowClient, versionClient } from '@/api/client'
+import { errorMessage, flowClient, loadFlowIconChoices, versionClient } from '@/api/client'
+import IconPicker from '@/components/IconPicker.vue'
 import { notifyError } from '@/lib/errorNotifications'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
@@ -47,6 +48,7 @@ type ListDialog =
   | { kind: 'move'; flow: Flow }
   | { kind: 'bulk-move'; ids: string[] }
   | { kind: 'tags'; flow: Flow }
+  | { kind: 'icon'; flow: Flow }
   | { kind: 'filter-tags' }
 
 const auth = useAuthStore()
@@ -90,6 +92,7 @@ const bulkDestination = ref<string>()
 const selectedIds = reactive(new Set<string>())
 const folderName = ref('')
 const selectedTags = ref<string[]>([])
+const selectedIcon = ref<string>()
 const selectUntagged = ref(false)
 const movingItem = ref(false)
 const prefsReady = ref(false)
@@ -353,6 +356,9 @@ watch(visibleIds, (ids) => {
   }
 })
 watch([() => auth.user?.id, () => auth.user?.tenantId, () => auth.editor], () => selectedIds.clear())
+watch([() => auth.user?.id, () => auth.user?.tenantId, () => auth.editor, () => auth.switchingTenant], () => {
+  if (dialog.value?.kind === 'icon') dialog.value = undefined
+})
 
 function toggleVisibleSelection() {
   if (allVisibleSelected.value) {
@@ -492,6 +498,7 @@ function openDialog(next: ListDialog, folder = '') {
   selectedFolder.value = folder
   folderName.value = next.kind === 'folder' ? next.folder?.name ?? '' : ''
   selectedTags.value = next.kind === 'tags' ? [...next.flow.settings?.tags ?? []] : [...tags.value]
+  selectedIcon.value = next.kind === 'icon' ? next.flow.icon : undefined
   selectUntagged.value = untagged.value
   dialog.value = next
 }
@@ -501,6 +508,7 @@ const dialogTitle = computed(() => {
     case 'move': return 'Move to folder'
     case 'bulk-move': return 'Move selected flows'
     case 'tags': return 'Edit tags'
+    case 'icon': return 'Edit icon'
     case 'filter-tags': return 'Filter by tags'
     default: return ''
   }
@@ -538,6 +546,17 @@ async function saveDialog() {
       case 'tags':
         await flowClient.updateFlowTags({ id: current.flow.id, tags: selectedTags.value, expectedDraftVersion: current.flow.draftVersion })
         break
+      case 'icon': {
+        const icon = selectedIcon.value
+        if (icon === current.flow.icon) break
+        await flowClient.updateFlowIcon({
+          id: current.flow.id,
+          change: icon === undefined ? { case: 'clearIcon', value: true } : { case: 'setIcon', value: icon },
+        })
+        if (dialog.value !== current) return
+        flows.value = flows.value.map((flow) => flow.id === current.flow.id ? { ...flow, icon } : flow)
+        break
+      }
       case 'filter-tags':
         await setQuery({ tag: selectUntagged.value ? undefined : selectedTags.value, untagged: selectUntagged.value ? 'yes' : undefined })
         dialog.value = undefined
@@ -546,6 +565,7 @@ async function saveDialog() {
     dialog.value = undefined
     refresh()
   } catch (error) {
+    if (current.kind === 'icon' && dialog.value !== current) return
     if (current.kind === 'tags' && ConnectError.from(error).code === Code.FailedPrecondition) {
       notifyError('Could not update the tags', { error, message: 'The flow draft changed. Reopen Edit tags to apply your changes.' })
       dialog.value = undefined
@@ -731,6 +751,7 @@ function flowActions(flow: Flow): RowAction[] {
   return [
     { label: 'Move to folder', icon: FolderInput, run: () => openDialog({ kind: 'move', flow }, flow.folderId) },
     { label: 'Edit tags', icon: Tags, run: () => openDialog({ kind: 'tags', flow }) },
+    { label: 'Edit icon', icon: Shapes, run: () => openDialog({ kind: 'icon', flow }) },
     { label: 'Duplicate', icon: Copy, run: () => duplicate(flow), disabled: transferBusy.value },
     exportJson,
     { label: 'Archive flow', icon: Archive, run: () => archive(flow) },
@@ -1102,7 +1123,7 @@ registerQuickActions('Flow list actions', [
                     :title="row.flow.name"
                     class="inline-flex items-center gap-1.5 font-medium text-primary-text hover:underline"
                   >
-                    <FlowIcon />
+                    <FlowIcon :icon="row.flow.icon" />
                     <span class="max-w-72 truncate 2xl:max-w-lg">{{ row.flow.name }}</span>
                   </RouterLink>
                   <Button
@@ -1243,7 +1264,7 @@ registerQuickActions('Flow list actions', [
       :open="!!dialog && dialog.kind !== 'folder'"
       @update:open="(open) => { if (!open && !dialogBusy) dialog = undefined }"
     >
-      <DialogContent>
+      <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{{ dialogTitle }}</DialogTitle>
           <DialogDescription v-if="dialog?.kind === 'move'">
@@ -1254,6 +1275,9 @@ registerQuickActions('Flow list actions', [
           </DialogDescription>
           <DialogDescription v-else-if="dialog?.kind === 'tags'">
             Tag changes for {{ dialog.flow.name }} are saved to its draft and appear here immediately.
+          </DialogDescription>
+          <DialogDescription v-else-if="dialog?.kind === 'icon'">
+            Choose the icon shown next to {{ dialog.flow.name }}.
           </DialogDescription>
           <DialogDescription v-else>
             Find flows with all selected tags, or show just untagged flows.
@@ -1276,6 +1300,16 @@ registerQuickActions('Flow list actions', [
             :disabled="dialogBusy"
             aria-label="Destination folder"
             placeholder="Choose a destination…"
+          />
+          <IconPicker
+            v-else-if="dialog?.kind === 'icon'"
+            v-model="selectedIcon"
+            label="Flow icon"
+            search-label="Search flow icons"
+            default-label="Default flow icon"
+            fallback="workflow"
+            :load-choices="loadFlowIconChoices"
+            :disabled="dialogBusy"
           />
           <template v-else>
             <TagPicker

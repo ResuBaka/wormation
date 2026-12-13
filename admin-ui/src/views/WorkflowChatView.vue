@@ -7,6 +7,7 @@ import { toast } from 'vue-sonner'
 
 import { errorMessage, workflowChatClient } from '@/api/client'
 import SimpleSelect from '@/components/SimpleSelect.vue'
+import WorkflowChatReply from '@/components/WorkflowChatReply.vue'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useConfirm } from '@/composables/useConfirm'
@@ -203,6 +204,12 @@ async function send() {
       sending.value = false
     }
   }
+}
+
+function sendFromShortcut(event: KeyboardEvent) {
+  if (event.isComposing || event.defaultPrevented) return
+  event.preventDefault()
+  if (!event.repeat) void send()
 }
 </script>
 
@@ -427,12 +434,10 @@ async function send() {
                 <p class="mb-1 text-xs font-medium text-muted-foreground">
                   Workflow
                 </p>
-                <p
+                <WorkflowChatReply
                   v-if="turn.status === ChatTurnStatus.REPLIED"
-                  class="wrap-anywhere whitespace-pre-wrap text-sm"
-                >
-                  {{ turn.reply }}
-                </p>
+                  :text="turn.reply"
+                />
                 <p
                   v-else-if="turn.status === ChatTurnStatus.PENDING"
                   class="text-sm text-muted-foreground"
@@ -470,6 +475,8 @@ async function send() {
             rows="2"
             maxlength="8192"
             :disabled="sending || !!deleting || full || !!threadError"
+            @keydown.meta.enter.exact="sendFromShortcut"
+            @keydown.ctrl.enter.exact="sendFromShortcut"
           />
           <p
             v-if="messageBytes > 8192"
@@ -495,6 +502,8 @@ async function send() {
             <Button
               type="submit"
               :disabled="!canSend"
+              title="Send message (Ctrl/⌘+Enter)"
+              aria-keyshortcuts="Control+Enter Meta+Enter"
             >
               <ArrowUp class="size-4" />
               {{ sending ? 'Sending…' : 'Send' }}

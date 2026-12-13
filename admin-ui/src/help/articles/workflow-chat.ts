@@ -6,11 +6,15 @@ export default {
     {
       title: 'Start or reopen a conversation',
       steps: [
-        'Select New conversation, choose a workflow, then enter a message and select Send.',
+        'Select New conversation, choose a workflow, then enter a message.',
+        'Select Send, or press Ctrl+Enter (⌘+Enter on macOS) while typing your message. Enter by itself starts a new line.',
         'Wait for the reply before sending another message. A failed or cancelled run shows an error in the conversation.',
         'Select a conversation under Your conversations to continue where you left off. Only you can open it in Workflow Chat.',
       ],
-      paragraphs: ['Conversations hold up to 32 messages and expire 30 days after your last message. An inactive workflow keeps its existing transcript but cannot accept new messages.'],
+      paragraphs: [
+        'Workflow replies display Markdown, including headings, lists, tables, links, and code. HTML appears as text, and images show their descriptions.',
+        'Conversations hold up to 32 messages and expire 30 days after your last message. An inactive workflow keeps its existing transcript but cannot accept new messages.',
+      ],
     },
     {
       title: 'Delete a conversation',
@@ -24,7 +28,7 @@ export default {
       title: 'Make a workflow available in chat',
       steps: [
         'Add a Conversation Trigger to a standalone flow. It supplies message and conversationId to the first step.',
-        'Connect the trigger to one enabled Reply to Conversation node, directly or through other steps. Set Reply to plain text or to an expression that reads text from its input item.',
+        'Connect the trigger to one enabled Reply to Conversation node, directly or through other steps. Set Reply to text or Markdown, or use an expression that returns it from the input item.',
         'Publish and activate the workflow, then choose it in Workflow Chat.',
       ],
     },

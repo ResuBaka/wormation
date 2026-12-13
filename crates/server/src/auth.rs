@@ -101,6 +101,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowPackageService/ListLibraryPackages"
         | "/wormation.v1.FlowService/ListFlowFolders"
         | "/wormation.v1.FlowService/ListFlowSubflows"
+        | "/wormation.v1.FlowService/ListFlowIconChoices"
         | "/wormation.v1.FlowService/GetFlow"
         | "/wormation.v1.FlowService/GetFlowTriggers"
         | "/wormation.v1.FlowService/PreviewFlowPurge"
@@ -139,6 +140,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/MoveFlow"
         | "/wormation.v1.FlowService/MoveFlows"
         | "/wormation.v1.FlowService/UpdateFlowTags"
+        | "/wormation.v1.FlowService/UpdateFlowIcon"
         | "/wormation.v1.FlowService/DeleteFlow"
         | "/wormation.v1.FlowService/ArchiveFlow"
         | "/wormation.v1.FlowService/RestoreArchivedFlow"
@@ -152,6 +154,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/RotateLegacyWebhookSecret" => scoped(Scope::FlowsWrite),
         "/wormation.v1.FlowService/PurgeArchivedFlows" => scoped(Scope::FlowsPurge),
         "/wormation.v1.TableService/ListTables"
+        | "/wormation.v1.TableService/ListTableIconChoices"
         | "/wormation.v1.TableService/GetTable"
         | "/wormation.v1.TableService/ListRows"
         | "/wormation.v1.TableService/ListRowsWithFilterGroup"
@@ -334,6 +337,34 @@ pub fn tenant<T>(request: &tonic::Request<T>) -> Result<Uuid, Status> {
 mod tests {
     use super::*;
     use wormation_auth::{ApiToken, Role};
+
+    #[test]
+    fn resource_icon_read_and_write_scopes_are_independent() {
+        let flows = "/wormation.v1.FlowService/ListFlowIconChoices";
+        let tables = "/wormation.v1.TableService/ListTableIconChoices";
+        let update = "/wormation.v1.FlowService/UpdateFlowIcon";
+        let mut principal = Principal {
+            user_id: Some(Uuid::new_v4()),
+            tenant_id: Uuid::new_v4(),
+            email: "reader@example.test".into(),
+            display_name: "Reader".into(),
+            api_token: None,
+            role: Role::Viewer,
+            super_admin: false,
+        };
+        assert!(permitted(flows, &principal));
+        assert!(permitted(tables, &principal));
+        assert!(!permitted(update, &principal));
+        principal.api_token = Some(ApiToken {
+            id: Uuid::new_v4(),
+            scopes: [Scope::FlowsWrite].into(),
+        });
+        assert!(!permitted(update, &principal));
+        principal.role = Role::Editor;
+        assert!(!permitted(flows, &principal));
+        assert!(!permitted(tables, &principal));
+        assert!(permitted(update, &principal));
+    }
 
     #[test]
     fn archived_workflow_purge_requires_its_own_scope() {

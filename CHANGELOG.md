@@ -6,10 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
 ### Added
 
 - Import flows with missing credentials as inactive drafts. Canvas warning triangles identify nodes that need configuration and explain what to fix.
-
 - Show Workflow Chat input fields before a run, load sample chat input in the editor, and set up per-conversation AI Agent memory in one click.
 - Add versioned skills and MCP tool discovery to **AI Agent**, with explicit tool bindings, on-demand instructions and tool details in the execution trace.
 - Let users permanently delete their own **Workflow Chat** conversations.
@@ -269,7 +270,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.8.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.9.0...main
+[0.9.0]: https://github.com/wormation/wormation/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wormation/wormation/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wormation/wormation/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wormation/wormation/releases/tag/v0.6.0

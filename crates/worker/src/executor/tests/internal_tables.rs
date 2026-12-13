@@ -156,6 +156,44 @@ async fn configured_table_fields_execute_literal_and_expression_writes_and_group
             ]
         );
     }
+    let copy = column(
+        &pool,
+        &self::table(&pool, "Destination").await,
+        "Approved",
+        Kind::Boolean,
+        None,
+    )
+    .await;
+    let approved = &copy.columns[0];
+    let migration = FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", json!({})),
+            node("source", KIND, json!({"tableId":id,"operation":"list"})),
+            node(
+                "map",
+                "core.mapFields",
+                json!({"version":1,"rules":[{"from":[table.columns[2].key],"to":[approved.key]}]}),
+            ),
+            node(
+                "destination",
+                KIND,
+                json!({"tableId":copy.table.id,"operation":"create","values":{
+                    (approved.id.to_string()): format!("{{{{ $json.{} }}}}", approved.key)
+                }}),
+            ),
+        ],
+        edges: vec![
+            Edge::new("start", "source"),
+            Edge::new("source", "map"),
+            Edge::new("map", "destination"),
+        ],
+    };
+    let copied = run(&migration, json!({})).await;
+    let rows = queue::port_items(&pool, TENANT, copied, "destination", MAIN)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|row| row[&approved.key] == false));
     let list = graph(
         json!({"tableId":id,"limit":1,"cursor":"{{ $json.cursor }}","filters":{
             "combinator":"and", "children":[

@@ -56,7 +56,7 @@ import { dataPolicies } from './dataPolicy'
 import { debugEntries, debugLogNames, edgeItems, failedNode, formatTime, LOG_NODE_TYPE, totalItems } from './runview'
 import { editorEnvironment } from './environment'
 import { type AssistantEntry, editorAssistant } from './assistant'
-import { mappingContext, type Table } from './fields/mapping'
+import { mappingContext, mappingNeighbors } from './fields/mapping'
 import { connectionAvailable, insertionPorts, sameConnection, splitEdge } from './connections'
 import { copyGraph, duplicateGraph, EditorHistory, layoutGraph, preservesTrigger } from './editorCommands'
 import { type Config, DRAG_TYPE, bypassPort, defaultConfig, hasRuntimePorts, inputPorts, outputPorts } from './schema'
@@ -102,25 +102,10 @@ const activating = ref(false)
 const nodes = ref<Node<NodeData>[]>([])
 const nodeWarnings = useNodeDiagnostics(nodes)
 const edges = ref<Edge<EdgeData>[]>([])
-provide(mappingContext, computed(() => {
-  const tables: Table[] = []
-  const unconfiguredOutputs: string[] = []
-  const downstream = new Set(edges.value.filter(edge => edge.source === selectedId.value).map(edge => edge.target))
-  const upstream = new Set(edges.value.filter(edge => edge.target === selectedId.value).map(edge => edge.source))
-  for (const node of nodes.value) {
-    if (!['integration.mysql', 'integration.mariadb', 'integration.postgres'].includes(node.data.type)) continue
-    const config = node.data.config
-    const name = node.data.name || node.id
-    if (upstream.has(node.id) && config.operation === 'select') {
-      tables.push({ id: node.id, name, config, direction: 'source' })
-    }
-    if (!downstream.has(node.id)) continue
-    if (config.operation === 'insert' || config.operation === 'upsert') {
-      tables.push({ id: node.id, name, config, direction: 'target' })
-    } else unconfiguredOutputs.push(name)
-  }
-  return { flowId: props.id, tables, unconfiguredOutputs }
-}))
+provide(mappingContext, computed(() => ({
+  flowId: props.id,
+  ...mappingNeighbors(selectedId.value, nodes.value, edges.value),
+})))
 const breakpoints = shallowRef(new Set<string>())
 const honorBreakpoints = ref(false)
 const markedNodeIds = computed(() => nodes.value.filter((node) => breakpoints.value.has(node.id)).map((node) => node.id))

@@ -70,6 +70,8 @@ export default {
       title: 'Map records between tables',
       id: 'map-fields',
       steps: [
+        'For internal tables, connect Internal Table (List rows or Get row) → Map Fields → Internal Table (Create row or Update row). Select a table on each node. Use the main output, not page. You can also use an external database on either side.',
+        'In Edit field mapping, choose Refresh from table under Source and Load target columns from a table under Target. Confirm each schema. After applying your rules, open the destination Internal Table and choose Use mapped fields. Existing values and clears are preserved. For Update row, supply the destination row ID.',
         'For database columns, connect the output of Map Fields directly to a PostgreSQL, MySQL or MariaDB node. Set that node to Insert row or Upsert row and select a table. Reopen Edit field mapping, choose Load target columns from a table and review the columns before choosing Use schema.',
         'Use schema brings the first target columns into view. Choose Add or load fields beside Target to refresh the table or add more fields.',
         'To preserve IDs, map id to id when the target shows DB default. Leave it unmapped to generate new IDs. Computed columns and PostgreSQL GENERATED ALWAYS identities are read-only.',

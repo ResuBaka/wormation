@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 
 import { errorMessage, tableClient } from '@/api/client'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { Config } from '@/flow/schema'
+import { internalBindings, mappingContext } from '@/flow/fields/mapping'
 import type { InternalTable, InternalTableSchema } from '@/gen/wormation/v1/table_pb'
 import { useAuthStore } from '@/stores/auth'
 import TableNodeFilters from '@/tables/TableNodeFilters.vue'
@@ -17,6 +18,11 @@ const model = defineModel<Config>({ required: true })
 const auth = useAuthStore()
 const tables = ref<InternalTable[]>()
 const schema = ref<InternalTableSchema>()
+const mapping = inject(mappingContext, undefined)
+const bindings = computed(() => {
+  const keys = mapping?.value.mappedKeys
+  return keys?.size && schema.value ? internalBindings(schema.value.columns, keys, model.value) : undefined
+})
 const listError = ref('')
 const schemaError = ref('')
 const operations = [
@@ -207,6 +213,23 @@ watch([tableId, () => auth.user?.tenantId], async ([id], _, onCleanup) => {
       />
     </template>
     <template v-if="schema && ['create', 'update'].includes(operation)">
+      <div
+        v-if="bindings"
+        class="space-y-1"
+      >
+        <Button
+          v-if="Object.keys(bindings).length"
+          size="sm"
+          variant="outline"
+          :disabled="readonly"
+          @click="set(bindings)"
+        >
+          Use mapped fields
+        </Button>
+        <p class="text-xs text-muted-foreground">
+          {{ Object.keys(bindings).length ? 'Fill matching fields from Map Fields. Existing values and clears are preserved.' : 'No unassigned fields match the output keys of Map Fields.' }}
+        </p>
+      </div>
       <div
         v-for="column in schema.columns"
         :key="column.id"

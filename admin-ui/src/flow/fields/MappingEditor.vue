@@ -15,6 +15,7 @@ const emit = defineEmits<{ apply: [Config] }>()
 const context = inject(mappingContext)
 const destinations = computed(() => context?.value.tables.filter(t => t.direction === 'target') ?? [])
 const missingSetup = computed(() => context?.value.unconfiguredOutputs?.join(', '))
+const missingInternal = computed(() => context?.value.unconfiguredInternal?.join(', '))
 const assistant = inject(editorAssistant)
 const page = inject(expressionInputPage)
 const samples = computed(() => page?.value?.nodeId === props.nodeId && page.value.runId === props.runId ? page.value.items.slice(0, 10) : [])
@@ -245,7 +246,7 @@ function sourceExample() {
 }
 function show(side: Side) {
   return fields.value[side].filter(f => {
-    if (!label(f.path).toLowerCase().includes(search.value[side].toLowerCase())) return false
+    if (!`${label(f.path)} ${f.displayName ?? ''}`.toLowerCase().includes(search.value[side].toLowerCase())) return false
     if (side === 'source') return true
     if (filter.value === 'Required') return f.required
     if (filter.value === 'Unmatched') return !targetRule(f) && !f.generated
@@ -326,7 +327,13 @@ function chooseTable(side: Side, event: Event) {
     v-if="!destinations.length && !open"
     class="text-xs text-muted-foreground"
   >
-    To load destination columns, connect the Map Fields output to a database node set to Insert row or Upsert row.
+    To load destination columns, connect the Map Fields output to Internal Table (Create row or Update row) or a database (Insert row or Upsert row).
+  </p>
+  <p
+    v-if="destinations.some(t => t.internal) && !open"
+    class="text-xs text-muted-foreground"
+  >
+    After applying the mapping, open the destination Internal Table and choose Use mapped fields.
   </p>
   <p
     v-if="!open && message"
@@ -475,21 +482,27 @@ function chooseTable(side: Side, event: Event) {
           </div>
           <details
             v-if="side === 'target' && showTargetSetup && !destinations.length"
-            :open="!fields.target.length || !!missingSetup"
+            :open="!fields.target.length || !!missingSetup || !!missingInternal"
             class="rounded-md bg-muted/60 p-2 text-xs leading-relaxed"
           >
             <summary class="font-medium text-foreground">
-              How to load database columns
+              How to load table columns
             </summary>
             <div class="my-1.5 flex items-center gap-1.5 font-medium">
               <Cable class="size-4 text-primary" /> Map Fields
               <ArrowRight class="size-3 text-muted-foreground" />
-              <Database class="size-4 text-primary" /> Database
+              <Database class="size-4 text-primary" /> Table
             </div>
             <p v-if="missingSetup">
               Set <strong>{{ missingSetup }}</strong> to <strong>Insert row</strong> or <strong>Upsert row</strong> and choose a table. Reopen this editor to load its columns.
             </p>
-            <p v-else>
+            <p v-if="missingInternal">
+              Set <strong>{{ missingInternal }}</strong> to <strong>Create row</strong> or <strong>Update row</strong> and choose an internal table.
+            </p>
+            <p v-if="!missingInternal && !missingSetup">
+              Connect the Map Fields output to <strong>Internal Table</strong> and select Create row or Update row.
+            </p>
+            <p v-if="!missingInternal && !missingSetup">
               To load columns, connect the <strong>Map Fields output</strong> to a PostgreSQL, MySQL or MariaDB node on the canvas. Choose <strong>Insert row</strong> or <strong>Upsert row</strong>, select a table, then reopen this editor.
             </p>
           </details>
@@ -497,7 +510,7 @@ function chooseTable(side: Side, event: Event) {
             v-else-if="side === 'target' && showTargetSetup"
             class="text-xs text-muted-foreground"
           >
-            Load columns from a connected database node or define your own fields below.
+            Load columns from a connected table or define your own fields below.
           </p>
           <select
             v-if="(side === 'source' || showTargetSetup) && context?.tables.some(t => t.direction === side)"
@@ -512,7 +525,7 @@ function chooseTable(side: Side, event: Event) {
               :key="t.id"
               :value="t.id"
             >
-              {{ t.name }} · {{ t.config.relation }}
+              {{ t.name }} · {{ t.internal ? 'Internal Table' : t.config.relation }}
             </option>
           </select>
           <TargetFields
@@ -604,7 +617,8 @@ function chooseTable(side: Side, event: Event) {
               @click="side === 'source' ? selected = field : connect(field)"
               @focus="side === 'target' && (focused = key(field.path))"
             >
-              <span>{{ label(field.path) }}{{ field.required ? ' *' : '' }}</span>
+              <span>{{ field.displayName || label(field.path) }}{{ field.required ? ' *' : '' }}</span>
+              <small v-if="field.displayName">{{ label(field.path) }}</small>
               <small>{{ field.conversion === 'copy' ? 'Source type' : field.type }} {{ field.generated ? (side === 'target' ? 'Read-only · generated by database' : 'Generated') : field.hasDefault ? 'DB default' : '' }}
                 {{ side === 'target' ? (targetRule(field) ? '✓' : matched.issues.get(key(field.path))) : '' }}</small>
             </button>

@@ -1,11 +1,68 @@
 import type { InjectionKey, Ref } from 'vue'
-import { credentialClient } from '@/api/client'
+import { credentialClient, tableClient } from '@/api/client'
+import { InternalColumnKind, type InternalColumn } from '@/gen/wormation/v1/table_pb'
 import type { Config } from '../schema'
 import { fieldSegment } from '../dataMapping'
 
-export type Field = { path: string[]; type: string; conversion?: string; required?: boolean; generated?: boolean; hasDefault?: boolean; nullable?: boolean }
-export type Table = { id: string; name: string; config: Config; direction: 'source' | 'target' }
-export const mappingContext: InjectionKey<Readonly<Ref<{ flowId: string; tables: Table[]; unconfiguredOutputs: string[] }>>> = Symbol('mapping')
+export type Field = { path: string[]; type: string; displayName?: string; conversion?: string; required?: boolean; generated?: boolean; hasDefault?: boolean; nullable?: boolean }
+export type Table = { id: string; name: string; config: Config; direction: 'source' | 'target'; internal?: boolean }
+export const mappingContext: InjectionKey<Readonly<Ref<{
+  flowId: string; tables: Table[]; unconfiguredOutputs: string[]; unconfiguredInternal: string[]; mappedKeys: Set<string>
+}>>> = Symbol('mapping')
+
+export function mappingNeighbors(
+  selected: string | undefined | null,
+  nodes: readonly { id: string; data: { name?: string; type: string; config: Config } }[],
+  edges: readonly { source: string; target: string; sourceHandle?: string | null }[],
+) {
+  const tables: Table[] = []
+  const unconfiguredOutputs: string[] = []
+  const unconfiguredInternal: string[] = []
+  const mappedKeys = new Set<string>()
+  const inputs = edges.filter(e => e.target === selected)
+  const upstream = new Set(inputs.filter(e => !e.sourceHandle || e.sourceHandle === 'main').map(e => e.source))
+  const downstream = new Set(edges.filter(e => e.source === selected && (!e.sourceHandle || e.sourceHandle === 'main')).map(e => e.target))
+  for (const { id, data } of nodes) {
+    const { type, config } = data
+    if (type === 'core.mapFields' && inputs.length === 1 && upstream.has(id) && Array.isArray(config.rules)) {
+      for (const rule of config.rules) {
+        if (isRule(rule) && rule.to.length === 1 && rule.to[0]) mappedKeys.add(rule.to[0])
+      }
+    }
+    const internal = type === 'core.internal_table'
+    if (!internal && !['integration.mysql', 'integration.mariadb', 'integration.postgres'].includes(type)) continue
+    const name = data.name || id
+    const operation = config.operation ?? (internal ? 'list' : 'select')
+    const readable = internal ? ['list', 'get', 'create', 'update'] : ['select']
+    const writable = internal ? ['create', 'update'] : ['insert', 'upsert']
+    if (upstream.has(id) && typeof operation === 'string' && readable.includes(operation)) {
+      tables.push({ id, name, config, internal, direction: 'source' })
+    }
+    if (!downstream.has(id)) continue
+    if (typeof operation === 'string' && writable.includes(operation)) {
+      tables.push({ id, name, config, internal, direction: 'target' })
+    } else if (internal) unconfiguredInternal.push(name)
+    else unconfiguredOutputs.push(name)
+  }
+  return { tables, unconfiguredOutputs, unconfiguredInternal, mappedKeys }
+}
+
+export function internalBindings(columns: readonly InternalColumn[], keys: ReadonlySet<string>, config: Config) {
+  const values = record(config.values) ? config.values : {}
+  const additions: Record<string, string> = {}
+  const patch: Config = {}
+  for (const column of columns) {
+    if (!keys.has(column.key) || Object.hasOwn(values, column.id)) continue
+    if (Array.isArray(config.clear) && config.clear.includes(column.id)) continue
+    additions[column.id] = `{{ $json${fieldSegment(column.key)} }}`
+  }
+  if (Object.keys(additions).length) patch.values = { ...values, ...additions }
+  if (config.operation === 'update') {
+    if (keys.has('id') && !config.rowId) patch.rowId = '{{ $json.id }}'
+    if (keys.has('revision') && config.revision == null) patch.revision = '{{ $json.revision }}'
+  }
+  return patch
+}
 export type Rule = { to: string[]; from?: string[]; expr?: string; literal?: unknown; type?: string; missing?: string; null?: string; fallback?: unknown }
 export type Candidate = { rule: Rule; reason: string; selected: boolean }
 export const casts = ['copy', 'string', 'integer', 'decimal-string', 'boolean']
@@ -18,6 +75,7 @@ export const record = (v: unknown): v is Record<string, unknown> => !!v && typeo
 const path = (v: unknown): v is string[] => Array.isArray(v) && !!v.length && v.every(p => typeof p === 'string' && !!p)
 export function isField(v: unknown): v is Field {
   return record(v) && path(v.path) && typeof v.type === 'string'
+    && (v.displayName === undefined || typeof v.displayName === 'string')
     && (v.conversion === undefined || (typeof v.conversion === 'string' && casts.includes(v.conversion)))
     && ['generated', 'required', 'hasDefault', 'nullable'].every(k => v[k] === undefined || typeof v[k] === 'boolean')
 }
@@ -53,6 +111,7 @@ function family(type: string) {
   return name
 }
 const normalized = (name: string) => name.toLowerCase().replace(/[_ -]/g, '')
+const matchName = (field: Field) => normalized(field.displayName || field.path.at(-1) || '')
 export function matchFields(sources: Field[], targets: Field[], rules: Rule[]) {
   const candidates: Candidate[] = []
   const issues = new Map<string, string>()
@@ -61,7 +120,7 @@ export function matchFields(sources: Field[], targets: Field[], rules: Rule[]) {
     const id = key(target.path)
     if (target.generated || used.has(id) || target.type === 'object') continue
     const exact = sources.filter(f => key(f.path) === id)
-    const near = sources.filter(f => normalized(f.path.at(-1) ?? '') === normalized(target.path.at(-1) ?? ''))
+    const near = sources.filter(f => matchName(f) === matchName(target))
     const sameParent = near.filter(f => key(f.path.slice(0,-1).map(normalized)) === key(target.path.slice(0,-1).map(normalized)))
     const matches = exact.length ? exact : sameParent.length ? sameParent : near
     if (matches.length > 1) { issues.set(id, 'Ambiguous'); continue }
@@ -93,6 +152,23 @@ export function aiCandidates(input: unknown, sources: Field[], targets: Field[])
 }
 
 export async function tableFields(table: Table, signal: AbortSignal): Promise<Field[]> {
+  if (table.internal) {
+    const { tableId, operation } = table.config
+    if (typeof tableId !== 'string' || !tableId) throw new Error(`Choose a table in ${table.name} first.`)
+    const { schema } = await tableClient.getTable({ tableId }, { signal })
+    if (!schema) throw new Error(`The table in ${table.name} is unavailable.`)
+    const fields: Field[] = []
+    if (table.direction === 'source' || operation === 'update') {
+      fields.push({ path: ['id'], type: 'uuid' }, { path: ['revision'], type: 'integer' })
+    }
+    for (const column of schema.columns) {
+      const type = column.spec && InternalColumnKind[column.spec.kind]?.toLowerCase()
+      if (!column.key || !type) throw new Error('Unsupported internal table column. Refresh the table schema.')
+      fields.push({ path: [column.key], displayName: column.spec?.name, type, nullable: true })
+    }
+    if (!fields.length) throw new Error('Add columns to the internal table first.')
+    return fields
+  }
   const { credential, namespace, relation } = table.config
   if (typeof credential !== 'string' || typeof namespace !== 'string' || typeof relation !== 'string') {
     throw new Error('Choose a credential, namespace and table in the database node first.')

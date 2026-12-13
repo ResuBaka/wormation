@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Load Internal Table columns on either side of Map Fields. Choose **Use mapped fields** on Create row or Update row to fill matching inputs while preserving existing assignments.
+
 ## [0.11.0] - 2026-12-13
 
 ### Added

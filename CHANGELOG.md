@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Discover plugin releases on GitHub or register a private HTTPS Git source. Preview exact packages, compare permissions and install versions side by side.
 - Set separate retention limits for successful and failed executions, saved revisions and snapshot storage. Automatic cleanup preserves execution statistics for the lifetime of the flow.
 - Pin built-in node behavior after a coordinated cutover. Preview draft upgrades, audit references and worker support with `node-versions`, and choose count-only logging with Log v2.
 - Publish standalone Rust (`wormation/plugin-hello-rust`), JavaScript (`wormation/plugin-hello-javascript`), and Python (`wormation/plugin-hello-python`) Hello World GitHub Template and example plugin repositories showcasing host-rendered editor fields, dynamic ports, host logging, and a dummy HTTP credential connected to Postman Echo, and update the developer documentation to reference them.

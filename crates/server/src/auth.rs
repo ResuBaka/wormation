@@ -215,6 +215,13 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         "/wormation.v1.RunService/DeleteRun" | "/wormation.v1.RunService/DeleteRuns" => {
             scoped(Scope::Admin)
         }
+        "/wormation.v1.PluginService/SearchPlugins"
+        | "/wormation.v1.PluginService/ListPluginSources"
+        | "/wormation.v1.PluginService/SavePluginSource"
+        | "/wormation.v1.PluginService/RemovePluginSource"
+        | "/wormation.v1.PluginService/FetchPlugin"
+        | "/wormation.v1.PluginService/GetPluginFetch"
+        | "/wormation.v1.PluginService/InstallPlugin" => session && scoped(Scope::Admin),
         "/wormation.v1.PluginService/ListPlugins"
         | "/wormation.v1.PluginService/UploadPlugin"
         | "/wormation.v1.PluginService/SetPluginActivation"
@@ -563,6 +570,13 @@ mod tests {
     #[test]
     fn tenant_profile_and_credential_changes_require_admin_sessions() {
         let paths = [
+            "/wormation.v1.PluginService/SearchPlugins",
+            "/wormation.v1.PluginService/ListPluginSources",
+            "/wormation.v1.PluginService/SavePluginSource",
+            "/wormation.v1.PluginService/RemovePluginSource",
+            "/wormation.v1.PluginService/FetchPlugin",
+            "/wormation.v1.PluginService/GetPluginFetch",
+            "/wormation.v1.PluginService/InstallPlugin",
             "/wormation.v1.TeamService/UpdateTenantProfile",
             "/wormation.v1.TeamService/SetTenantLogo",
             "/wormation.v1.TeamService/ListTenantIconChoices",

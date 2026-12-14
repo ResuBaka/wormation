@@ -10,6 +10,38 @@ several node types. A node declares its editor fields, input and output ports, a
 whether output ports depend on config. Execution receives JSON items by port and
 can return output items or suspend the run until an RFC 3339 timestamp.
 
+== Marketplace and private sources
+
+In *Admin settings → Plugins → Marketplace*, search GitHub using literal words.
+Public discovery uses the self-applied `wormation-plugin` repository topic.
+Check the publisher: the topic is not an endorsement and a tag does not prove which sources produced a binary.
+Search pages contain up to 20 results and are cached for ten minutes. GitHub rate limits apply.
+
+For example, publish `format-1.2.0.wormation-plugin` as the only plugin asset on
+the published `v1.2.0` release of `acme/format` with manifest ID `format` and version `1.2.0`.
+Use https://github.com/wormation/plugin-release-action[the release workflow] or attach the output of `plugin pack` yourself.
+Drafts and build metadata are excluded. Prereleases require explicit opt-in.
+
+Alternatively, commit `dist/plugin.wormation-plugin` as a regular file before tagging `v1.2.0`.
+In *Private sources → Add Git source* enter `Acme`, `https://git.example.org/acme/format.git`
+and `format`. Select an optional read-only HTTP Basic credential bound to
+`https://git.example.org` (use a read token as password), test access, save and refresh versions.
+This path uses HTTPS Git, even on GitHub. It never falls back to release assets or builds source.
+Changing credentials or removing a registration invalidates pending previews but leaves installed versions intact.
+
+Choose *Preview* on the exact tag. Compare signature, component and bundle hashes,
+exports and permissions. Confirm any source change and choose *Install version* within 15 minutes.
+Enable the new version separately in *Manage capabilities*. *Check for updates*
+uses only the recorded source. Replace the node in a draft, reconnect, test and publish.
+Roll back by republishing with the retained version. Execution uses local package bytes.
+
+Set `WORMATION_PLUGIN_DISCOVERY=false` on servers and workers to disable public discovery.
+Workers deny internal Git destinations unless listed as comma-separated exact HTTPS origins
+in `WORMATION_PLUGIN_GIT_ORIGINS`. Set `WORMATION_GIT_CA_FILE` to a trusted PEM certificate if needed.
+Fetches allow 60 seconds and 64 MiB total, including the shallow Git pack. Keep repositories small.
+The limits are 33 MiB per bundle, 16 KiB per manifest, 24 MiB per component, two concurrent fetches,
+four staged previews and 16 installed versions per tenant. Manual upload works offline.
+
 == Kinds of plugins
 
 Install a reusable custom node as a directory plugin or a tenant package.

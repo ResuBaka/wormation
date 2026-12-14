@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-pub use http::HttpOptions;
+pub use http::{HttpOptions, is_public};
 pub use shell::SHELL_KIND;
 
 use crate::{BuiltinOptions, MAIN, NodeDescriptor, Registry};

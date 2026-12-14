@@ -746,7 +746,7 @@ impl Resolve for PublicOnlyResolver {
     }
 }
 
-fn is_public(ip: IpAddr) -> bool {
+pub fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let [a, b, ..] = v4.octets();

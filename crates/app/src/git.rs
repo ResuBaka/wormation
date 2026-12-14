@@ -14,6 +14,7 @@ use wormation_db::Uuid;
 use wormation_engine::workflow_git as contract;
 use zeroize::Zeroizing;
 
+pub mod plugin;
 mod worktree;
 pub use worktree::{IndexEntry, TreeEntry};
 

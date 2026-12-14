@@ -4,6 +4,7 @@ const MAX_PACKAGES: i64 = 16;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Version {
+    pub provenance: Option<serde_json::Value>,
     pub package: String,
     pub version: String,
     pub digest: Vec<u8>,
@@ -18,7 +19,7 @@ pub struct Version {
 macro_rules! columns {
     () => {
         "package, version, digest, kinds, requested_hosts, approved_hosts,
-         requests_credential, allow_credential, enabled"
+         requests_credential, allow_credential, enabled, provenance"
     };
 }
 
@@ -70,6 +71,32 @@ pub enum UploadResult {
 
 pub async fn upload(pool: &PgPool, tenant: Uuid, manifest: Upload<'_>) -> Result<UploadResult> {
     let mut tx = pool.begin().await?;
+    let result = upload_in(&mut tx, tenant, manifest).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub async fn install(
+    db: &mut sqlx::PgConnection,
+    tenant: Uuid,
+    manifest: Upload<'_>,
+    hash: &[u8],
+    provenance: Option<&serde_json::Value>,
+) -> Result<UploadResult> {
+    let mut result = upload_in(db, tenant, manifest).await?;
+    if let UploadResult::Installed(row) = &mut result {
+        sqlx::query("UPDATE plugin_versions SET provenance=$4,manifest_hash=$5 WHERE tenant_id=$1 AND package=$2 AND version=$3")
+            .bind(tenant).bind(&row.package).bind(&row.version).bind(provenance).bind(hash).execute(db).await?;
+        row.provenance = provenance.cloned();
+    }
+    Ok(result)
+}
+
+async fn upload_in(
+    tx: &mut sqlx::PgConnection,
+    tenant: Uuid,
+    manifest: Upload<'_>,
+) -> Result<UploadResult> {
     sqlx::query("SELECT id FROM tenants WHERE id = $1 FOR NO KEY UPDATE")
         .bind(tenant)
         .fetch_one(&mut *tx)
@@ -104,7 +131,6 @@ pub async fn upload(pool: &PgPool, tenant: Uuid, manifest: Upload<'_>) -> Result
     .bind(manifest.component)
     .fetch_one(&mut *tx)
     .await?;
-    tx.commit().await?;
     Ok(UploadResult::Installed(installed))
 }
 

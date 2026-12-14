@@ -44,10 +44,58 @@ pub enum Command {
     },
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Serialize)]
 struct Bundle {
     manifest: Manifest,
     component: String,
+}
+
+pub fn decode_bundle(bytes: &[u8]) -> Result<(Manifest, Vec<u8>)> {
+    ensure!(
+        bytes.len() <= 33 * 1024 * 1024,
+        "plugin bundle exceeds 33 MiB"
+    );
+    ensure!(
+        !bytes.starts_with(b"version https://git-lfs.github.com/spec/"),
+        "publish the actual bundle, not a Git LFS pointer"
+    );
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct WireBundle<'a> {
+        #[serde(borrow)]
+        manifest: &'a serde_json::value::RawValue,
+        component: String,
+    }
+    let bundle: WireBundle = serde_json::from_slice(bytes).context("invalid plugin bundle")?;
+    ensure!(
+        bundle.manifest.get().len() <= 16 * 1024,
+        "plugin manifest exceeds 16 KiB"
+    );
+    ensure!(
+        bundle.component.len() <= 32 * 1024 * 1024,
+        "component exceeds 24 MiB"
+    );
+    let component = STANDARD.decode(bundle.component)?;
+    ensure!(
+        !component.is_empty() && component.len() <= 24 * 1024 * 1024,
+        "component must be 1 byte to 24 MiB"
+    );
+    Ok((serde_json::from_str(bundle.manifest.get())?, component))
+}
+
+#[test]
+fn reject_oversized_raw_manifest_and_pointers() {
+    let padded = format!(
+        r#"{{"manifest":{{"id":"a","version":"1.0.0","kinds":["a.b"]{}}},"component":"YQ=="}}"#,
+        " ".repeat(16384)
+    );
+    assert!(
+        decode_bundle(padded.as_bytes())
+            .unwrap_err()
+            .to_string()
+            .contains("16 KiB")
+    );
+    assert!(decode_bundle(b"version https://git-lfs.github.com/spec/v1\n").is_err());
 }
 
 pub async fn run(command: &Command) -> Result<()> {
@@ -100,10 +148,7 @@ fn pack(manifest: &Path, component: &Path, output: &Path, key: Option<&Path>) ->
 
 async fn test(file: &Path, items: &Path, config: Option<&Path>, kind: Option<&str>) -> Result<()> {
     let bytes = match file.extension().and_then(|ext| ext.to_str()) {
-        Some("wormation-plugin" | "rmplugin") => {
-            let bundle: Bundle = serde_json::from_slice(&std::fs::read(file)?)?;
-            STANDARD.decode(bundle.component)?
-        }
+        Some("wormation-plugin" | "rmplugin") => decode_bundle(&std::fs::read(file)?)?.1,
         _ => read_component(file)?,
     };
     let runtime = Runtime::new(Limits::default(), Default::default(), None)?;

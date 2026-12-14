@@ -24,6 +24,7 @@ use wormation_nodes::{
 
 pub mod cli;
 mod http;
+pub mod installer;
 pub mod tenant;
 
 wasmtime::component::bindgen!({

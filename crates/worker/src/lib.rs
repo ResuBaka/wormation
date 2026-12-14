@@ -6,6 +6,7 @@ mod executor;
 mod git_jobs;
 mod keys;
 mod managed;
+mod marketplace;
 mod registration;
 
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
@@ -295,6 +296,14 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
             network.clone(),
         ))
     });
+    let fetchers = [0, 1].map(|_| {
+        tokio::spawn(marketplace::run(
+            pool.clone(),
+            plugins.clone(),
+            credential_key.clone(),
+            services.clone(),
+        ))
+    });
     let git_jobs = tokio::spawn(git_jobs::run(
         pool.clone(),
         registry.clone(),
@@ -452,6 +461,9 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
     event_poller.abort();
     trigger_samples.abort();
     git_jobs.abort();
+    for task in fetchers {
+        task.abort();
+    }
     if let Some(task) = credential_jobs {
         task.abort();
     }

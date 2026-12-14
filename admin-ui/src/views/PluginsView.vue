@@ -10,10 +10,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useConfirm } from '@/composables/useConfirm'
 import type { PluginVersion } from '@/gen/wormation/v1/plugin_pb'
 import { useFlowStore } from '@/stores/flows'
+import PluginMarketplace from '@/components/PluginMarketplace.vue'
 
 const confirm = useConfirm()
 const flowStore = useFlowStore()
 const plugins = ref<PluginVersion[]>([])
+const marketplace = ref<InstanceType<typeof PluginMarketplace>>()
+const tab = ref('Installed')
 const fileInput = ref<HTMLInputElement>()
 const busy = ref(false)
 const editing = ref<PluginVersion>()
@@ -126,13 +129,22 @@ async function remove(plugin: PluginVersion) {
     >
       {{ error }}
     </p>
+    <PluginMarketplace
+      ref="marketplace"
+      v-model="tab"
+      :installed="plugins"
+      @installed="flowStore.descriptors = []; load()"
+    />
     <p
-      v-if="!plugins.length && !error"
+      v-if="tab === 'Installed' && !plugins.length && !error"
       class="text-sm text-muted-foreground"
     >
       No packages installed.
     </p>
-    <ul class="grid gap-3">
+    <ul
+      v-if="tab === 'Installed'"
+      class="grid gap-3"
+    >
       <li
         v-for="plugin in plugins"
         :key="`${plugin.package}@${plugin.version}`"
@@ -146,6 +158,14 @@ async function remove(plugin: PluginVersion) {
             </Badge>
           </div>
           <div class="flex gap-2">
+            <Button
+              v-if="plugin.origin"
+              size="sm"
+              variant="outline"
+              @click="marketplace?.updates(plugin.origin)"
+            >
+              Check for updates
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -167,6 +187,12 @@ async function remove(plugin: PluginVersion) {
         </div>
         <p class="mt-1 break-all font-mono text-xs text-muted-foreground">
           {{ plugin.digest }}
+        </p>
+        <p
+          v-if="plugin.origin"
+          class="break-all text-xs text-muted-foreground"
+        >
+          {{ plugin.origin.repository }} · {{ plugin.origin.tag }} · {{ plugin.origin.commit }} · {{ plugin.origin.signed ? 'Verified signature' : 'Unsigned' }} · Bundle SHA-256: {{ plugin.origin.bundleDigest }}
         </p>
       </li>
     </ul>

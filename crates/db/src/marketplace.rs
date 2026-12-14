@@ -1,0 +1,230 @@
+//! Tenant-scoped plugin sources and short-lived worker leases. A preview is
+//! the completed job itself: there is no mutable URL to follow at confirmation.
+use crate::{PgPool, Result, Uuid, team};
+use serde_json::{Value, json};
+use sqlx::PgConnection;
+
+#[derive(sqlx::FromRow)]
+pub struct Source {
+    pub id: Uuid,
+    pub name: String,
+    pub repository: String,
+    pub package: String,
+    pub credential_id: Option<Uuid>,
+    pub revision: i64,
+}
+
+pub async fn sources(pool: &PgPool, tenant: Uuid) -> Result<Vec<Source>> {
+    Ok(
+        sqlx::query_as("SELECT * FROM plugin_sources WHERE tenant_id=$1 ORDER BY name")
+            .bind(tenant)
+            .fetch_all(pool)
+            .await?,
+    )
+}
+
+pub async fn save(pool: &PgPool, tenant: Uuid, actor: Uuid, s: &Source) -> Result<Option<Uuid>> {
+    let mut tx = pool.begin().await?;
+    let id = if s.revision == 0 {
+        sqlx::query_scalar(
+            "INSERT INTO plugin_sources(tenant_id,name,repository,package,credential_id)
+            VALUES($1,$2,$3,$4,$5) RETURNING id",
+        )
+        .bind(tenant)
+        .bind(&s.name)
+        .bind(&s.repository)
+        .bind(&s.package)
+        .bind(s.credential_id)
+        .fetch_optional(&mut *tx)
+        .await?
+    } else {
+        sqlx::query_scalar("UPDATE plugin_sources SET credential_id=$3,revision=revision+1
+            WHERE tenant_id=$1 AND id=$2 AND revision=$4 AND repository=$5 AND package=$6 RETURNING id")
+            .bind(tenant).bind(s.id).bind(s.credential_id).bind(s.revision).bind(&s.repository)
+            .bind(&s.package).fetch_optional(&mut *tx).await?
+    };
+    if let Some(id) = id {
+        sqlx::query("DELETE FROM plugin_fetches WHERE tenant_id=$1 AND source_id=$2")
+            .bind(tenant)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        team::audit(
+            &mut *tx,
+            tenant,
+            Some(actor),
+            "plugin.source.save",
+            Some(id),
+            &json!({"revision":s.revision+1}),
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    Ok(id)
+}
+
+pub async fn remove(pool: &PgPool, tenant: Uuid, actor: Uuid, id: Uuid) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    let removed = sqlx::query("DELETE FROM plugin_sources WHERE tenant_id=$1 AND id=$2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+        > 0;
+    if removed {
+        team::audit(
+            &mut *tx,
+            tenant,
+            Some(actor),
+            "plugin.source.remove",
+            Some(id),
+            &json!({}),
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    Ok(removed)
+}
+
+pub async fn enqueue(
+    pool: &PgPool,
+    tenant: Uuid,
+    actor: Uuid,
+    source: Option<(Uuid, i64)>,
+    request: Value,
+) -> Result<Option<Uuid>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT id FROM tenants WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(tenant)
+        .execute(&mut *tx)
+        .await?;
+    let id=sqlx::query_scalar("INSERT INTO plugin_fetches(tenant_id,actor_id,source_id,source_revision,request)
+        SELECT $1,$2,$3,$4,$5 WHERE ($3::uuid IS NULL OR EXISTS(
+            SELECT FROM plugin_sources WHERE tenant_id=$1 AND id=$3 AND revision=$4 FOR SHARE))
+        AND (SELECT count(*) FROM plugin_fetches WHERE tenant_id=$1 AND expires_at>now() AND result IS NULL AND error IS NULL)<8
+        RETURNING id").bind(tenant).bind(actor).bind(source.map(|s|s.0)).bind(source.map(|s|s.1))
+        .bind(request).fetch_optional(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Claim {
+    pub tenant_id: Uuid,
+    pub id: Uuid,
+    pub lease: Uuid,
+    pub request: Value,
+    pub source_id: Option<Uuid>,
+    pub source_revision: Option<i64>,
+}
+
+pub async fn claim(pool: &PgPool) -> Result<Option<Claim>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM plugin_fetches WHERE (tenant_id,id) IN
+        (SELECT tenant_id,id FROM plugin_fetches WHERE expires_at<=now() ORDER BY expires_at LIMIT 16 FOR UPDATE SKIP LOCKED)")
+        .execute(&mut *tx).await?;
+    let tenant:Option<Uuid>=sqlx::query_scalar("SELECT t.id FROM tenants t JOIN plugin_fetches j ON t.id=j.tenant_id
+        JOIN memberships m ON m.tenant_id=j.tenant_id AND m.user_id=j.actor_id AND m.role IN ('owner','admin')
+        WHERE j.result IS NULL AND j.error IS NULL AND j.expires_at>now() AND (j.lease_until IS NULL OR j.lease_until<=now())
+        AND (SELECT count(*) FROM plugin_fetches f WHERE f.tenant_id=t.id AND f.lease_until>now())<2
+        ORDER BY j.created_at LIMIT 1 FOR NO KEY UPDATE OF t SKIP LOCKED").fetch_optional(&mut *tx).await?;
+    let job = if let Some(tenant) = tenant {
+        sqlx::query_as("UPDATE plugin_fetches SET lease=gen_random_uuid(),lease_until=now()+interval '75 seconds'
+            WHERE tenant_id=$1 AND id=(SELECT id FROM plugin_fetches f WHERE tenant_id=$1 AND result IS NULL
+            AND EXISTS (SELECT FROM memberships m WHERE m.tenant_id=f.tenant_id AND m.user_id=f.actor_id AND m.role IN ('owner','admin'))
+            AND error IS NULL AND expires_at>now() AND (lease_until IS NULL OR lease_until<=now())
+            ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+            AND (SELECT count(*) FROM plugin_fetches WHERE tenant_id=$1 AND lease_until>now())<2
+            RETURNING tenant_id,id,lease,request,source_id,source_revision").bind(tenant).fetch_optional(&mut *tx).await?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok(job)
+}
+
+pub async fn finish(
+    pool: &PgPool,
+    c: &Claim,
+    result: Option<Value>,
+    bundle: Option<&[u8]>,
+    error: Option<&str>,
+) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    let mut failure = error;
+    if bundle.is_some() {
+        sqlx::query("SELECT id FROM tenants WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(c.tenant_id)
+            .execute(&mut *tx)
+            .await?;
+        if sqlx::query_scalar::<_,i64>("SELECT count(*) FROM plugin_fetches WHERE tenant_id=$1 AND bundle IS NOT NULL AND expires_at>now()")
+            .bind(c.tenant_id).fetch_one(&mut *tx).await?>=4{
+            failure=Some("Four previews already staged. Install one or wait for expiry.");
+        }
+    }
+    let changed=sqlx::query("UPDATE plugin_fetches j SET lease=NULL,lease_until=NULL,result=$4,bundle=$5,error=$6,
+        expires_at=now()+interval '15 minutes' WHERE tenant_id=$1 AND id=$2 AND lease=$3 AND lease_until>now()
+        AND expires_at>now() AND (source_id IS NULL OR EXISTS (SELECT FROM plugin_sources s
+            WHERE s.tenant_id=j.tenant_id AND s.id=j.source_id AND s.revision=j.source_revision))")
+        .bind(c.tenant_id).bind(c.id).bind(c.lease).bind(result.filter(|_|failure.is_none()))
+        .bind(bundle.filter(|_|failure.is_none())).bind(failure).execute(&mut *tx).await?.rows_affected()>0;
+    tx.commit().await?;
+    Ok(changed)
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Job {
+    pub result: Option<Value>,
+    pub error: Option<String>,
+    pub source_id: Option<Uuid>,
+    pub source_revision: Option<i64>,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn job(pool: &PgPool, tenant: Uuid, actor: Uuid, id: Uuid) -> Result<Option<Job>> {
+    Ok(sqlx::query_as(
+        "SELECT result,error,expires_at,source_id,source_revision FROM plugin_fetches
+        WHERE tenant_id=$1 AND actor_id=$2 AND id=$3 AND expires_at>now()",
+    )
+    .bind(tenant)
+    .bind(actor)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?)
+}
+
+pub async fn staged(
+    pool: &PgPool,
+    tenant: Uuid,
+    actor: Uuid,
+    id: Uuid,
+) -> Result<Option<(Value, Vec<u8>)>> {
+    Ok(sqlx::query_as(
+        "SELECT result,bundle FROM plugin_fetches WHERE tenant_id=$1 AND actor_id=$2
+        AND id=$3 AND expires_at>now() AND bundle IS NOT NULL",
+    )
+    .bind(tenant)
+    .bind(actor)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?)
+}
+
+pub async fn consume(
+    db: &mut PgConnection,
+    tenant: Uuid,
+    actor: Uuid,
+    id: Uuid,
+    result: &Value,
+    hash: &[u8],
+) -> Result<bool> {
+    // Same lock order as credential rotation: source before preview.
+    sqlx::query("SELECT s.id FROM plugin_sources s JOIN plugin_fetches j ON s.tenant_id=j.tenant_id AND s.id=j.source_id
+        WHERE j.tenant_id=$1 AND j.id=$2 AND j.actor_id=$3 FOR SHARE OF s")
+        .bind(tenant).bind(id).bind(actor).execute(&mut *db).await?;
+    Ok(sqlx::query("DELETE FROM plugin_fetches j WHERE tenant_id=$1 AND actor_id=$2 AND id=$3
+        AND result=$4 AND sha256(bundle)=$5 AND expires_at>clock_timestamp() AND (source_id IS NULL OR EXISTS (
+          SELECT FROM plugin_sources s WHERE s.tenant_id=j.tenant_id AND s.id=j.source_id AND s.revision=j.source_revision))")
+        .bind(tenant).bind(actor).bind(id).bind(result).bind(hash).execute(db).await?.rows_affected()>0)
+}

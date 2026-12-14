@@ -1,0 +1,597 @@
+//! Anonymous GitHub discovery and immutable release selections. The only
+//! process-wide cache contains public search results, never tenant data.
+use anyhow::{Context, Result, bail, ensure};
+use reqwest::{Client, Response, Url};
+use semver::Version;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    net::IpAddr,
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+pub const BUNDLE: usize = 33 * 1024 * 1024;
+const API: &str = "https://api.github.com";
+const TOPIC: &str = "wormation-plugin";
+pub const BUDGET: usize = 64 * 1024 * 1024;
+
+pub fn public_enabled() -> bool {
+    !matches!(
+        std::env::var("WORMATION_PLUGIN_DISCOVERY").as_deref(),
+        Ok("false" | "0")
+    )
+}
+
+pub fn identifier(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+pub fn repo_name(repo: &str) -> bool {
+    let Some((owner, name)) = repo.split_once('/') else {
+        return false;
+    };
+    identifier(owner)
+        && !name.is_empty()
+        && name.len() <= 100
+        && !matches!(name, "." | "..")
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Release {
+    pub repository: String,
+    pub repository_id: u64,
+    pub release_id: u64,
+    pub asset_id: u64,
+    pub package: String,
+    pub tag: String,
+    pub commit: String,
+    pub size: usize,
+    pub digest: Option<String>,
+    pub prerelease: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Task {
+    Github {
+        repository: String,
+        id: u64,
+        prerelease: bool,
+        page: u32,
+    },
+    Git {
+        prerelease: bool,
+        page: u32,
+    },
+    Test {
+        url: String,
+        credential: Option<wormation_db::Uuid>,
+    },
+    Preview(Release),
+}
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct Listing {
+    pub releases: Vec<Release>,
+    pub warnings: Vec<String>,
+    pub more: bool,
+}
+
+pub fn version(tag: &str) -> Option<Version> {
+    let text = tag.strip_prefix('v')?;
+    let v = Version::parse(text).ok()?;
+    (text.len() <= 64 && v.to_string() == text).then_some(v)
+}
+
+pub fn page(
+    mut releases: Vec<Release>,
+    mut warnings: Vec<String>,
+    prerelease: bool,
+    page: u32,
+) -> Listing {
+    releases.retain(|r| !r.prerelease || prerelease);
+    releases.sort_by_cached_key(|r| std::cmp::Reverse(version(&r.tag)));
+    let start = page as usize * 20;
+    let more = releases.len() > start + 20;
+    warnings.truncate(20);
+    Listing {
+        releases: releases.into_iter().skip(start).take(20).collect(),
+        warnings,
+        more,
+    }
+}
+
+// Pin a vetted address in the TLS client, including for the Git smart HTTP
+// transport. Do not let a proxy or second DNS resolution change the peer.
+pub async fn client(url: &Url, git: bool) -> Result<Client> {
+    ensure!(
+        url.scheme() == "https" && url.username().is_empty() && url.password().is_none(),
+        "Expected HTTPS without credentials"
+    );
+    let host = url
+        .host_str()
+        .context("missing host")?
+        .trim_matches(['[', ']']);
+    let internal = git
+        && std::env::var("WORMATION_PLUGIN_GIT_ORIGINS")
+            .unwrap_or_default()
+            .split(',')
+            .any(|entry| entry.trim() == url.origin().ascii_serialization());
+    let address = tokio::net::lookup_host((host, url.port_or_known_default().unwrap_or(443)))
+        .await?
+        .find(|a| internal || public_address(a.ip()))
+        .context("Destination blocked; check plugin Git origins")?;
+    let mut builder = Client::builder()
+        .user_agent("Wormation-plugin-marketplace")
+        .no_proxy()
+        .no_gzip()
+        .redirect(reqwest::redirect::Policy::none())
+        .https_only(true)
+        .resolve(host, address)
+        .timeout(Duration::from_secs(40));
+    if git && let Some(file) = std::env::var_os("WORMATION_GIT_CA_FILE") {
+        builder =
+            builder.add_root_certificate(reqwest::Certificate::from_pem(&std::fs::read(file)?)?);
+    }
+    Ok(builder.build()?)
+}
+
+fn public_address(ip: IpAddr) -> bool {
+    wormation_nodes::is_public(ip)
+        && match ip {
+            IpAddr::V4(v) => v.octets()[0] < 224 && !v.octets().starts_with(&[192, 0, 0]),
+            IpAddr::V6(v) => {
+                v.segments()[0] & 0xe000 == 0x2000
+                    && v.segments()[0] != 0x2002
+                    && !(v.segments()[0] == 0x2001
+                        && (v.segments()[1] < 0x200 || v.segments()[1] == 0xdb8))
+            }
+        }
+}
+
+pub async fn limited(mut response: Response, limit: usize, budget: &mut usize) -> Result<Vec<u8>> {
+    ensure!(response.status().is_success(), "Source request failed");
+    let max = limit.min(*budget);
+    ensure!(
+        response.content_length().is_none_or(|n| n <= max as u64),
+        "Transfer exceeds allowed size"
+    );
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        ensure!(
+            bytes.len() + chunk.len() <= max,
+            "Transfer exceeds allowed size"
+        );
+        *budget -= chunk.len();
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+#[derive(Clone)]
+pub struct Search {
+    pub repos: Vec<(u64, String, String)>,
+    pub partial: bool,
+    pub more: bool,
+}
+
+type Cache = HashMap<String, (Instant, Search)>;
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
+static RETRY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+use std::sync::atomic::Ordering::Relaxed;
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn retry(headers: &reqwest::header::HeaderMap, time: u64) -> u64 {
+    let number = |key: &str| headers.get(key)?.to_str().ok()?.parse::<u64>().ok();
+    number("retry-after")
+        .map(|seconds| time.saturating_add(seconds))
+        .or_else(|| number("x-ratelimit-reset"))
+        .filter(|t| *t > time)
+        .unwrap_or(time + 60)
+}
+
+async fn request(url: Url, asset: bool) -> Result<Response> {
+    ensure!(public_enabled(), "Public plugin discovery is disabled");
+    let until = RETRY.load(Relaxed);
+    ensure!(
+        until <= now(),
+        "GitHub rate limit. Retry in {} seconds",
+        until.saturating_sub(now())
+    );
+    let response = client(&url, false)
+        .await?
+        .get(url)
+        .header(
+            "Accept",
+            if asset {
+                "application/octet-stream"
+            } else {
+                "application/vnd.github+json"
+            },
+        )
+        .send()
+        .await?;
+    if matches!(response.status().as_u16(), 403 | 429) {
+        let time = now();
+        let until = retry(response.headers(), time);
+        RETRY.fetch_max(until, Relaxed);
+        bail!("GitHub rate limit. Retry in {} seconds", until - time);
+    }
+    Ok(response)
+}
+
+async fn metadata(path: &str, budget: &mut usize) -> Result<(Value, bool)> {
+    let response = request(Url::parse(&format!("{API}/{path}"))?, false).await?;
+    let more = response
+        .headers()
+        .get("link")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|s| s.contains("rel=\"next\""));
+    let bytes = limited(response, 8 * 1024 * 1024, budget).await?;
+    Ok((serde_json::from_slice(&bytes)?, more))
+}
+
+fn eligible(repo: &Value) -> bool {
+    repo["private"] == false
+        && repo["archived"] == false
+        && repo["fork"] == false
+        && repo["visibility"] == "public"
+        && repo["topics"]
+            .as_array()
+            .is_some_and(|topics| topics.iter().any(|v| v == TOPIC))
+        && repo["full_name"].as_str().is_some_and(repo_name)
+}
+
+pub async fn search(query: &str, page: u32) -> Result<Search> {
+    ensure!(public_enabled(), "Public plugin discovery is disabled");
+    ensure!(
+        page < 50
+            && query.len() <= 100
+            && query
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b" ._-".contains(&c))
+            && query
+                .split_whitespace()
+                .all(|t| !t.starts_with('-') && !matches!(t, "AND" | "OR" | "NOT")),
+        "Use literal search terms and pages 1–50"
+    );
+    let key = format!("{page}:{query}");
+    if let Some((time, results)) = CACHE.lock().unwrap().get(&key)
+        && time.elapsed() < Duration::from_secs(600)
+    {
+        return Ok(results.clone());
+    }
+    let terms = query.split_whitespace().collect::<Vec<_>>().join("+");
+    let mut budget = BUDGET;
+    let (body,more)=metadata(&format!("search/repositories?q=topic:wormation-plugin+is:public+archived:false+fork:false+{terms}&per_page=20&page={}",page+1),&mut budget).await?;
+    let result = search_results(&body, more, page)?;
+    let mut cache = CACHE.lock().unwrap();
+    if cache.len() >= 128 {
+        cache.clear();
+    }
+    cache.insert(key, (Instant::now(), result.clone()));
+    Ok(result)
+}
+
+fn search_results(body: &Value, more: bool, page: u32) -> Result<Search> {
+    let repos = body["items"]
+        .as_array()
+        .context("Unavailable search results")?
+        .iter()
+        .filter(|v| eligible(v))
+        .take(20)
+        .filter_map(|v| {
+            Some((
+                v["id"].as_u64()?,
+                v["full_name"].as_str()?.into(),
+                v["description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(500)
+                    .collect(),
+            ))
+        })
+        .collect();
+    let result = Search {
+        repos,
+        partial: body["incomplete_results"] == true
+            || body["total_count"].as_u64().unwrap_or_default() > 1000,
+        more: more && page < 49,
+    };
+    Ok(result)
+}
+
+fn release(repo: &str, id: u64, data: &Value) -> Option<Release> {
+    if data["draft"] != false || data["published_at"].as_str()?.is_empty() {
+        return None;
+    }
+    let tag = data["tag_name"].as_str()?;
+    let v = version(tag)?;
+    if !v.build.is_empty() {
+        return None;
+    }
+    let mut assets = data["assets"].as_array()?.iter().filter(|a| {
+        a["name"]
+            .as_str()
+            .is_some_and(|s| s.ends_with(".wormation-plugin"))
+    });
+    let asset = assets.next()?;
+    let package = asset["name"]
+        .as_str()?
+        .strip_suffix(&format!("-{v}.wormation-plugin"))?;
+    let size = usize::try_from(asset["size"].as_u64()?).ok()?;
+    if assets.next().is_some()
+        || asset["state"] != "uploaded"
+        || !identifier(package)
+        || !(1..=BUNDLE).contains(&size)
+    {
+        return None;
+    }
+    let digest = asset["digest"].as_str().map(String::from);
+    if digest.as_ref().is_some_and(|d| {
+        d.strip_prefix("sha256:")
+            .is_none_or(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) {
+        return None;
+    }
+    Some(Release {
+        repository: repo.into(),
+        repository_id: id,
+        release_id: data["id"].as_u64()?,
+        asset_id: asset["id"].as_u64()?,
+        package: package.into(),
+        tag: tag.into(),
+        size,
+        digest,
+        prerelease: data["prerelease"].as_bool()? || !v.pre.is_empty(),
+        commit: String::new(),
+    })
+}
+
+async fn verify_repo(repo: &str, id: u64, budget: &mut usize) -> Result<()> {
+    ensure!(repo_name(repo), "Invalid repository");
+    let (data, _) = metadata(&format!("repos/{repo}"), budget).await?;
+    ensure!(
+        eligible(&data) && data["id"] == id && data["full_name"] == repo,
+        "Repository changed or is no longer eligible"
+    );
+    Ok(())
+}
+
+async fn resolve(repo: &str, tag: &str, budget: &mut usize) -> Result<String> {
+    ensure!(version(tag).is_some(), "Invalid tag");
+    let mut path = format!("repos/{repo}/git/ref/tags/{tag}");
+    for _ in 0..6 {
+        let (data, _) = metadata(&path, budget).await?;
+        let obj = &data["object"];
+        let sha = obj["sha"].as_str().context("Tag missing")?;
+        ensure!(
+            sha.len() == 40 && sha.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid commit"
+        );
+        if obj["type"] == "commit" {
+            return Ok(sha.into());
+        }
+        ensure!(obj["type"] == "tag", "Tag does not reference a commit");
+        path = format!("repos/{repo}/git/tags/{sha}");
+    }
+    bail!("Too many nested tags")
+}
+
+pub async fn releases(repo: &str, id: u64, include: bool, index: u32) -> Result<Listing> {
+    let mut budget = BUDGET;
+    verify_repo(repo, id, &mut budget).await?;
+    let mut items = Vec::new();
+    let mut warnings = Vec::new();
+    for n in 1..=10 {
+        let (data, more) = metadata(
+            &format!("repos/{repo}/releases?per_page=100&page={n}"),
+            &mut budget,
+        )
+        .await?;
+        for row in data.as_array().context("Release listing unavailable")? {
+            if row["draft"] == true || row["published_at"].is_null() {
+                continue;
+            }
+            if let Some(candidate) = release(repo, id, row) {
+                items.push(candidate);
+            } else {
+                warnings.push(format!("{}: publish one uploaded <package>-<SemVer>.wormation-plugin asset (≤33 MiB) at a canonical v<SemVer> tag.",row["tag_name"].as_str().unwrap_or("?").chars().take(70).collect::<String>()));
+            }
+        }
+        if !more {
+            break;
+        }
+        if n == 10 {
+            warnings.insert(0, "Truncated after 1,000 GitHub releases.".into());
+        }
+    }
+    if let Some(first) = items.first()
+        && items.iter().any(|r| r.package != first.package)
+    {
+        warnings.insert(
+            0,
+            "Conflicting package IDs. Publish one package per repository.".into(),
+        );
+        items.clear();
+    }
+    let mut listing = page(items, warnings, include, index);
+    for item in &mut listing.releases {
+        item.commit = resolve(repo, &item.tag, &mut budget).await?;
+    }
+    Ok(listing)
+}
+
+fn approved(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(
+            url.host_str(),
+            Some(
+                "release-assets.githubusercontent.com"
+                    | "objects.githubusercontent.com"
+                    | "github-releases.githubusercontent.com"
+            )
+        )
+}
+
+pub async fn download(selected: &Release) -> Result<Vec<u8>> {
+    let mut budget = BUDGET;
+    let repo = &selected.repository;
+    verify_repo(repo, selected.repository_id, &mut budget).await?;
+    let (data, _) = metadata(
+        &format!("repos/{repo}/releases/{}", selected.release_id),
+        &mut budget,
+    )
+    .await?;
+    let mut current =
+        release(repo, selected.repository_id, &data).context("Release removed or invalid")?;
+    current.commit = resolve(repo, &current.tag, &mut budget).await?;
+    ensure!(
+        &current == selected,
+        "Release or tag changed; refresh versions"
+    );
+    let mut response = request(
+        Url::parse(&format!(
+            "{API}/repos/{repo}/releases/assets/{}",
+            selected.asset_id
+        ))?,
+        true,
+    )
+    .await?;
+    for _ in 0..3 {
+        if !response.status().is_redirection() {
+            break;
+        }
+        let url = Url::parse(
+            response
+                .headers()
+                .get("location")
+                .context("Missing redirect")?
+                .to_str()?,
+        )?;
+        ensure!(approved(&url), "Unapproved asset redirect");
+        response = client(&url, false).await?.get(url).send().await?;
+    }
+    let bytes = limited(response, selected.size, &mut budget).await?;
+    verify_asset(selected, &bytes)?;
+    Ok(bytes)
+}
+
+fn verify_asset(selected: &Release, bytes: &[u8]) -> Result<()> {
+    ensure!(
+        bytes.len() == selected.size
+            && selected
+                .digest
+                .as_ref()
+                .is_none_or(|d| d == &format!("sha256:{}", hex::encode(Sha256::digest(bytes)))),
+        "Release size or checksum changed"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn search_filters_and_bounds_pages() {
+        let valid = json!({"full_name":"a/b","topics":[TOPIC],"private":false,"visibility":"public","fork":false,"archived":false,"id":2});
+        let mut items = vec![];
+        for field in ["topics", "private", "visibility", "fork", "archived"] {
+            let mut item = valid.clone();
+            item[field] = Value::Null;
+            items.push(item);
+        }
+        items.push(valid);
+        let data = json!({"items":items,"incomplete_results":true});
+        let response = search_results(&data, true, 0).unwrap();
+        assert_eq!(response.repos.len(), 1);
+        assert!(response.partial && response.more);
+        assert!(!search_results(&data, true, 49).unwrap().more);
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("retry-after", "72".parse().unwrap());
+        assert_eq!(retry(&headers, 100), 172);
+    }
+
+    fn fixture(v: &str) -> Value {
+        json!({"tag_name":format!("v{v}"),"id":1,"draft":false,"prerelease":false,"published_at":"today",
+            "assets":[{"name":format!("my-format-{v}.wormation-plugin"),"id":9,"state":"uploaded","size":3},{"name":"SHA256SUMS"}]})
+    }
+
+    #[test]
+    fn exact_release_selection() {
+        let parse = |data: &Value| release("a/b", 2, data);
+        let mut row = fixture("1.10.0");
+        let mut selected = parse(&row).unwrap();
+        assert_eq!(selected.package, "my-format");
+        let candidates = vec![
+            parse(&fixture("1.9.0")).unwrap(),
+            parse(&fixture("2.0.0-rc.1")).unwrap(),
+            selected.clone(),
+        ];
+        assert_eq!(
+            page(candidates.clone(), vec![], false, 0).releases[0],
+            selected
+        );
+        assert_eq!(
+            page(candidates, vec![], true, 0).releases[0].tag,
+            "v2.0.0-rc.1"
+        );
+        assert!(parse(&fixture("1.2.3+build")).is_none());
+        assert!(parse(&Value::Null).is_none());
+        row["draft"] = json!(true);
+        assert!(parse(&row).is_none());
+        row["draft"] = json!(false);
+        row["assets"][1] = row["assets"][0].clone();
+        assert!(parse(&row).is_none());
+        selected.digest = Some(format!("sha256:{}", hex::encode(Sha256::digest(b"abc"))));
+        assert!(verify_asset(&selected, b"abc").is_ok());
+        assert!(verify_asset(&selected, b"abd").is_err());
+        assert!(verify_asset(&selected, b"ab").is_err());
+    }
+
+    #[test]
+    fn only_public_https_asset_hosts() {
+        for raw in [
+            "127.0.0.1",
+            "::1",
+            "::ffff:10.1.1.1",
+            "169.254.169.254",
+            "fc00::1",
+            "192.168.0.9",
+        ] {
+            assert!(!public_address(raw.parse().unwrap()));
+        }
+        assert!(approved(
+            &Url::parse("https://release-assets.githubusercontent.com/file").unwrap()
+        ));
+        for raw in [
+            "http://objects.githubusercontent.com",
+            "https://objects.githubusercontent.com.invalid",
+            "https://user@objects.githubusercontent.com",
+            "https://localhost",
+        ] {
+            assert!(!approved(&Url::parse(raw).unwrap()));
+        }
+    }
+}

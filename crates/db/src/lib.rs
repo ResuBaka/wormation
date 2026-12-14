@@ -21,6 +21,7 @@ pub mod git_sync;
 pub mod internal_tables;
 pub mod lineage;
 pub mod maintenance;
+pub mod marketplace;
 pub mod mcp_oauth;
 pub mod mcp_workflows;
 pub mod oauth_apps;

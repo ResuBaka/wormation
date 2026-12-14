@@ -27,7 +27,7 @@ pub use builtin::http_auth::{
 };
 pub use builtin::mapping::preview_mapping;
 pub use builtin::parsers::preview_document;
-pub use builtin::{HttpOptions, SHELL_KIND};
+pub use builtin::{HttpOptions, SHELL_KIND, is_public};
 pub use parameters::{execute_with_parameters, has_parameter_expressions, parameter_input_port};
 pub use wormation_engine::MAIN_PORT as MAIN;
 

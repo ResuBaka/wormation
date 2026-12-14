@@ -3,6 +3,13 @@ syntax = "proto3";
 package wormation.v1;
 
 service PluginService {
+  rpc SearchPlugins(SearchPluginsRequest) returns (SearchPluginsResponse);
+  rpc ListPluginSources(ListPluginSourcesRequest) returns (ListPluginSourcesResponse);
+  rpc SavePluginSource(SavePluginSourceRequest) returns (SavePluginSourceResponse);
+  rpc RemovePluginSource(RemovePluginSourceRequest) returns (RemovePluginSourceResponse);
+  rpc FetchPlugin(FetchPluginRequest) returns (FetchPluginResponse);
+  rpc GetPluginFetch(GetPluginFetchRequest) returns (GetPluginFetchResponse);
+  rpc InstallPlugin(InstallPluginRequest) returns (InstallPluginResponse);
   rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
   rpc UploadPlugin(UploadPluginRequest) returns (UploadPluginResponse);
   rpc SetPluginActivation(SetPluginActivationRequest) returns (SetPluginActivationResponse);
@@ -19,7 +26,84 @@ message PluginVersion {
   bool requests_credential = 7;
   bool allow_credential = 8;
   bool enabled = 9;
+  PluginOrigin origin = 10;
 }
+
+message PluginOrigin {
+  string repository = 1;
+  uint64 repository_id = 2;
+  string source_id = 3;
+  string tag = 4;
+  string commit = 5;
+  uint64 release_id = 6;
+  uint64 asset_id = 7;
+  string bundle_digest = 8;
+  bool signed = 9;
+  string transport = 10;
+}
+message SearchPluginsRequest { string query = 1; uint32 page = 2; }
+message PluginRepository {
+  uint64 id = 1;
+  string name = 2;
+  string description = 3;
+  bool installed = 4;
+}
+message SearchPluginsResponse {
+  repeated PluginRepository repositories = 1;
+  bool partial = 2;
+  bool more = 3;
+}
+message PluginSource {
+  string id = 1;
+  string name = 2;
+  string repository = 3;
+  string package = 4;
+  string credential_id = 5;
+  int64 revision = 6;
+}
+message ListPluginSourcesRequest {}
+message ListPluginSourcesResponse {
+  repeated PluginSource sources = 1;
+  bool discovery_enabled = 2;
+}
+message SavePluginSourceRequest { PluginSource source = 1; }
+message SavePluginSourceResponse { string id = 1; }
+message RemovePluginSourceRequest { string id = 1; }
+message RemovePluginSourceResponse {}
+message PluginSelection { string listing_id = 1; uint32 index = 2; }
+message FetchPluginRequest {
+  oneof target {
+    PluginRepository github = 1;
+    string source_id = 2;
+    PluginSource test = 3;
+    PluginSelection preview = 4;
+  }
+  bool prerelease = 5;
+  uint32 page = 6;
+}
+message FetchPluginResponse { string id = 1; }
+message GetPluginFetchRequest { string id = 1; }
+message PluginRelease {
+  string tag = 1;
+  string package = 2;
+  string commit = 3;
+  bool prerelease = 4;
+}
+message GetPluginFetchResponse {
+  bool ready = 1;
+  string error = 2;
+  repeated PluginRelease releases = 3;
+  repeated string warnings = 4;
+  bool more = 5;
+  PluginVersion preview = 6;
+  string expires_at = 7;
+  bool source_change = 8;
+}
+message InstallPluginRequest {
+  string preview_id = 1;
+  bool accept_source_change = 2;
+}
+message InstallPluginResponse { PluginVersion plugin = 1; }
 
 message ListPluginsRequest {}
 

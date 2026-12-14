@@ -71,6 +71,10 @@ pub(crate) async fn audit(
     }
 }
 
+fn database_error(error: sqlx::Error) -> Status {
+    db_err(error.into())
+}
+
 fn db_err(err: DbError) -> Status {
     if matches!(err, DbError::InvalidErrorFlow) {
         return Status::invalid_argument(err.to_string());

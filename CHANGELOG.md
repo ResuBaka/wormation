@@ -6,10 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-14
+
 ### Added
 
 - Choose Valkey/Redis or Kafka for run dispatch and live status updates. System overview shows connectivity and pending dispatches; Workers flags mismatched backends.
-
 - Format sticky notes in Rich text or Markdown, choose a callout type and color, and resize notes directly on the canvas.
 - Installation administrators can check for newer releases in System overview or Changelog. The header flags security updates and withdrawn releases.
 - Choose a workspace after signing in to multiple tenants. Tenant administrators can add descriptions, tags, icons and logos to distinguish workspaces.
@@ -378,7 +379,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.14.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.15.0...main
+[0.15.0]: https://github.com/wormation/wormation/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/wormation/wormation/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/wormation/wormation/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/wormation/wormation/compare/v0.12.1...v0.13.0

@@ -9,7 +9,7 @@ impl Function {
             .map(|label| {
                 let choices: &'static [&'static str] =
                     match (self.name, label.trim_end_matches('?')) {
-                        ("add", "unit") => &[
+                        ("add" | "sub" | "plus" | "minus", "unit") => &[
                             "milliseconds",
                             "seconds",
                             "minutes",
@@ -63,13 +63,13 @@ impl Function {
         let args = match self.name {
             "now" | "uuid" => "",
             "today" => "\"Europe/Berlin\"",
-            "add" => "$now, -15, \"minutes\"",
+            "add" | "plus" | "sub" | "minus" => "$now, 15, \"minutes\"",
             "startOf" => "$now, \"week\", \"Europe/Berlin\"",
             "fromUnix" => "-1, \"milliseconds\"",
             "toUnix" | "toIso" | "parseDate" => "\"2024-02-29\"",
             "formatDate" => "$now, \"%Y-%m-%d\"",
             "addDays" => "$now, 1",
-            "diff" => "$now, $now.add(-2, \"hours\"), \"minutes\"",
+            "diff" => "$now, $now.sub(2, \"hours\"), \"minutes\"",
             "compact" => "[null, false, 0, null]",
             "chunk" => "[1, 2, 3], 2",
             "defaultIfEmpty" => "\"\", \"guest\"",
@@ -119,6 +119,65 @@ impl Function {
 mod tests {
     use crate::{CompiledExpression, FUNCTIONS, Scope, evaluate, render_at};
     use serde_json::{Value, json};
+
+    #[test]
+    fn date_shift_aliases() {
+        let scope = Scope::bare("", &Value::Null);
+        let now = "2026-01-01T00:05:00Z".parse().unwrap();
+        let eval = |s: &str| crate::evaluate_at(s, &scope, now);
+        for name in ["sub", "minus"] {
+            assert_eq!(
+                eval(&format!("$now.{name}(15,'minutes')")).unwrap(),
+                "2025-12-31T23:50:00+00:00"
+            );
+            assert_eq!(
+                eval(&format!("{name}('2024-03-31',1,'month')")).unwrap(),
+                "2024-02-29T00:00:00+00:00"
+            );
+            for args in [
+                "1.5,'days'",
+                "1,'bad'",
+                "1,'day','Bad/Zone'",
+                "9007199254740991,'years'",
+            ] {
+                assert!(eval(&format!("$now.{name}({args})")).is_err());
+            }
+            assert!(
+                eval(&format!(
+                    "{name}('2026-03-30T02:30:00',1,'day','Europe/Berlin')"
+                ))
+                .is_err()
+            );
+        }
+        for unit in [
+            "milliseconds",
+            "seconds",
+            "minutes",
+            "hours",
+            "days",
+            "weeks",
+            "months",
+            "years",
+        ] {
+            for n in [-1, 0, 1] {
+                let expected = eval(&format!("add($now,{},'{unit}')", -n)).unwrap();
+                for (name, amount) in [("sub", n), ("minus", n), ("plus", -n)] {
+                    assert_eq!(
+                        eval(&format!("{name}($now,{amount},'{unit}')")).unwrap(),
+                        expected
+                    );
+                    assert_eq!(
+                        eval(&format!("$now.{name}({amount},'{unit}')")).unwrap(),
+                        expected
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            eval("$now.minus(1,'day').startOf('day').plus(1,'hour')").unwrap(),
+            "2025-12-31T01:00:00+00:00"
+        );
+    }
 
     #[test]
     fn examples_and_clock() {

@@ -1,6 +1,10 @@
 import { readFile } from 'node:fs/promises'
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { create, toBinary } from '@bufbuild/protobuf'
+import { Code } from '@connectrpc/connect'
+import { ChatResponseSchema, GetAssistantSettingsResponseSchema } from '../src/gen/wormation/v1/assistant_pb'
+import { grpcError, grpcSuccess } from './grpc'
 
 const flowName = 'Browser smoke flow'
 const fixtureUrl = 'http://127.0.0.1:18382/items'
@@ -318,7 +322,7 @@ test('configure Faker and inspect its generated records', async ({ page }) => {
   await expect(page.getByRole('cell', { name: /@example\.com$/ })).toHaveCount(2)
 })
 
-test('expression help without a sample, catalog retry and unit completion', async ({ page }) => {
+async function openCutoff(page: Page) {
   await page.goto('/')
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
   await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
@@ -327,6 +331,109 @@ test('expression help without a sample, catalog retry and unit completion', asyn
   await addAfter(page, 'Start', 'Edit Fields')
   await page.getByRole('button', { name: 'Add field', exact: true }).click()
   await page.getByPlaceholder('field.path').fill('cutoff')
+}
+
+async function trackLine(editor: Locator) {
+  const drift = await editor.evaluateHandle((element) => {
+    const position = () => element.querySelector('.cm-line')?.getBoundingClientRect().top ?? Infinity
+    const top = position()
+    let delta = 0
+    function measure() {
+      delta = Math.max(delta, Math.abs(position() - top))
+      frame = requestAnimationFrame(measure)
+    }
+    let frame = requestAnimationFrame(measure)
+    return () => { cancelAnimationFrame(frame); return delta }
+  })
+  return async () => {
+    await expect(editor).toBeFocused()
+    expect(await drift.evaluate((stop) => stop())).toBeLessThanOrEqual(1)
+    await drift.dispose()
+  }
+}
+
+test('expression hints and IME composition keep the active line in place', async ({ page }) => {
+  await openCutoff(page)
+  await page.getByRole('group', { name: 'cutoff value mode' }).getByRole('button', { name: 'Expression', exact: true }).click()
+  const inline = page.locator('.cm-content').first()
+  await inline.fill('{{ $now.')
+  await inline.press('End')
+  await inline.press('Control+Space')
+  await expect(page.getByRole('option', { name: /^minus/ })).toBeVisible()
+  await inline.press('Escape')
+  const steady = await trackLine(inline)
+  await inline.pressSequentially('minus(1, "day") }}')
+  await expect(inline).toHaveText('{{ $now.minus(1, "day") }}')
+  const session = await page.context().newCDPSession(page)
+  await session.send('Input.imeSetComposition', { text: 'き', selectionStart: 1, selectionEnd: 1 })
+  await session.send('Input.insertText', { text: '昨日' })
+  await expect(inline).toHaveText('{{ $now.minus(1, "day") }}昨日')
+  await session.detach()
+  await steady()
+})
+
+test('expression assistant previews and inserts only the active placeholder', async ({ page }) => {
+  await page.route('**/GetAssistantSettings', (route) => grpcSuccess(route,
+    toBinary(GetAssistantSettingsResponseSchema, create(GetAssistantSettingsResponseSchema, { settings: { enabled: true } }))))
+  await openCutoff(page)
+  await page.getByRole('group', { name: 'cutoff value mode' }).getByRole('button', { name: 'Expression', exact: true }).click()
+  const inline = page.locator('.cm-content').first()
+  await inline.fill('Since {{ $now }} UTC')
+  await inline.press('End')
+  for (let i = 0; i < 8; i++) await inline.press('ArrowLeft')
+  await page.getByRole('button', { name: 'Ask AI' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit expression' })
+  const editor = dialog.locator('.cm-content')
+  const ask = dialog.getByRole('button', { name: 'Ask', exact: true })
+  const insert = dialog.getByRole('button', { name: 'Insert', exact: true })
+  const chat = '**/wormation.v1.AssistantService/Chat'
+  const reply = (expression: string) => page.route(chat, (route) => grpcSuccess(route,
+    toBinary(ChatResponseSchema, create(ChatResponseSchema, { status: 'succeeded', message: 'A rolling cutoff.', expression }))), { times: 1 })
+  await dialog.getByLabel('Expression request').fill('15 minutes ago')
+  await page.route(chat, (route) => grpcError(route, Code.PermissionDenied, 'Access denied'), { times: 1 })
+  await ask.click()
+  await expect(dialog.getByText(/Access denied/)).toBeVisible()
+  await page.route(chat, (route) => grpcError(route, Code.DeadlineExceeded, 'Request timed out'), { times: 1 })
+  await ask.click()
+  await expect(dialog.getByText(/Request timed out/)).toBeVisible()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route(chat, async (route) => {
+    await held
+    await grpcSuccess(route, toBinary(ChatResponseSchema, create(ChatResponseSchema, { status: 'succeeded', expression: '999' })))
+  }, { times: 1 })
+  const started = page.waitForRequest(chat)
+  await ask.click()
+  await started
+  await editor.press('ArrowLeft')
+  await expect(ask).toBeVisible()
+  release()
+  await dialog.getByRole('button', { name: 'Explain' }).click()
+  await reply('$now')
+  await ask.click()
+  await expect(dialog.getByText('A rolling cutoff.')).toBeVisible()
+  await expect(insert).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Fix' }).click()
+  await reply('2 +')
+  await ask.click()
+  await expect(insert).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Write', exact: true }).click()
+  await reply('{{ $now.sub(15, "minutes") }}')
+  await ask.click()
+  await expect(dialog.getByText('Suggestion preview · string')).toBeVisible()
+  await expect(editor).toHaveText('Since {{ $now }} UTC')
+  await insert.click()
+  await expect(editor).toHaveText('Since {{ $now.sub(15, "minutes") }} UTC')
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).toHaveText('Since {{ $now }} UTC')
+  await editor.press('ControlOrMeta+Shift+z')
+  await expect(editor).toHaveText('Since {{ $now.sub(15, "minutes") }} UTC')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(inline).toHaveText('Since {{ $now }} UTC')
+})
+
+test('expression help without a sample, catalog retry and unit completion', async ({ page }) => {
+  await openCutoff(page)
   await page.route('**/ListExpressionFunctions', (route) => route.abort(), { times: 1 })
   await page.getByRole('group', { name: 'cutoff value mode' }).getByRole('button', { name: 'Expression', exact: true }).click()
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
@@ -336,6 +443,17 @@ test('expression help without a sample, catalog retry and unit completion', asyn
   const editor = dialog.locator('.cm-content')
   const viewport = page.viewportSize()
   await page.setViewportSize({ width: 390, height: 740 })
+  await editor.fill('{{ $now.add(1, "day") }}')
+  await expect(dialog.getByText('Preview · string')).toBeVisible()
+  await editor.press('End')
+  for (let i = 0; i < 3; i++) await editor.press('ArrowLeft')
+  const steady = await trackLine(editor)
+  await editor.press('Backspace')
+  await expect(dialog.getByRole('button', { name: 'Go to error' })).toBeVisible()
+  await editor.press(')')
+  await expect(dialog.getByText('Preview · string')).toBeVisible()
+  await expect(editor).toHaveText('{{ $now.add(1, "day") }}')
+  await steady()
   await editor.press('ControlOrMeta+a')
   await editor.press('F1')
   const search = dialog.getByRole('searchbox')
@@ -348,11 +466,11 @@ test('expression help without a sample, catalog retry and unit completion', asyn
   await editor.press('Control+Space')
   await expect(dialog.getByRole('option', { name: 'hours', exact: true })).toBeVisible()
   await dialog.getByRole('option', { name: 'hours', exact: true }).click()
-  await expect(editor).toHaveText('{{ $now.add(-15, "hours") }}')
+  await expect(editor).toHaveText('{{ $now.sub(15, "hours") }}')
   await dialog.getByRole('button', { name: 'Apply expression' }).click()
   if (viewport) await page.setViewportSize(viewport)
   await expand.click()
-  await expect(editor).toHaveText('{{ $now.add(-15, "hours") }}')
+  await expect(editor).toHaveText('{{ $now.sub(15, "hours") }}')
   await expect(dialog.getByText('Preview · string')).toBeVisible()
   // Hold a prior preview until the new value is visible.
   let release: () => void = () => {}
@@ -472,7 +590,7 @@ test('load upstream input, complete an expression and test just the open node', 
   const search = preview.getByRole('searchbox', { name: 'Search expression help' })
   await search.fill('15 minutes ago')
   await search.press('Enter')
-  await expect(expanded).toHaveText('{{ $now.add(-15, "minutes") }}')
+  await expect(expanded).toHaveText('{{ $now.sub(15, "minutes") }}')
   await expect(preview.getByText('Preview · string')).toBeVisible()
   await expanded.press('ControlOrMeta+z')
   await expect(expanded).toHaveText('{{ length($json.body) }}')

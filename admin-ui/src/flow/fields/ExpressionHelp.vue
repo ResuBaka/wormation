@@ -10,7 +10,7 @@ const query = ref(props.symbol)
 onMounted(() => search.value?.select())
 
 const local = [
-  ['Recipes', '15 minutes ago', '$now.add(-15, "minutes")', 'At 00:05 UTC this returns 23:50 on the previous day.'],
+  ['Recipes', '15 minutes ago', '$now.sub(15, "minutes")', 'At 00:05 UTC this returns 23:50 on the previous day.'],
   ['Recipes', 'Start of the Berlin day', '$now.startOf("day", "Europe/Berlin")', 'Use an IANA zone on each operation. A calendar day preserves wall time; 24 hours measures elapsed time.'],
   ['Recipes', 'First day of next month', '$now.startOf("month").add(1, "months")', 'Use the next boundary as an exclusive upper limit. Default zone: UTC.'],
   ['Recipes', 'Older than 30 minutes', 'diff($now, $json.createdAt, "minutes") > 30', 'Subtract the earlier timestamp from the later one. Requires createdAt.'],
@@ -27,10 +27,11 @@ const local = [
 ] as const
 const entries = computed(() => [
   ...local.map(([group, title, example, description]) => ({ group, title, example, description, result: '' })),
-  ...props.functions.map((f) => ({
+  ...props.functions.filter((f) => !['plus', 'minus'].includes(f.name)).map((f) => ({
     group: `Functions · ${f.group}`, title: f.signature + (f.resultType ? ` → ${f.resultType}` : ''),
     example: f.example, result: f.exampleResult,
-    description: [f.description, ...(f.parameters ?? []).flatMap((p) => p.choices.length ? [`${p.label}: ${p.choices.join(', ')}`] : [])].join(' '),
+    description: [f.description, f.name === 'sub' ? 'Alias: minus.' : f.name === 'add' ? 'Alias: plus.' : '',
+      ...(f.parameters ?? []).flatMap((p) => p.choices.length ? [`${p.label}: ${p.choices.join(', ')}`] : [])].filter(Boolean).join(' '),
   })),
 ].filter((item) => Object.values(item).join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
 </script>

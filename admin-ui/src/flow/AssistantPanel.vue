@@ -282,13 +282,6 @@ async function copyExpression() {
             </p>
             <div class="flex flex-wrap gap-2">
               <Button
-                v-if="entry?.useExpression && !readonly"
-                size="sm"
-                @click="entry.useExpression(expression); open = false"
-              >
-                Use expression
-              </Button>
-              <Button
                 variant="outline"
                 size="sm"
                 @click="previewExpression"

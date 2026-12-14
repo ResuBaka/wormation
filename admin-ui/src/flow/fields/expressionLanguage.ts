@@ -49,7 +49,7 @@ export const expressionLanguage = StreamLanguage.define({
   },
 })
 
-export function activeExpression(text: string): { start: number; quote: string } | undefined {
+export function activeExpression(text: string, onClose?: (from: number, to: number) => void): { start: number; quote: string } | undefined {
   let start = -1
   let quote = ''
   let braces = 0
@@ -67,6 +67,7 @@ export function activeExpression(text: string): { start: number; quote: string }
     } else if (char === '}') {
       if (braces) braces--
       else if (text[i + 1] === '}') {
+        onClose?.(start - 2, i + 2)
         start = -1
         i++
       }
@@ -195,7 +196,7 @@ export function expressionCompletion(
   if (!word) return null
   const receiver = prefix.slice(0, word.from - offset)
   const method = receiver.endsWith('.')
-  const date = /(?:\$now|\b(?:now|add|addDays|startOf|fromUnix|parseDate|toIso)\([^()]*\))\.$/u.test(receiver)
+  const date = /(?:\$now|\b(?:now|add|plus|sub|minus|addDays|startOf|fromUnix|parseDate|toIso)\([^()]*\))\.$/u.test(receiver)
   const availableFunctions = functions.filter((fn) => !method || (fn.methodSignature &&
     (!date || (fn.group === 'Dates' && !['today', 'fromUnix'].includes(fn.name)))))
   const parent = path?.[1]

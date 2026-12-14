@@ -105,6 +105,9 @@ catalog! {
     }
     "Dates" => {
         add(3, 4) => "add(date, amount, unit, timezone?)", "Shift by signed integer elapsed milliseconds through hours, or calendar days through years. Months clamp to the last day.";
+        plus(3, 4) => "plus(date, amount, unit, timezone?)", "Alias of add. Shift a date forward by the specified amount.";
+        sub(3, 4) => "sub(date, amount, unit, timezone?)", "Subtract elapsed milliseconds through hours or calendar days through years. Months clamp to the last day.";
+        minus(3, 4) => "minus(date, amount, unit, timezone?)", "Alias of sub. Shift a date backward by the specified amount.";
         startOf(2, 3) => "startOf(date, unit, timezone?)", "Local midnight at the start of a day, Monday week, month or year. UTC by default.";
         toUnix(1, 2) => "toUnix(date, unit?)", "Floor to Unix seconds (default) or milliseconds.";
         fromUnix(1, 2) => "fromUnix(integer, unit?)", "Convert safe integer Unix seconds (default) or milliseconds to UTC.";
@@ -374,7 +377,7 @@ fn shift(dt: DateTime<Tz>, n: i64, unit: &str) -> Result<Value, ExprError> {
         }
         _ => {
             return Err(invalid(
-                "unknown add unit; use milliseconds, seconds, minutes, hours, days, weeks, months or years",
+                "unknown date shift unit; use milliseconds, seconds, minutes, hours, days, weeks, months or years",
             ));
         }
     };
@@ -657,11 +660,18 @@ pub fn call(name: &str, args: &[Value], now: DateTime<Utc>) -> Result<Value, Exp
                     .collect(),
             )
         }
-        "add" => shift(
-            date(text(first)?, None, timezone(args.get(3))?)?,
-            safe_integer(&args[1])?,
-            text(&args[2])?,
-        )?,
+        "add" | "plus" | "sub" | "minus" => {
+            let dt = date(text(first)?, None, timezone(args.get(3))?)?;
+            let amount = safe_integer(&args[1])?;
+            let delta = if matches!(name, "sub" | "minus") {
+                amount
+                    .checked_neg()
+                    .ok_or_else(|| invalid("date shift out of range"))?
+            } else {
+                amount
+            };
+            shift(dt, delta, text(&args[2])?)?
+        }
         "startOf" => boundary(
             date(text(first)?, None, timezone(args.get(2))?)?,
             text(&args[1])?,

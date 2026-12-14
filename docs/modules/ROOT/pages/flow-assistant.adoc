@@ -20,8 +20,11 @@ The worker opens the model credential; its secret is not part of the chat.
   to focus on its measured phases, attempts, or delays. A *Trace* link in the answer opens
   the referenced snapshot node in the waterfall.
 * *Write an expression* suggests a bounded Wormation expression. In the expression editor,
-  *Ask AI* starts with the current expression. Preview evaluates on the server against the
-  selected input, without sharing that preview with the provider.
+  select text or put the cursor inside a placeholder and choose *Ask AI*.
+  Choose *Write*, *Explain* or *Fix*, then *Ask*. The server previews the proposed
+  replacement in context without sharing preview results with the provider.
+  *Insert* makes one undoable edit. *Apply expression* updates the field.
+  *Cancel* discards dialog edits. Explanations never change the expression.
 * *Configure from API docs* can read a public text or HTML documentation URL and recommend
   node settings. The fetch does not follow redirects or send credentials.
 

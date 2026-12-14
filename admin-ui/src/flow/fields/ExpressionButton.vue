@@ -1,26 +1,20 @@
 <script setup lang="ts">
 import { Braces } from '@lucide/vue'
-import { defineAsyncComponent, inject, ref } from 'vue'
+import { defineAsyncComponent, ref } from 'vue'
 
 import { Button } from '@/components/ui/button'
-import { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
-import { editorAssistant } from '../assistant'
 
 const ExpressionDialog = defineAsyncComponent(() => import('./ExpressionDialog.vue'))
-const props = defineProps<{ value?: string; nodeId: string; runId?: string; disabled?: boolean; templateMode?: boolean }>()
+defineProps<{ value?: string; nodeId: string; runId?: string; disabled?: boolean; templateMode?: boolean; selection?: { from: number; to: number } }>()
 const emit = defineEmits<{ apply: [value: string] }>()
 const open = ref(false)
-const assistant = inject(editorAssistant)
+const asking = ref(false)
 
-function ask(expression: string) {
-  open.value = false
-  assistant?.value?.({
-    purpose: AssistantPurpose.EXPRESSION,
-    nodeId: props.nodeId,
-    prompt: `Help me write a Wormation expression for this field. Current expression: ${expression}`,
-    useExpression: (value) => emit('apply', value.includes('{{') ? value : `{{ ${value} }}`),
-  })
+function show(ask = false) {
+  asking.value = ask
+  open.value = true
 }
+defineExpose({ show })
 </script>
 
 <template>
@@ -30,7 +24,7 @@ function ask(expression: string) {
     variant="ghost"
     size="icon-sm"
     :disabled="disabled"
-    @click="open = true"
+    @click="show()"
   >
     <Braces />
   </Button>
@@ -39,10 +33,10 @@ function ask(expression: string) {
     :value="value"
     :run-id="runId"
     :node-id="nodeId"
-    :assistant-available="!!assistant"
+    :asking="asking"
+    :selection="selection"
     :template-mode="templateMode"
     @apply="emit('apply', $event); open = false"
     @close="open = false"
-    @ask="ask"
   />
 </template>

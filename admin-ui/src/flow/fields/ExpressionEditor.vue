@@ -28,9 +28,10 @@ import { activeCall, activeExpression, expressionCompletion, expressionLanguage,
 import ExpressionHelp from './ExpressionHelp.vue'
 import { Button } from '@/components/ui/button'
 
-const props = defineProps<{ label: string; inputId?: string; expanded?: boolean; raw?: boolean; range?: { from: number; to: number } }>()
+type Range = { from: number; to: number }
+const props = defineProps<{ label: string; inputId?: string; expanded?: boolean; raw?: boolean; range?: Range; initialSelection?: Range }>()
 const model = defineModel<string>({ required: true })
-const emit = defineEmits<{ focus: []; catalogError: [message: string] }>()
+const emit = defineEmits<{ focus: []; catalogError: [message: string]; selection: [range: Range] }>()
 const input = inject(expressionInputPage)
 const nodes = inject(expressionNodes)
 const runFields = inject(expressionRunFields)
@@ -145,13 +146,22 @@ function insertPlaceholder() {
   editor.focus()
 }
 
-defineExpose({ insert, insertPlaceholder, dismiss, jump })
+function replace({ from, to, insert }: Range & { insert: string }) {
+  if (!editor) return
+  editor.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length },
+    annotations: isolateHistory.of('full'), userEvent: 'input.assistant', scrollIntoView: true })
+  editor.focus()
+}
+
+defineExpose({ insert, insertPlaceholder, dismiss, jump, replace })
 
 watch(container, (parent) => {
   if (!parent) return
   editor = new EditorView({
     parent,
     doc: model.value,
+    selection: props.initialSelection && props.initialSelection.to <= model.value.length
+      ? { anchor: props.initialSelection.from, head: props.initialSelection.to } : undefined,
     extensions: [
       expressionLanguage, codeAppearance, expressionAppearance, bracketMatching(), history(),
       underline.of([]),
@@ -174,6 +184,8 @@ watch(container, (parent) => {
       EditorView.updateListener.of((update) => {
         if (update.docChanged) model.value = update.state.doc.toString()
         if (update.docChanged || update.selectionSet) {
+          const { from, to } = update.state.selection.main
+          emit('selection', { from, to })
           const text = update.state.sliceDoc(0, update.state.selection.main.head)
           const active = activeExpression(text)
           const call = activeCall(active ? text.slice(active.start) : props.raw ? text : '', functions.value)
@@ -220,8 +232,13 @@ onBeforeUnmount(() => {
     class="grid min-w-0 gap-1"
     @keydown.esc="dismiss() && $event.stopPropagation()"
   >
-    <div class="flex items-center justify-between gap-2">
-      <code class="min-w-0 break-words text-xs text-muted-foreground">{{ hint }}</code>
+    <div class="flex h-8 min-w-0 items-center gap-2">
+      <code
+        class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-xs text-muted-foreground"
+        :tabindex="hint ? 0 : undefined"
+        :title="hint"
+      >{{ hint }}</code>
+      <slot name="actions" />
       <Button
         v-if="failed"
         type="button"
@@ -301,8 +318,8 @@ onBeforeUnmount(() => {
   max-height: 9rem;
 }
 .expression-editor.expanded :deep(.cm-editor) {
-  min-height: 7rem;
-  max-height: 35vh;
+  height: clamp(7rem, 20dvh, 14rem);
+  max-height: none;
 }
 .expression-editor :deep(.cm-scroller) {
   overflow: auto;

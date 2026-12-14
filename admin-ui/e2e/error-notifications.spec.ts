@@ -1,6 +1,7 @@
 import { create, toBinary } from '@bufbuild/protobuf'
 import { Code } from '@connectrpc/connect'
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { grpcError, grpcSuccess } from './grpc'
 
 import { ListCredentialsResponseSchema } from '../src/gen/wormation/v1/credential_pb'
 import { GetRunResponseSchema } from '../src/gen/wormation/v1/run_pb'
@@ -13,27 +14,6 @@ async function login(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.getByRole('button', { name: 'New flow', exact: true })).toBeVisible()
-}
-
-function frame(flag: number, content: Uint8Array) {
-  const header = Buffer.alloc(5)
-  header[0] = flag
-  header.writeUInt32BE(content.length, 1)
-  return Buffer.concat([header, content])
-}
-
-function grpcError(route: Route, code: Code, message: string) {
-  return route.fulfill({
-    contentType: 'application/grpc-web+proto',
-    body: frame(128, Buffer.from(`grpc-status: ${code}\r\ngrpc-message: ${encodeURIComponent(message)}\r\n`)),
-  })
-}
-
-function grpcSuccess(route: Route, message: Uint8Array) {
-  return route.fulfill({
-    contentType: 'application/grpc-web+proto',
-    body: Buffer.concat([frame(0, message), frame(128, Buffer.from('grpc-status: 0\r\n'))]),
-  })
 }
 
 test('validation errors stay open, stack, and copy full details even on a narrow screen', async ({ context, page }) => {

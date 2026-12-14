@@ -8,17 +8,27 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { expressionInputPage } from '../dataMapping'
 import { editorEnvironment } from '../environment'
 import ExpressionEditor from './ExpressionEditor.vue'
+import ExpressionAssistant from './ExpressionAssistant.vue'
+import type { Suggestion } from './expressionSuggestion'
 
-const props = defineProps<{ value?: string; nodeId: string; runId?: string; assistantAvailable?: boolean; templateMode?: boolean }>()
+const props = defineProps<{ value?: string; nodeId: string; runId?: string; asking?: boolean; templateMode?: boolean; selection?: { from: number; to: number } }>()
 const environment = inject(editorEnvironment, ref(''))
 const page = inject(expressionInputPage)
 const sample = computed(() => {
   const input = page?.value
   return input?.nodeId === props.nodeId && input.runId === props.runId ? input : undefined
 })
-const emit = defineEmits<{ apply: [value: string]; close: []; ask: [source: string] }>()
+const emit = defineEmits<{ apply: [value: string]; close: [] }>()
 const source = ref(props.templateMode || props.value?.includes('{{') ? props.value ?? '' : `{{ ${props.value ? JSON.stringify(props.value) : '$json'} }}`)
 const editor = useTemplateRef('editor')
+const asking = ref(props.asking)
+const selection = ref(props.selection ?? { from: 0, to: 0 })
+const raw = computed(() => !props.templateMode && !source.value.includes('{{'))
+const suggestion = ref<Suggestion>()
+const preview = computed(() => {
+  const change = suggestion.value
+  return change ? source.value.slice(0, change.from) + change.insert + source.value.slice(change.to) : source.value
+})
 const result = ref('')
 const resultType = ref('')
 const range = ref<{ from: number; to: number }>()
@@ -31,7 +41,11 @@ const sampleDescription = computed(() => {
   return previewRunId.value ? 'the first input item of the current run' : 'an empty input item'
 })
 
-watch([source, previewRunId, sample, () => props.nodeId, environment], ([source, runId, sample, nodeId, environment], _, cleanup) => {
+watch([previewRunId, sample, () => props.nodeId, environment], () => {
+  asking.value = false
+  suggestion.value = undefined
+})
+watch([preview, previewRunId, sample, () => props.nodeId, environment], ([source, runId, sample, nodeId, environment], _, cleanup) => {
   const request = new AbortController()
   pending.value = true
   error.value = ''
@@ -79,7 +93,7 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
     @update:open="!$event && emit('close')"
   >
     <DialogContent
-      class="max-h-[92dvh] overflow-y-auto sm:max-w-2xl"
+      class="max-h-[92dvh] grid-cols-1 overflow-y-auto sm:max-w-2xl"
       @escape-key-down="editor?.dismiss() && $event.preventDefault()"
     >
       <DialogHeader>
@@ -92,11 +106,25 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
         ref="editor"
         v-model="source"
         label="Expression"
-        :raw="!templateMode && !source.includes('{{')"
-        :range="range"
+        :raw="raw"
+        :initial-selection="selection"
+        :range="suggestion ? undefined : range"
         expanded
+        @selection="selection = $event"
         @catalog-error="hint = $event"
-      />
+      >
+        <template #actions>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            :aria-expanded="asking"
+            @click="asking = !asking"
+          >
+            Ask AI
+          </Button>
+        </template>
+      </ExpressionEditor>
       <Button
         type="button"
         class="justify-self-start"
@@ -106,9 +134,19 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
       >
         Insert placeholder
       </Button>
-      <div class="space-y-1">
+      <ExpressionAssistant
+        v-if="asking"
+        v-model="suggestion"
+        :source="source"
+        :selection="selection"
+        :raw="raw"
+        :node-id="nodeId"
+        :valid="!pending && !error"
+        @insert="editor?.replace($event); suggestion = undefined"
+      />
+      <div class="h-[clamp(7rem,20dvh,14rem)] space-y-1 overflow-auto break-words">
         <h3 class="text-sm font-medium">
-          Preview{{ resultType ? ` · ${resultType}` : '' }}
+          {{ suggestion ? 'Suggestion preview' : 'Preview' }}{{ resultType ? ` · ${resultType}` : '' }}
         </h3>
         <p
           v-if="hint"
@@ -124,7 +162,7 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
         >
           {{ error || 'Evaluating…' }}
           <Button
-            v-if="range"
+            v-if="range && !suggestion"
             type="button"
             size="sm"
             variant="link"
@@ -139,7 +177,7 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
           :text="result"
         />
         <p
-          v-if="!previewRunId && source.includes('$json')"
+          v-if="!previewRunId && preview.includes('$json')"
           class="text-xs text-muted-foreground"
         >
           No sample is selected. Missing fields evaluate to null.
@@ -147,20 +185,13 @@ watch([source, previewRunId, sample, () => props.nodeId, environment], ([source,
       </div>
       <DialogFooter>
         <Button
-          v-if="assistantAvailable"
-          variant="outline"
-          @click="emit('ask', source)"
-        >
-          Ask AI
-        </Button>
-        <Button
           variant="ghost"
           @click="emit('close')"
         >
           Cancel
         </Button>
         <Button
-          :disabled="!templateMode && !source.trim()"
+          :disabled="!!suggestion || (!templateMode && !source.trim())"
           @click="emit('apply', templateMode || source.includes('{{') ? source : `{{ ${source} }}`)"
         >
           Apply expression

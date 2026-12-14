@@ -46,7 +46,10 @@
 |Objects |`merge(objects…)` → object |Combine objects; later keys overwrite earlier keys. |`+merge({"a":1}, {"b":2})+`
 |Objects |`pick(object, keys)` → object |Keep the named keys. |`+pick({"a":1}, ["a"])+`
 |Objects |`omit(object, keys)` → object |Remove the named keys. |`+omit({"a":1}, ["a"])+`
-|Dates |`add(date, amount, unit, timezone?)` → text |Shift by signed integer elapsed milliseconds through hours, or calendar days through years. Months clamp to the last day. |`+add($now, -15, "minutes")+`
+|Dates |`add(date, amount, unit, timezone?)` → text |Shift by signed integer elapsed milliseconds through hours, or calendar days through years. Months clamp to the last day. |`+add($now, 15, "minutes")+`
+|Dates |`plus(date, amount, unit, timezone?)` → text |Alias of add. Shift a date forward by the specified amount. |`+plus($now, 15, "minutes")+`
+|Dates |`sub(date, amount, unit, timezone?)` → text |Subtract elapsed milliseconds through hours or calendar days through years. Months clamp to the last day. |`+sub($now, 15, "minutes")+`
+|Dates |`minus(date, amount, unit, timezone?)` → text |Alias of sub. Shift a date backward by the specified amount. |`+minus($now, 15, "minutes")+`
 |Dates |`startOf(date, unit, timezone?)` → text |Local midnight at the start of a day, Monday week, month or year. UTC by default. |`+startOf($now, "week", "Europe/Berlin")+`
 |Dates |`toUnix(date, unit?)` → number |Floor to Unix seconds (default) or milliseconds. |`+toUnix("2024-02-29")+`
 |Dates |`fromUnix(integer, unit?)` → text |Convert safe integer Unix seconds (default) or milliseconds to UTC. |`+fromUnix(-1, "milliseconds")+`
@@ -55,7 +58,7 @@
 |Dates |`parseDate(text, format?, timezone?)` → text |Parse a date to RFC 3339. |`+parseDate("2024-02-29")+`
 |Dates |`formatDate(date, format, timezone?)` → text |Format a date with strftime. |`+formatDate($now, "%Y-%m-%d")+`
 |Dates |`addDays(date, days, timezone?)` → text |Shift a date by calendar days. |`+addDays($now, 1)+`
-|Dates |`diff(later, earlier, unit?)` → number |Subtract dates in seconds, minutes, hours, or days. |`+diff($now, $now.add(-2, "hours"), "minutes")+`
+|Dates |`diff(later, earlier, unit?)` → number |Subtract dates in seconds, minutes, hours, or days. |`+diff($now, $now.sub(2, "hours"), "minutes")+`
 |Dates |`toIso(date)` → text |Return the date as an RFC 3339 UTC timestamp. |`+toIso("2024-02-29")+`
 |Types |`defaultIfEmpty(value, fallback)` → JSON |Eager fallback for null or empty text, array or object. Retains false, zero and whitespace. Use ?? for lazy null fallback. |`+defaultIfEmpty("", "guest")+`
 |Types |`isEmpty(value)` → boolean |Check for null or an empty string, array, or object. |`+isEmpty(" Hello ")+`

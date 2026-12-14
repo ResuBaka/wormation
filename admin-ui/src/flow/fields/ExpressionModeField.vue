@@ -22,6 +22,8 @@ const expression = ref(false)
 const confirmPlain = ref(false)
 const error = ref('')
 const editor = useTemplateRef<InstanceType<typeof ExpressionEditorComponent>>('editor')
+const expand = useTemplateRef('expand')
+const selection = ref<{ from: number; to: number }>()
 const container = useTemplateRef('container')
 const target = inject(mappingTarget)
 const options = [{ value: 'plain', label: 'Plain' }, { value: 'expression', label: 'Expression' }]
@@ -160,6 +162,8 @@ function drop(event: DragEvent) {
       />
       <ExpressionButton
         v-if="inExpression"
+        ref="expand"
+        :selection="selection"
         :value="source"
         :node-id="props.nodeId"
         :run-id="props.runId"
@@ -203,8 +207,20 @@ function drop(event: DragEvent) {
         :input-id="inputId"
         :label="label"
         @focus="focus()"
+        @selection="selection = $event"
         @catalog-error="error = $event"
-      />
+      >
+        <template #actions>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            @click="expand?.show(true)"
+          >
+            Ask AI
+          </Button>
+        </template>
+      </ExpressionEditor>
       <Button
         type="button"
         class="justify-self-start"

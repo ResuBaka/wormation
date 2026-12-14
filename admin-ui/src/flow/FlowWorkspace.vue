@@ -55,7 +55,7 @@ import { type EdgeData, NODE_COMPONENT, type NodeData, fromGraph, graphEdge, nex
 import { dataPolicies } from './dataPolicy'
 import { debugEntries, debugLogNames, edgeItems, failedNode, formatTime, LOG_NODE_TYPE, totalItems } from './runview'
 import { editorEnvironment } from './environment'
-import { type AssistantEntry, editorAssistant } from './assistant'
+import { type AssistantEntry, editorAssistant, expressionDraft } from './assistant'
 import { mappingContext, mappingNeighbors } from './fields/mapping'
 import { connectionAvailable, insertionPorts, sameConnection, splitEdge } from './connections'
 import { copyGraph, duplicateGraph, EditorHistory, layoutGraph, preservesTrigger } from './editorCommands'
@@ -517,21 +517,12 @@ function draft() {
 
 function openAssistant(entry: AssistantEntry) {
   if (!assistantAvailable.value) return
-  const useExpression = entry.useExpression
-  assistantEntry.value = {
-    ...entry,
-    useExpression: useExpression && ((expression) => {
-      if (selectedId.value !== entry.nodeId || readonly.value) {
-        notifyError('Could not insert the expression', { message: 'The expression field is no longer selected.' })
-        return
-      }
-      useExpression(expression)
-    }),
-  }
+  assistantEntry.value = entry
   assistantOpen.value = true
 }
 
 provide(editorAssistant, computed(() => assistantAvailable.value ? openAssistant : undefined))
+provide(expressionDraft, computed(() => assistantAvailable.value && !readonly.value ? draft : undefined))
 
 function applyAssistantDraft(result: Flow) {
   if (readonly.value || result.id !== props.id) return false

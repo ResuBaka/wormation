@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Shift dates with `sub`, `minus` and `plus`, for example `{{ $now.minus(15, "minutes") }}`. The expression editor’s **Ask AI** can write, explain or fix a selection and preview the result before insertion.
+
+### Fixed
+
+- Keep the expression editor steady as function hints, preview results and errors change while typing.
+
 ## [0.12.1] - 2026-12-13
 
 ### Fixed

@@ -336,6 +336,8 @@ export default {
       id: 'expression-help',
       steps: [
         'Switch a field to Expression and expand it for a live preview. Select the text to replace, then choose Help or press F1 on a function. Search for “15 minutes ago” and choose Insert. You can also press Enter in the search box.',
+        'Use {{ $now.sub(15, "minutes") }} or {{ $now.minus(15, "minutes") }} for a past cutoff. To move forward, use add or plus. Existing negative amounts still work.',
+        'Place the cursor in a placeholder or select text and choose Ask AI. Choose Write, Explain or Fix, then Ask. Review the suggestion preview before choosing Insert. Undo reverses the insertion. Explain only returns an explanation. A tenant admin can enable the Flow assistant in Settings.',
         'Change the selected amount or put the cursor in the unit and press Ctrl+Space. A calendar day keeps local time across daylight saving changes; 24 hours always counts elapsed hours. Specify the time zone on each local operation.',
         'Check the preview type and sample. A single {{ $now.toUnix() }} returns a number. Adding a label makes it text. Use Go to error for highlighted syntax errors, or Ctrl+F (Command+F on Mac) to search the expanded editor.',
         'Apply expression saves the field. Cancel discards dialog edits. Help works without running a node; use Retry if the function catalog is unavailable.',

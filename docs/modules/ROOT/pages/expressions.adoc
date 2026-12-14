@@ -34,7 +34,9 @@ Preview shows the current sample and result type. *Go to error* selects a failin
 
 [source]
 ----
-{{ $now.add(-15, "minutes") }}
+{{ $now.sub(15, "minutes") }}
+{{ $now.minus(1, "day").startOf("day") }}
+{{ $now.plus(2, "hours") }}
 {{ add($now, 2, "hours") }}
 {{ $now.startOf("month", "Europe/Berlin").add(1, "month", "Europe/Berlin") }}
 {{ diff($now, $json.createdAt, "minutes") > 30 }}
@@ -42,9 +44,11 @@ Preview shows the current sample and result type. *Go to error* selects a failin
 ----
 
 `$now`, `now()` and `today()` share an instant within a render. A new preview reads a fresh clock.
-`add` accepts signed integer milliseconds, seconds, minutes and hours as elapsed time.
+Use `add` (alias `plus`) to move forward or `sub` (alias `minus`) to move backward.
+`sub($now, 15, "minutes")` and `$now.add(-15, "minutes")` give the same cutoff.
+All four accept signed integer milliseconds, seconds, minutes and hours as elapsed time.
 Days, weeks, months and years preserve local wall time; months and years clamp to the last valid day.
-`startOf` accepts day, week (Monday), month and year. Both functions accept singular and plural units.
+`startOf` accepts day, week (Monday), month and year. These functions accept singular and plural units.
 Use the next boundary as an exclusive upper limit. Supply an IANA zone at each step (default UTC).
 Offsets identify instants; ambiguous or nonexistent local times are rejected.
 `diff` subtracts its second date from its first. Unix units are `seconds` (default) or `milliseconds`;

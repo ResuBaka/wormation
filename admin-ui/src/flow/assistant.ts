@@ -8,10 +8,10 @@ export type AssistantEntry = {
   purpose: AssistantPurpose
   prompt?: string
   nodeId?: string
-  useExpression?: (value: string) => void
 }
 
 export const editorAssistant: InjectionKey<ComputedRef<((entry: AssistantEntry) => void) | undefined>> = Symbol('editor assistant')
+export const expressionDraft: InjectionKey<ComputedRef<(() => Flow) | undefined>> = Symbol('expression draft')
 
 export function draftChanges(base: Flow, preview: Flow) {
   const before = new Map(base.nodes.map((node) => [node.id, node]))

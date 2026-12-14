@@ -133,6 +133,11 @@ createServer(async (request, response) => {
     response.writeHead(404, { 'Content-Type': 'text/plain' }).end('private upstream response body')
     return
   }
+  if (request.method === 'GET' && request.url === '/prices') {
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify([[{ 'unit.price': 12.5 }], [{ 'unit.price': 23.75 }]]))
+    return
+  }
   if (request.method !== 'GET' || request.url !== '/items') {
     response.writeHead(404).end()
     return

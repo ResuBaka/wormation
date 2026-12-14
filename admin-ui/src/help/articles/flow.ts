@@ -85,6 +85,17 @@ export default {
       }],
     },
     {
+      title: 'Create a field from input data',
+      id: 'edit-fields',
+      steps: [
+        'Select Edit Fields. If you need sample data, choose Load input. Open Input → Fields.',
+        'Drag a field to “Drop an input field here” beside Add field. For example, dragging customer.email creates email with the expression {{ $json.customer.email }}. The auto type keeps the value’s original type for each item.',
+        'Rename the field if needed. A second email becomes email_2. Dots in a key become underscores in the suggested name because dots in output names create nested fields.',
+        'To edit an existing field instead, drop onto its value. To enter a name and value manually, choose Add field.',
+        'To change the order, drag the grip beside a field onto another row, or focus the grip and press the up or down arrow key. Edit Fields applies the rows from top to bottom.',
+      ],
+    },
+    {
       title: 'Limit how many items reach the next step',
       id: 'limit-items',
       steps: [

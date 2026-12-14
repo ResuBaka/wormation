@@ -1,6 +1,7 @@
 import type { InjectionKey, Ref } from 'vue'
 
 export const DATA_FIELD = 'application/x-wormation-field'
+export const DATA_FIELD_LABEL = 'application/x-wormation-field-label'
 export const DATA_ARRAY_PATH = 'application/x-wormation-array-path'
 
 export type DataField = { path: string; label: string; depth: number; type: string; preview?: string; description?: string; arrayPath?: string }
@@ -73,11 +74,12 @@ export function dataFields(items: unknown[], includePreviews = false, root = '$j
   return [...fields.values()]
 }
 
-export function dragDataField(event: DragEvent, field: DataField) {
+export function dragDataField(event: { dataTransfer: Pick<DataTransfer, 'effectAllowed' | 'setData'> | null }, field: DataField) {
   if (!event.dataTransfer) return
   const expression = `{{ ${field.path} }}`
   event.dataTransfer.effectAllowed = 'copy'
   event.dataTransfer.setData(DATA_FIELD, expression)
+  event.dataTransfer.setData(DATA_FIELD_LABEL, field.label)
   if (field.arrayPath) event.dataTransfer.setData(DATA_ARRAY_PATH, field.arrayPath)
   event.dataTransfer.setData('text/plain', expression)
 }

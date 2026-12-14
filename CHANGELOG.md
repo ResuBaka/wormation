@@ -6,9 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-14
+
 ### Added
 
-- Configure Insert row and Upsert row by column in PostgreSQL, MySQL and MariaDB, with typed values, expressions and conflict key selection. Existing JSON configurations still work.
+- Configure Insert row and Upsert row by column in PostgreSQL, MySQL and MariaDB. Choose Add column to map typed values or highlighted expressions, and select conflict keys for upserts. Fields is the default for empty configurations. Existing JSON configurations still work.
 
 ### Fixed
 
@@ -388,7 +390,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.15.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.16.0...main
+[0.16.0]: https://github.com/wormation/wormation/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/wormation/wormation/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/wormation/wormation/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/wormation/wormation/compare/v0.13.0...v0.13.1

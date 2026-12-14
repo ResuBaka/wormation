@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Open the technical docs from the in-app User Guide, or browse the node catalog from the Flow editor help article.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added

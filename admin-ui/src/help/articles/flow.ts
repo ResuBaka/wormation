@@ -15,7 +15,13 @@ export default {
       title: 'Add a connected node',
       paragraphs: [
         'Drag an output connector or its plus button to an empty spot on the canvas. Search for a node and select it to place it there and connect it to that output. Press Escape to cancel. You can also click the plus button to add a node beside the current one.',
+        'Use the node overview to compare what each built-in node can do. It follows the same categories as the palette.',
       ],
+      // Use the next docs until the node overview is part of a stable docs release.
+      links: [{
+        label: 'Browse all nodes',
+        href: 'https://docs.wormation.com/wormation/next/node-overview.html',
+      }],
     },
     {
       title: 'Edit a credential from a node',

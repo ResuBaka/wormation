@@ -90,7 +90,7 @@ function closeFocus(event: Event) {
       @open-auto-focus="openFocus"
       @close-auto-focus="closeFocus"
     >
-      <header class="flex h-14 shrink-0 items-center gap-2 border-b px-4 pr-12 md:px-6">
+      <header class="flex h-14 shrink-0 items-center gap-2 border-b pr-12 pl-4 md:pl-6">
         <BookOpen
           aria-hidden="true"
           class="size-4 text-primary-text"
@@ -98,6 +98,18 @@ function closeFocus(event: Event) {
         <DialogTitle class="text-base">
           User Guide
         </DialogTitle>
+        <a
+          href="https://docs.wormation.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="ml-auto inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          Technical docs <span class="sr-only">(opens in a new tab)</span>
+          <ExternalLink
+            aria-hidden="true"
+            class="size-3.5"
+          />
+        </a>
       </header>
       <div class="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside class="shrink-0 border-b bg-muted/25 md:w-56 md:overflow-y-auto md:border-r md:border-b-0">

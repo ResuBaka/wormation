@@ -46,6 +46,10 @@ test('public help preserves an invitation and direct URLs resume after sign-in',
   await expect(help(page)).toHaveAttribute('href', '/help/invitation')
   await help(page).press('Enter')
   await expect(guide(page).getByRole('heading', { name: 'Invitation', exact: true })).toBeFocused()
+  const technicalDocs = guide(page).getByRole('link', { name: /^Technical docs/ })
+  await expect(technicalDocs).toBeVisible()
+  await expect(technicalDocs).toHaveAttribute('href', 'https://docs.wormation.com')
+  await expect(technicalDocs).toHaveAttribute('target', '_blank')
   await guide(page).getByRole('button', { name: 'Guide contents' }).press('Enter')
   const nav = guide(page).getByRole('navigation', { name: 'User Guide topics' })
   await expect(nav.getByRole('link')).toHaveText(['Guide contents', 'Sign in', 'Invitation'])
@@ -170,6 +174,16 @@ test('illustrated guide tasks preserve editor, library, and table context', asyn
   await page.route('**/help-screenshots/*.png', (route) => route.abort())
   await expect(help(page)).toHaveAttribute('href', '/help/flows/editor')
   await showHelp(page, 'Flow editor')
+  const [technicalDocsBounds, closeBounds] = await Promise.all([
+    guide(page).getByRole('link', { name: /^Technical docs/ }).boundingBox(),
+    guide(page).getByRole('button', { name: 'Close', exact: true }).boundingBox(),
+  ])
+  if (!technicalDocsBounds || !closeBounds) throw new Error('Expected the Technical docs link and Close button to be visible')
+  expect(technicalDocsBounds.x + technicalDocsBounds.width).toBeLessThan(closeBounds.x)
+
+  const nodeOverview = guide(page).getByRole('link', { name: /^Browse all nodes/ })
+  await expect(nodeOverview).toHaveAttribute('href', 'https://docs.wormation.com/wormation/next/node-overview.html')
+  await expect(nodeOverview).toHaveAttribute('target', '_blank')
   await expect(guide(page).getByText(/connect Start to a Limit node/)).toBeVisible()
   await guide(page).getByRole('link', { name: 'Table', exact: true }).click()
   await expect(guide(page).getByRole('heading', { name: 'Table', exact: true })).toBeFocused()

@@ -24,11 +24,9 @@ const appearance = useAppearanceStore()
 const failed = ref(new Set<string>())
 watch(() => [appearance.lightLogoSrc, appearance.darkLogoSrc], () => failed.value.clear())
 const custom = computed(() => {
-  const mode = props.theme ?? appearance.resolved.mode
-  const candidates = mode === 'dark'
-    ? [appearance.darkLogoSrc, appearance.lightLogoSrc]
-    : [appearance.lightLogoSrc, appearance.darkLogoSrc]
-  return candidates.find(src => src && !failed.value.has(src))
+  const src = props.theme === 'dark' ? appearance.darkLogoSrc
+    : props.theme === 'light' ? appearance.lightLogoSrc : appearance.logoSrc
+  return src && !failed.value.has(src) ? src : undefined
 })
 function failedImage(event: Event) {
   if (event.target instanceof HTMLImageElement) failed.value.add(event.target.src)

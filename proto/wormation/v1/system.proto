@@ -86,7 +86,7 @@ message GetAppearanceDefaultsRequest {}
 
 message GetAppearanceDefaultsResponse {
   AppearanceDefaults defaults = 1;
-  // Light logo (also used in dark mode when dark_logo is absent).
+  // Light mode only. Neither mode reuses the other mode's upload.
   InstanceLogo logo = 2;
   InstanceLogo dark_logo = 3;
 }

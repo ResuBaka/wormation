@@ -94,24 +94,24 @@ describe('AppLogo', () => {
     await view.setProps({ theme: 'light' })
     expect(src()).toBe(store.lightLogoSrc)
     await view.get('img').trigger('error')
-    expect(src()).toBe(store.darkLogoSrc)
-    await view.get('img').trigger('error')
     expect(src()).toBe(light)
     expect(view.get('img').classes()).toEqual([])
     await view.setProps({ theme: 'dark' })
+    expect(src()).toBe(store.darkLogoSrc)
+    await view.get('img').trigger('error')
     expect(src()).toBe(dark)
     expect(view.findAll('img')).toHaveLength(1)
   })
 
-  it.each(['light', 'dark'])('uses a lone %s upload in either mode', async mode => {
+  it.each(['light', 'dark'])('uses a lone %s upload only in its own mode', async mode => {
     const store = useAppearanceStore(pinia)
     const logo = create(InstanceLogoSchema, { mimeType: 'image/png', data: Uint8Array.of(3) })
     store.setLogos(mode === 'light' ? logo : undefined, mode === 'dark' ? logo : undefined)
     const view = mount(AppLogo, { props: { variant: 'icon' }, global: { plugins: [pinia] } })
-    for (const mode of ['light', 'dark'] as const) {
-      store.setPreferences({ mode })
+    for (const active of ['light', 'dark'] as const) {
+      store.setPreferences({ mode: active })
       await nextTick()
-      expect(view.get('img').attributes('src')).toBe('data:image/png;base64,Aw==')
+      expect(view.get('img').attributes('src')).toBe(active === mode ? 'data:image/png;base64,Aw==' : icon)
     }
     store.setLogos(undefined, undefined)
     await nextTick()

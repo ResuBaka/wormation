@@ -55,7 +55,8 @@ then *Save logos*. Each saved image is limited to 1024 × 1024 pixels and 512 Ki
 If one upload fails, retry that file; the other successful upload stays saved.
 
 The header, sign-in and invitation pages follow the active mode across all tenants.
-With only one image, both modes use it. An existing single logo remains the light logo.
+Each mode uses only its own upload. If the image is missing or cannot load, that mode
+shows the built-in Wormation artwork. An existing single logo applies to light mode only.
 Select *Reset light logo* or *Reset dark logo* to remove just that image, or
 *Reset all to default* to restore the Wormation artwork without changing color schemes.
 Other open tabs pick up the change the next time they load the app.

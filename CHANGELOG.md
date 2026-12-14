@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
-- Set separate light and dark installation logos, preview each on its matching background and use a single logo in both modes.
+- Set independent light and dark installation logos. Each mode uses only its own upload or the built-in Wormation artwork.
 - Installation administrators can search the running server's release history in Admin settings → Changelog.
 - Browse open-source licenses from Sign in or the Account menu, and find the same notices under `/licenses/` in every published image.
 - Open the technical docs from the in-app User Guide, or browse the node catalog from the Flow editor help article.

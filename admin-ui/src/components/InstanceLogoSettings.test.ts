@@ -59,7 +59,7 @@ it.each(['light', 'dark'])('stages and saves just the %s logo', async mode => {
   rpc.mockResolvedValueOnce(create(SetInstanceLogoResponseSchema, mode === 'light' ? { logo } : { darkLogo }))
   await click('Save logos')
   expect(rpc.mock.calls.map(([r]) => r.variant)).toEqual([mode === 'light' ? Variant.LIGHT : Variant.DARK])
-  expect(view.text()).toContain(`Using ${mode} logo`)
+  expect(view.text()).toContain('Using default logo')
   expect(view.text()).toContain(`Custom ${mode} logo`)
   rpc.mockResolvedValueOnce(create(SetInstanceLogoResponseSchema))
   await click(`Reset ${mode} logo`)

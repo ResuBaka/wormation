@@ -173,7 +173,7 @@ export type GetAppearanceDefaultsResponse = Message<"wormation.v1.GetAppearanceD
   defaults?: AppearanceDefaults | undefined;
 
   /**
-   * Light logo (also used in dark mode when dark_logo is absent).
+   * Light mode only. Neither mode reuses the other mode's upload.
    *
    * @generated from field: wormation.v1.InstanceLogo logo = 2;
    */

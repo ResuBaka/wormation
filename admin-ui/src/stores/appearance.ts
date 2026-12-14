@@ -14,11 +14,9 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const defaults = ref<PlatformSchemes>(platformSchemes())
   const lightLogoSrc = ref<string>()
   const darkLogoSrc = ref<string>()
-  const effectiveLightLogoSrc = computed(() => lightLogoSrc.value ?? darkLogoSrc.value)
-  const effectiveDarkLogoSrc = computed(() => darkLogoSrc.value ?? lightLogoSrc.value)
   const hasCustomLogo = computed(() => Boolean(lightLogoSrc.value || darkLogoSrc.value))
   const resolved = computed(() => resolveAppearance(preferences.value, defaults.value, prefersDark.value))
-  const logoSrc = computed(() => resolved.value.mode === 'dark' ? effectiveDarkLogoSrc.value : effectiveLightLogoSrc.value)
+  const logoSrc = computed(() => resolved.value.mode === 'dark' ? darkLogoSrc.value : lightLogoSrc.value)
 
   watch(resolved, ({ mode, scheme }) => {
     const root = document.documentElement
@@ -83,7 +81,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
 
   return {
     preferences, defaults, resolved, setPreferences, loadDefaults, setDefaults, setLogos,
-    lightLogoSrc, darkLogoSrc, effectiveLightLogoSrc, effectiveDarkLogoSrc, logoSrc, hasCustomLogo,
+    lightLogoSrc, darkLogoSrc, logoSrc, hasCustomLogo,
   }
 })
 

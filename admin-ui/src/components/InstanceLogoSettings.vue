@@ -28,10 +28,9 @@ function saved(mode: Mode) {
 }
 
 function status(mode: Mode) {
-  const other = mode === 'light' ? 'dark' : 'light'
   if (staged[mode]) return 'Ready to save'
   if (saved(mode)) return `Custom ${mode} logo`
-  return saved(other) ? `Using ${other} logo` : 'Using default logo'
+  return 'Using default logo'
 }
 
 function selectFile(mode: Mode, event: Event) {
@@ -183,7 +182,7 @@ async function save(reset?: Mode | 'all') {
       id="instance-logo-hint"
       class="text-xs text-muted-foreground"
     >
-      Choose a PNG, JPEG, or WebP up to 20 MiB. Each saved logo fits within 1024 × 1024 pixels and 512 KiB. If only one version is uploaded, it is used in both light and dark modes.
+      Choose a PNG, JPEG, or WebP up to 20 MiB. Each saved logo fits within 1024 × 1024 pixels and 512 KiB. Each mode uses only its own logo. Leave a mode empty to use the Wormation artwork.
     </p>
     <p
       v-if="error"

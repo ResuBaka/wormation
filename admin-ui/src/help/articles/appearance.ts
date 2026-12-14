@@ -8,7 +8,7 @@ export default {
       steps: [
         'Under Instance logos, select Choose light logo or Choose dark logo. Pick a PNG, JPEG, or WebP file up to 20 MiB.',
         'Check the preview on the matching background. Adjust the longest side and select Use this size. Each saved logo must fit within 1024 × 1024 pixels and 512 KiB.',
-        'Select Save logos to update the header, sign-in page and invitations. If only one logo is saved, both modes use it. If one upload fails, retry the staged logo or select Discard.',
+        'Select Save logos to update the header, sign-in page and invitations. Each mode uses only its own upload. A mode without an upload shows the built-in Wormation artwork. If one upload fails, retry the staged logo or select Discard.',
         'Select Reset light logo or Reset dark logo to remove one variant, or Reset all to default to restore the Wormation artwork. Your color schemes stay the same.',
       ],
     },

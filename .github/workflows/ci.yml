@@ -293,9 +293,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Build only (no push) to keep the Dockerfiles working; publishing is a separate workflow.
-      - name: Build server, worker and admin-ui images
-        run: |
-          docker build -f docker/Dockerfile --target server -t wormation-server:ci .
-          docker build -f docker/Dockerfile --target worker -t wormation-worker:ci .
-          docker build -f docker/admin-ui.Dockerfile -t wormation-admin-ui:ci .
+      - uses: ./.github/actions/build-images
+        env:
+          IMAGE_PREFIX: wormation
+          IMAGE_TAG: ci
+          WORMATION_BUILD_COMMIT: ${{ github.sha }}

@@ -6,7 +6,10 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY admin-ui/package.json admin-ui/
 COPY docs/package.json docs/
 RUN pnpm install --frozen-lockfile --filter @wormation/admin-ui
-COPY admin-ui admin-ui
+COPY admin-ui/index.html admin-ui/tsconfig.json admin-ui/vite.config.ts admin-ui/playwright.config.ts admin-ui/
+COPY admin-ui/e2e admin-ui/e2e
+COPY admin-ui/public admin-ui/public
+COPY admin-ui/src admin-ui/src
 RUN pnpm -C admin-ui build
 
 FROM nginx:1-alpine

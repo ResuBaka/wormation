@@ -1,4 +1,10 @@
-target
+**/target
+**/.env
+**/.env.*
+**/.DS_Store
+**/coverage
+admin-ui/playwright-report
+admin-ui/test-results
 **/node_modules
 admin-ui/dist
 docs/build

@@ -143,6 +143,18 @@ image requires read access to that package: sign in with `docker login ghcr.io` 
 token with `read:packages`. To make the images pullable without login, mark the three
 packages public in the GitHub package settings.
 
+The release job builds all three images together with Buildx Bake. Server and
+worker share one native build; the Code component and Admin UI can build in
+parallel. CI on `main` warms separate Rust and UI caches without publishing.
+Tags read those caches. For a local build without GitHub credentials, run
+`docker buildx bake --load` from the repository root. This produces the three
+local `wormation-*:ci` images.
+
+The job checks the local images before starting the three pushes in parallel.
+It reports each image's digest and checks it against the registry. The pushes
+are not atomic: if one fails, wait for the other results and rerun the failed
+job for the original tag. Deploy only after all three digests have been verified.
+
 == Production Docker Compose
 
 `docker/compose.production.yml` runs the server, worker, Admin UI, and PostgreSQL on

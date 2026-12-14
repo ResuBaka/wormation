@@ -61,19 +61,61 @@ describe('AppLogo', () => {
   it('uses the instance logo until it is reset', async () => {
     const appearance = useAppearanceStore(pinia)
     const wrapper = mount(AppLogo, { props: { variant: 'claim' }, global: { plugins: [pinia] } })
-    appearance.setLogo(create(InstanceLogoSchema, {
+    appearance.setLogos(create(InstanceLogoSchema, {
       mimeType: 'image/png',
       data: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
-    }))
+    }), undefined)
     await nextTick()
     expect(wrapper.findAll('img')).toHaveLength(1)
     expect(wrapper.get('img').attributes('src')).toBe('data:image/png;base64,iVBORw==')
     expect(wrapper.get('img').attributes('height')).toBe('40')
 
-    appearance.setLogo(undefined)
+    appearance.setLogos(undefined, undefined)
     await nextTick()
     const images = wrapper.findAll('img')
     expect(images.map((image) => image.attributes('src'))).toEqual([lightClaim, darkClaim])
     expect(images.map((image) => image.attributes('height'))).toEqual(['144', '144'])
+  })
+
+  it('follows system changes, explicit previews and decode fallback', async () => {
+    const media = new EventTarget()
+    vi.stubGlobal('matchMedia', () => Object.assign(media, { matches: false }))
+    const store = useAppearanceStore(pinia)
+    store.setLogos(
+      create(InstanceLogoSchema, { mimeType: 'image/png', data: Uint8Array.of(1) }),
+      create(InstanceLogoSchema, { mimeType: 'image/webp', data: Uint8Array.of(2) }),
+    )
+    const view = mount(AppLogo, { props: { variant: 'full' }, global: { plugins: [pinia] } })
+    const src = () => view.get('img').attributes('src')
+    expect(src()).toBe(store.lightLogoSrc)
+    media.dispatchEvent(Object.assign(new Event('change'), { matches: true }))
+    await nextTick()
+    expect(src()).toBe(store.darkLogoSrc)
+    await view.setProps({ theme: 'light' })
+    expect(src()).toBe(store.lightLogoSrc)
+    await view.get('img').trigger('error')
+    expect(src()).toBe(store.darkLogoSrc)
+    await view.get('img').trigger('error')
+    expect(src()).toBe(light)
+    expect(view.get('img').classes()).toEqual([])
+    await view.setProps({ theme: 'dark' })
+    expect(src()).toBe(dark)
+    expect(view.findAll('img')).toHaveLength(1)
+  })
+
+  it.each(['light', 'dark'])('uses a lone %s upload in either mode', async mode => {
+    const store = useAppearanceStore(pinia)
+    const logo = create(InstanceLogoSchema, { mimeType: 'image/png', data: Uint8Array.of(3) })
+    store.setLogos(mode === 'light' ? logo : undefined, mode === 'dark' ? logo : undefined)
+    const view = mount(AppLogo, { props: { variant: 'icon' }, global: { plugins: [pinia] } })
+    for (const mode of ['light', 'dark'] as const) {
+      store.setPreferences({ mode })
+      await nextTick()
+      expect(view.get('img').attributes('src')).toBe('data:image/png;base64,Aw==')
+    }
+    store.setLogos(undefined, undefined)
+    await nextTick()
+    expect(view.get('img').attributes('src')).toBe(icon)
+    localStorage.clear()
   })
 })

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 
-const props = defineProps<{ file: File }>()
+const props = defineProps<{ file: File; variant: 'light' | 'dark'; schemeId: string }>()
 const emit = defineEmits<{ apply: [logo: Blob]; close: [] }>()
 const source = useObjectUrl(() => props.file)
 const image = useTemplateRef<HTMLImageElement>('image')
@@ -89,7 +89,7 @@ async function resize(preview: HTMLImageElement, width: number, height: number) 
   >
     <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto motion-reduce:animate-none">
       <DialogHeader>
-        <DialogTitle>Resize logo</DialogTitle>
+        <DialogTitle>Resize {{ variant }} logo</DialogTitle>
         <DialogDescription>
           Set the longest side in pixels. The image keeps its proportions.
         </DialogDescription>
@@ -98,7 +98,10 @@ async function resize(preview: HTMLImageElement, width: number, height: number) 
         class="grid gap-4"
         @submit.prevent="apply"
       >
-        <div class="grid min-h-28 place-items-center rounded-md border bg-background p-4">
+        <div
+          :data-scheme="schemeId"
+          class="grid min-h-28 place-items-center rounded-md border bg-background p-4"
+        >
           <img
             v-show="original"
             ref="image"

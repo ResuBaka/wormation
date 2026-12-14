@@ -56,8 +56,93 @@ pub fn to_proto(logo: Logo) -> pb::InstanceLogo {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{SystemApi, SystemService};
     use super::*;
     use image::{DynamicImage, RgbImage};
+    use pb::{
+        InstanceLogoVariant::{Dark, Light, Unspecified},
+        set_instance_logo_request::Change,
+    };
+    use tonic::{Code, Request};
+    use wormation_auth::{ApiToken, Principal, Role, Scope};
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn variant_access_validation_and_legacy_writes(pool: wormation_db::PgPool) {
+        let api = SystemApi::new(pool, None);
+        let admin = Principal {
+            user_id: Some(wormation_db::Uuid::new_v4()),
+            tenant_id: wormation_db::DEFAULT_TENANT_ID,
+            email: "admin@example.test".into(),
+            display_name: "Admin".into(),
+            api_token: None,
+            role: Role::Owner,
+            super_admin: true,
+        };
+        let mut tenant = admin.clone();
+        tenant.super_admin = false;
+        let mut delegated = admin.clone();
+        delegated.api_token = Some(ApiToken {
+            id: wormation_db::Uuid::new_v4(),
+            scopes: [Scope::Admin].into(),
+        });
+        let request = |variant, change, user: Option<&Principal>| {
+            let mut req = Request::new(pb::SetInstanceLogoRequest { variant, change });
+            if let Some(user) = user {
+                req.extensions_mut().insert(user.clone());
+            }
+            req
+        };
+        for variant in [Light as i32, Dark as i32] {
+            for user in [None, Some(&tenant), Some(&delegated)] {
+                let req = request(variant, Some(Change::Reset(())), user);
+                assert_eq!(
+                    api.set_instance_logo(req).await.unwrap_err().code(),
+                    Code::PermissionDenied
+                );
+            }
+            for change in [
+                None,
+                Some(Change::Upload(vec![])),
+                Some(Change::Upload(vec![0; 524289])),
+                Some(Change::Upload(image_bytes(1025, ImageFormat::Png))),
+                Some(Change::Upload(b"<svg/>".to_vec())),
+            ] {
+                let req = request(variant, change, Some(&admin));
+                assert_eq!(
+                    api.set_instance_logo(req).await.unwrap_err().code(),
+                    Code::InvalidArgument
+                );
+            }
+        }
+        let bad = request(99, Some(Change::Reset(())), Some(&admin));
+        assert_eq!(
+            api.set_instance_logo(bad).await.unwrap_err().code(),
+            Code::InvalidArgument
+        );
+        let dark = image_bytes(32, ImageFormat::WebP);
+        let light = image_bytes(16, ImageFormat::Png);
+        for (variant, bytes) in [(Dark, &dark), (Unspecified, &light)] {
+            let req = request(
+                variant as i32,
+                Some(Change::Upload(bytes.clone())),
+                Some(&admin),
+            );
+            let saved = api.set_instance_logo(req).await.unwrap().into_inner();
+            assert_eq!(saved.dark_logo.unwrap().data, dark);
+        }
+        let public = api
+            .get_appearance_defaults(Request::new(pb::GetAppearanceDefaultsRequest {}))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(public.logo.unwrap().data, light);
+        assert_eq!(public.dark_logo.unwrap().data, dark);
+        let req = request(Unspecified as i32, Some(Change::Reset(())), Some(&admin));
+        let reset = api.set_instance_logo(req).await.unwrap().into_inner();
+        assert!(reset.logo.is_none());
+        assert_eq!(reset.dark_logo.unwrap().data, dark);
+    }
 
     fn image_bytes(width: u32, format: ImageFormat) -> Vec<u8> {
         let mut bytes = Cursor::new(Vec::new());

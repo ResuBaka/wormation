@@ -86,8 +86,9 @@ message GetAppearanceDefaultsRequest {}
 
 message GetAppearanceDefaultsResponse {
   AppearanceDefaults defaults = 1;
-  // Absent when the installation uses the built-in logo.
+  // Light logo (also used in dark mode when dark_logo is absent).
   InstanceLogo logo = 2;
+  InstanceLogo dark_logo = 3;
 }
 
 message SetAppearanceDefaultsRequest {
@@ -103,17 +104,25 @@ message InstanceLogo {
   bytes data = 2;
 }
 
+enum InstanceLogoVariant {
+  INSTANCE_LOGO_VARIANT_UNSPECIFIED = 0;
+  INSTANCE_LOGO_VARIANT_LIGHT = 1;
+  INSTANCE_LOGO_VARIANT_DARK = 2;
+}
+
 message SetInstanceLogoRequest {
   oneof change {
     // PNG, JPEG, or WebP, up to 512 KiB and 1024 × 1024 pixels.
     bytes upload = 1;
     google.protobuf.Empty reset = 2;
   }
+  // Older clients omit this field and update the light logo.
+  InstanceLogoVariant variant = 3;
 }
 
 message SetInstanceLogoResponse {
-  // Absent after resetting to the built-in logo.
   InstanceLogo logo = 1;
+  InstanceLogo dark_logo = 2;
 }
 
 message GetSystemStatusRequest {}

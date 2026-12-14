@@ -48,12 +48,16 @@ The installation starts with Wormation's original Default schemes. Changes apply
 all tenants and are picked up when users next load the app, including the sign-in and
 invitation pages. Explicit browser choices still take precedence for their mode.
 
-Under *Instance logo* on the same page, choose a PNG, JPEG, or WebP file up to
-20 MiB. The *Resize logo* dialog suggests a size within 1024 × 1024 pixels.
-Adjust the longest side if needed, select *Use this size*, then select *Save logo*.
-The saved image is limited to 512 KiB.
-The logo appears in the header, on sign-in, and on invitation pages across all tenants.
-Select *Reset to default logo* to restore the built-in Wormation artwork.
+Under *Instance logos*, choose a light logo, a dark logo, or both. Each input must
+be a PNG, JPEG, or WebP file up to 20 MiB. Preview it against the corresponding
+installation palette. Adjust the longest side if needed, select *Use this size*,
+then *Save logos*. Each saved image is limited to 1024 × 1024 pixels and 512 KiB.
+If one upload fails, retry that file; the other successful upload stays saved.
+
+The header, sign-in and invitation pages follow the active mode across all tenants.
+With only one image, both modes use it. An existing single logo remains the light logo.
+Select *Reset light logo* or *Reset dark logo* to remove just that image, or
+*Reset all to default* to restore the Wormation artwork without changing color schemes.
 Other open tabs pick up the change the next time they load the app.
 
 == OpenID Connect

@@ -12,8 +12,13 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const prefersDark = ref(media.matches)
   const preferences = ref<Preferences>(readPreferences())
   const defaults = ref<PlatformSchemes>(platformSchemes())
-  const logoSrc = ref<string>()
+  const lightLogoSrc = ref<string>()
+  const darkLogoSrc = ref<string>()
+  const effectiveLightLogoSrc = computed(() => lightLogoSrc.value ?? darkLogoSrc.value)
+  const effectiveDarkLogoSrc = computed(() => darkLogoSrc.value ?? lightLogoSrc.value)
+  const hasCustomLogo = computed(() => Boolean(lightLogoSrc.value || darkLogoSrc.value))
   const resolved = computed(() => resolveAppearance(preferences.value, defaults.value, prefersDark.value))
+  const logoSrc = computed(() => resolved.value.mode === 'dark' ? effectiveDarkLogoSrc.value : effectiveLightLogoSrc.value)
 
   watch(resolved, ({ mode, scheme }) => {
     const root = document.documentElement
@@ -57,21 +62,29 @@ export const useAppearanceStore = defineStore('appearance', () => {
     defaults.value = platformSchemes(next.lightScheme, next.darkScheme)
   }
 
-  function setLogo(logo: InstanceLogo | undefined) {
-    logoSrc.value = logo && logo.data.length > 0
+  function encode(logo: InstanceLogo | undefined) {
+    return logo && logo.data.length > 0
       && ['image/png', 'image/jpeg', 'image/webp'].includes(logo.mimeType)
       ? `data:${logo.mimeType};base64,${base64Encode(logo.data)}`
       : undefined
+  }
+
+  function setLogos(light: InstanceLogo | undefined, dark: InstanceLogo | undefined) {
+    lightLogoSrc.value = encode(light)
+    darkLogoSrc.value = encode(dark)
   }
 
   async function loadDefaults() {
     const result = await systemClient.getAppearanceDefaults({}, { timeoutMs: 2000 })
     if (!result.defaults) throw new Error('The server did not return appearance defaults.')
     setDefaults(result.defaults)
-    setLogo(result.logo)
+    setLogos(result.logo, result.darkLogo)
   }
 
-  return { preferences, defaults, logoSrc, resolved, setPreferences, loadDefaults, setDefaults, setLogo }
+  return {
+    preferences, defaults, resolved, setPreferences, loadDefaults, setDefaults, setLogos,
+    lightLogoSrc, darkLogoSrc, effectiveLightLogoSrc, effectiveDarkLogoSrc, logoSrc, hasCustomLogo,
+  }
 })
 
 function readPreferences(): Preferences {

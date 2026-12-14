@@ -300,6 +300,9 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
         };
         wormation_auth::authenticate_cookie(&state.pool, token, csrf).await
     } else {
+        if path == "/wormation.v1.SystemService/SetInstanceLogo" {
+            return Status::permission_denied("installation administrator required").into_http();
+        }
         return Status::unauthenticated("login required").into_http::<Body>();
     };
     match identity {

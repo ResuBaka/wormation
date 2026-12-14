@@ -69,7 +69,7 @@ onMounted(load)
         <Palette class="size-4 text-primary-text" /> Platform appearance
       </h1>
       <p class="mt-1 text-sm text-muted-foreground">
-        Set the color schemes and logo for this installation.
+        Set the color schemes and logos for this installation.
       </p>
     </div>
     <div

@@ -102,9 +102,11 @@ impl SystemService for SystemApi {
             dark_scheme: dark_scheme(settings.dark_scheme).unwrap_or(pb::DarkColorScheme::Default)
                 as i32,
         };
+        let logos = settings.into_logos();
         Ok(Response::new(pb::GetAppearanceDefaultsResponse {
             defaults: Some(defaults),
-            logo: settings.into_logo().map(logo::to_proto),
+            logo: logos.light.map(logo::to_proto),
+            dark_logo: logos.dark.map(logo::to_proto),
         }))
     }
 
@@ -137,22 +139,30 @@ impl SystemService for SystemApi {
         &self,
         req: Request<pb::SetInstanceLogoRequest>,
     ) -> Result<Response<pb::SetInstanceLogoResponse>, Status> {
-        if !auth::installation_admin(auth::principal(&req)?) {
+        if !auth::principal(&req).is_ok_and(auth::installation_admin) {
             return Err(Status::permission_denied(
                 "installation administrator required",
             ));
         }
         use pb::set_instance_logo_request::Change;
+        let variant = match pb::InstanceLogoVariant::try_from(req.get_ref().variant) {
+            Ok(pb::InstanceLogoVariant::Unspecified | pb::InstanceLogoVariant::Light) => {
+                appearance::LogoVariant::Light
+            }
+            Ok(pb::InstanceLogoVariant::Dark) => appearance::LogoVariant::Dark,
+            Err(_) => return Err(Status::invalid_argument("unknown logo variant")),
+        };
         let logo = match req.into_inner().change {
             Some(Change::Upload(data)) => Some(logo::validate_upload(data).await?),
             Some(Change::Reset(())) => None,
             None => return Err(Status::invalid_argument("choose a logo to upload or reset")),
         };
-        appearance::set_logo(&self.pool, logo.as_ref())
+        let logos = appearance::set_logo(&self.pool, variant, logo.as_ref())
             .await
             .map_err(db_err)?;
         Ok(Response::new(pb::SetInstanceLogoResponse {
-            logo: logo.map(logo::to_proto),
+            logo: logos.light.map(logo::to_proto),
+            dark_logo: logos.dark.map(logo::to_proto),
         }))
     }
 

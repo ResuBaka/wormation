@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Close failed execution and live update error banners above the canvas without losing access to node errors.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added

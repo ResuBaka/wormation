@@ -35,6 +35,7 @@ import { useRunStore } from '@/stores/run'
 import CanvasFooter from './CanvasFooter.vue'
 import DebugPanel from './DebugPanel.vue'
 import RunTracePanel from './RunTracePanel.vue'
+import CanvasErrorBanner from './CanvasErrorBanner.vue'
 import ExecutionError from './ExecutionError.vue'
 import ExecutionsDrawer from './ExecutionsDrawer.vue'
 import FlowBreadcrumbs from './FlowBreadcrumbs.vue'
@@ -2397,39 +2398,44 @@ registerQuickActions('Flow editor actions', [
           </Button>
         </AlertDescription>
       </Alert>
-      <Alert
+      <CanvasErrorBanner
         v-if="run.watchError"
-        class="mx-3 my-2 w-auto wrap-anywhere md:mx-5"
+        :key="`${run.runId}:${run.watchError}`"
       >
-        <TriangleAlert />
-        <AlertDescription>Live updates stopped: {{ run.watchError }}</AlertDescription>
-      </Alert>
+        <Alert class="pr-10 wrap-anywhere">
+          <TriangleAlert />
+          <AlertDescription>Live updates stopped: {{ run.watchError }}</AlertDescription>
+        </Alert>
+      </CanvasErrorBanner>
       <span
         class="sr-only"
         role="alert"
       >{{ runFailure ? 'Execution failed.' : '' }}</span>
-      <ExecutionError
+      <CanvasErrorBanner
         v-if="runFailure"
         :key="run.runId"
-        :title="runFailure.title"
-        :message="runFailure.message"
-        :details="runFailure.details"
-        class="mx-3 my-2 md:mx-5"
       >
-        <template
-          v-if="runFailure.node"
-          #actions
+        <ExecutionError
+          :title="runFailure.title"
+          :message="runFailure.message"
+          :details="runFailure.details"
+          class="pr-10"
         >
-          <Button
-            variant="link"
-            size="sm"
-            class="h-auto p-0"
-            @click="showFailedNode(runFailure.node)"
+          <template
+            v-if="runFailure.node"
+            #actions
           >
-            Show node
-          </Button>
-        </template>
-      </ExecutionError>
+            <Button
+              variant="link"
+              size="sm"
+              class="h-auto p-0"
+              @click="showFailedNode(runFailure.node)"
+            >
+              Show node
+            </Button>
+          </template>
+        </ExecutionError>
+      </CanvasErrorBanner>
     </div>
 
     <NodePalette

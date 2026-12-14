@@ -189,6 +189,8 @@ test('copy execution and node details live and from history', async ({ context, 
   await banner.getByRole('button', { name: 'Copy error' }).click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(copied)
   await banner.getByRole('button', { name: 'Show node' }).click()
+  await page.getByRole('button', { name: 'Dismiss error', exact: true }).click()
+  await expect(banner).toBeHidden()
   await page.getByRole('region', { name: 'Node failed' }).getByRole('button', { name: 'Copy error' }).click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Node: HTTP Request')
   await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveCount(0)

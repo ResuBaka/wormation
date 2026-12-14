@@ -16,6 +16,7 @@ export default {
       steps: [
         'Set Status to Failed and select Open on the run you want.',
         'In the read-only execution view, read the banner. If it names a failed node, choose Show node to see the error and any retained node data. Use Copy error when you need to share the details.',
+        'Choose Dismiss error (×) to close the banner above the canvas. You can still select the failed node to see its error.',
         'If the run has no error or its data was discarded, use the information still shown in the execution, such as the run status and time.',
       ],
       figures: [{

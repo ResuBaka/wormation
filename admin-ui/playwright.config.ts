@@ -32,6 +32,7 @@ export default defineConfig({
       command: [
         'exec env -i "PATH=$PATH" "HOME=$HOME" "DATABASE_URL=$E2E_DATABASE_URL"',
         `WORMATION_LISTEN=${new URL(api).host}`,
+        `WORMATION_UPDATE_CHECK_URL=${fixture}/CHANGELOG.md`,
         `WORMATION_PUBLIC_BASE_URL=${api}`,
         'WORMATION_BOOTSTRAP_ADMIN_EMAIL=smoke@example.test',
         'WORMATION_BOOTSTRAP_ADMIN_PASSWORD=browser-smoke-password',
@@ -60,6 +61,7 @@ export default defineConfig({
             command: [
               'exec env -i "PATH=$PATH" "HOME=$HOME" "DATABASE_URL=$E2E_DATABASE_URL"',
               'WORMATION_LISTEN=127.0.0.1:18383',
+              `WORMATION_UPDATE_CHECK_URL=${fixture}/CHANGELOG.md`,
               `WORMATION_PUBLIC_BASE_URL=${api}`,
               ...(process.env.E2E_OIDC_DEPLOYMENT
                 ? [

@@ -15,14 +15,20 @@ use super::{
 use crate::auth;
 
 pub struct SystemApi {
+    checker: Option<crate::updates::Checker>,
     pool: PgPool,
     credential_key_id: Option<String>,
     process: watch::Receiver<Option<ProcessUsage>>,
 }
 
 impl SystemApi {
-    pub fn new(pool: PgPool, credential_key: Option<&wormation_credentials::SealKey>) -> Self {
+    pub fn new(
+        pool: PgPool,
+        credential_key: Option<&wormation_credentials::SealKey>,
+        checker: Option<crate::updates::Checker>,
+    ) -> Self {
         Self {
+            checker,
             pool,
             credential_key_id: credential_key.map(wormation_credentials::SealKey::id),
             process: sample_usage(),
@@ -32,6 +38,44 @@ impl SystemApi {
 
 #[tonic::async_trait]
 impl SystemService for SystemApi {
+    async fn get_update_status(
+        &self,
+        req: Request<pb::GetUpdateStatusRequest>,
+    ) -> Result<Response<pb::GetUpdateStatusResponse>, Status> {
+        if !auth::installation_admin(auth::principal(&req)?) {
+            return Err(Status::permission_denied(
+                "installation administrator required",
+            ));
+        }
+        crate::updates::status(&self.pool, self.checker.as_ref())
+            .await
+            .map(Response::new)
+            .map_err(db_err)
+    }
+
+    async fn check_for_updates(
+        &self,
+        req: Request<pb::CheckForUpdatesRequest>,
+    ) -> Result<Response<pb::GetUpdateStatusResponse>, Status> {
+        if !auth::installation_admin(auth::principal(&req)?) {
+            return Err(Status::permission_denied(
+                "installation administrator required",
+            ));
+        }
+        let checker = self
+            .checker
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("Update checks disabled"))?;
+        checker
+            .check(&self.pool, Duration::from_secs(30))
+            .await
+            .map_err(db_err)?;
+        crate::updates::status(&self.pool, Some(checker))
+            .await
+            .map(Response::new)
+            .map_err(db_err)
+    }
+
     async fn get_changelog(
         &self,
         req: Request<pb::GetChangelogRequest>,

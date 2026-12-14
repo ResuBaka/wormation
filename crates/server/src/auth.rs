@@ -44,6 +44,8 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.TeamService/ListInstallationTenants"
         | "/wormation.v1.SystemService/GetSystemStatus"
         | "/wormation.v1.SystemService/GetChangelog"
+        | "/wormation.v1.SystemService/GetUpdateStatus"
+        | "/wormation.v1.SystemService/CheckForUpdates"
         | "/wormation.v1.SystemService/ListDeploymentEnvironment"
         | "/wormation.v1.SystemService/ListWorkers"
         | "/wormation.v1.SystemService/SetAppearanceDefaults"
@@ -512,6 +514,8 @@ mod tests {
             "/wormation.v1.TeamService/ListInstallationTenants",
             "/wormation.v1.SystemService/GetSystemStatus",
             "/wormation.v1.SystemService/GetChangelog",
+            "/wormation.v1.SystemService/GetUpdateStatus",
+            "/wormation.v1.SystemService/CheckForUpdates",
             "/wormation.v1.SystemService/ListDeploymentEnvironment",
             "/wormation.v1.SystemService/ListWorkers",
             "/wormation.v1.SystemService/SetAppearanceDefaults",

@@ -52,6 +52,9 @@ const VARIABLES: &[(&str, &[(&str, Exposure)])] = &[
             ("WORMATION_OIDC_TENANT", Plain),
             ("WORMATION_PLUGIN_SIGNING_KEY", Plain), // Trusted Ed25519 public key.
             ("WORMATION_PUBLIC_BASE_URL", Endpoint),
+            ("WORMATION_UPDATE_CHECK_URL", Endpoint),
+            ("WORMATION_UPDATE_CHECK_ENABLED", Plain),
+            ("WORMATION_UPDATE_CHECK_INTERVAL_SECS", Plain),
             ("WORMATION_PUBLISH_ADMIN_ONLY", Plain),
             ("WORMATION_WEBHOOK_MAX_BODY_BYTES", Plain),
         ],
@@ -207,6 +210,7 @@ mod tests {
                 "OTEL_EXPORTER_OTLP_HEADERS" => "authorization=trace-token",
                 "WORMATION_OIDC_ISSUER" => "https://id.example.test/realms/main",
                 "WORMATION_PUBLIC_BASE_URL" => "https://user:password@example.test",
+                "WORMATION_UPDATE_CHECK_URL" => "https://mirror.test/file?key=private",
                 "OTEL_EXPORTER_OTLP_ENDPOINT" => "https://collector.example.test?key=trace-token",
                 "WORMATION_API_UPSTREAM" => "user:password@server:8080",
                 "WORMATION_WORKER_CONCURRENCY" => "8",
@@ -232,6 +236,7 @@ mod tests {
             "WORMATION_API_TOKEN",
             "OTEL_EXPORTER_OTLP_HEADERS",
             "WORMATION_PUBLIC_BASE_URL",
+            "WORMATION_UPDATE_CHECK_URL",
             "OTEL_EXPORTER_OTLP_ENDPOINT",
             "WORMATION_API_UPSTREAM",
         ] {
@@ -252,6 +257,8 @@ mod tests {
             &Some(Configured::Value(String::new()))
         );
         assert_eq!(configured("WORMATION_WORKER_ID"), &None);
+        assert_eq!(configured("WORMATION_UPDATE_CHECK_ENABLED"), &None);
+        assert_eq!(configured("WORMATION_UPDATE_CHECK_INTERVAL_SECS"), &None);
         assert!(variables.windows(2).all(|pair| pair[0].name < pair[1].name));
     }
 }

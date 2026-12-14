@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, LogOut, Menu, Palette, User } from '@lucide/vue'
+import { ChevronDown, CircleArrowUp, LogOut, Menu, Palette, ShieldAlert, User } from '@lucide/vue'
 import { useMediaQuery } from '@vueuse/core'
 import {
   DropdownMenuContent,
@@ -25,8 +25,11 @@ import GuideLink from '@/help/GuideLink.vue'
 import { notifyError } from '@/lib/errorNotifications'
 import { adminSettingsPath, navigation } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { useUpdatesStore } from '@/stores/updates'
 
 const auth = useAuthStore()
+const updates = useUpdatesStore()
+const indicator = computed(() => updates.indicator)
 const router = useRouter()
 // Match Tailwind's lg breakpoint so the primary links and account controls fit on one row.
 const wide = useMediaQuery('(min-width: 64rem)')
@@ -165,6 +168,22 @@ async function logout() {
       ref="accountControls"
       class="ml-auto flex shrink-0 items-center gap-1"
     >
+      <RouterLink
+        v-if="indicator"
+        to="/admin/settings/changelog"
+        class="flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-ring"
+        :class="indicator.urgent ? 'text-destructive' : 'text-primary'"
+        :title="indicator.label"
+        :aria-label="indicator.label"
+      >
+        <component
+          :is="indicator.urgent ? ShieldAlert : CircleArrowUp"
+          class="size-4 shrink-0"
+          aria-hidden="true"
+        />
+        <span v-if="indicator.warning">{{ indicator.warning }}</span>
+        <span v-else>{{ indicator.count }}<span class="hidden xl:inline"> {{ indicator.count === 1 ? 'update' : 'updates' }}</span></span>
+      </RouterLink>
       <QuickMenu />
       <GuideLink />
       <DropdownMenuRoot v-if="wide && auth.tenants.length > 1">

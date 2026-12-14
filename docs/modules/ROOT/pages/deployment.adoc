@@ -18,6 +18,22 @@ The list excludes unreleased work and releases newer than that version, includin
 release when you run a prerelease. A missing exact entry leaves earlier history visible.
 During rolling upgrades, different replicas can report different builds.
 
+== Automatic update checks
+
+By default the server reads `https://raw.githubusercontent.com/wormation/wormation/main/CHANGELOG.md`
+every six hours without sending the installed version or tenant information.
+Set `WORMATION_UPDATE_CHECK_ENABLED=false` on every server for air-gapped installations.
+Alternatively set `WORMATION_UPDATE_CHECK_URL` to a trusted HTTPS mirror of the same
+Keep a Changelog file (UTF-8, at most 2 MiB, no embedded credentials).
+Plain HTTP is supported but unencrypted. Use the same configuration on all replicas.
+`WORMATION_UPDATE_CHECK_INTERVAL_SECS` defaults to `21600` and is limited to 300–604800 seconds.
+Restart the servers after changing these settings.
+
+Replicas share the last valid snapshot in PostgreSQL. *Check now* on *System overview*
+or *Changelog* reuses checks made in the last 30 seconds. A failed refresh leaves
+the previous results visible with a warning. Stable builds skip prereleases.
+Withdrawn releases are excluded from the count. The server never installs updates.
+
 Run `wormation-server --verify-changelog` without a database to check for a matching
 release and print the version and SHA-256 of the embedded `CHANGELOG.md`.
 Docker builds set `WORMATION_REQUIRE_CHANGELOG=true` to reject missing or empty input.

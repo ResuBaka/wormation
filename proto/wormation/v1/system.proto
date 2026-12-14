@@ -10,6 +10,12 @@ service SystemService {
   rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse);
   // Requires an installation administrator session.
   rpc GetChangelog(GetChangelogRequest) returns (GetChangelogResponse);
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetUpdateStatus(GetUpdateStatusRequest) returns (GetUpdateStatusResponse);
+  // Both operations return the same installation snapshot.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CheckForUpdates(CheckForUpdatesRequest) returns (GetUpdateStatusResponse);
   // Public so the sign-in page can use the installation's appearance.
   rpc GetAppearanceDefaults(GetAppearanceDefaultsRequest) returns (GetAppearanceDefaultsResponse);
   // Requires an installation administrator session.
@@ -23,6 +29,60 @@ service SystemService {
 }
 
 message GetChangelogRequest {}
+
+message GetUpdateStatusRequest {}
+message CheckForUpdatesRequest {}
+
+enum UpdateCheckState {
+  UPDATE_CHECK_STATE_UNSPECIFIED = 0;
+  UPDATE_CHECK_STATE_DISABLED = 1;
+  UPDATE_CHECK_STATE_PENDING = 2;
+  UPDATE_CHECK_STATE_UP_TO_DATE = 3;
+  UPDATE_CHECK_STATE_UPDATE_AVAILABLE = 4;
+  UPDATE_CHECK_STATE_SECURITY_UPDATE_AVAILABLE = 5;
+  UPDATE_CHECK_STATE_ERROR = 6;
+}
+
+enum SecurityMatchKind {
+  SECURITY_MATCH_KIND_UNSPECIFIED = 0;
+  SECURITY_MATCH_KIND_SECURITY_SECTION = 1;
+  SECURITY_MATCH_KIND_ADVISORY_OR_KEYWORD = 2;
+}
+
+message SecurityChangeMatch {
+  string section_title = 1;
+  string item_text = 2;
+  SecurityMatchKind kind = 3;
+  optional string indicator = 4;
+}
+
+message UpdateRelease {
+  string version = 1;
+  optional string release_date = 2;
+  optional string summary = 3;
+  optional string compare_url = 4;
+  repeated ChangelogSection sections = 5;
+  bool has_security_changes = 6;
+  repeated SecurityChangeMatch security_matches = 7;
+}
+
+message GetUpdateStatusResponse {
+  string installed_version = 1;
+  optional string build_commit = 2;
+  UpdateCheckState state = 3;
+  uint32 releases_behind = 4;
+  uint32 security_releases_behind = 5;
+  bool has_security_updates = 6;
+  bool installed_version_yanked = 7;
+  optional string latest_version = 8;
+  optional string latest_release_date = 9;
+  string source_url = 10;
+  optional string checked_at = 11;
+  optional string succeeded_at = 12;
+  optional string last_error = 13;
+  repeated UpdateRelease newer_releases = 14;
+  bool newer_releases_truncated = 15;
+}
 
 enum ChangelogAvailability {
   CHANGELOG_AVAILABILITY_UNSPECIFIED = 0;

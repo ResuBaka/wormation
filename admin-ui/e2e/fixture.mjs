@@ -10,6 +10,9 @@ const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 const items = Array.from({ length: 25 }, (_, index) => `fixture-row-${index + 1}`)
 
 createServer(async (request, response) => {
+  if (request.url === '/CHANGELOG.md') {
+    return response.end('## [99.0.0] - 2026-01-01\n### Fixed\n- Address CVE-2026-12345\n### Security\n- Tighten checks')
+  }
   if (request.url.startsWith('/oidc/')) {
     const url = new URL(request.url, issuer)
     const send = body => response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))

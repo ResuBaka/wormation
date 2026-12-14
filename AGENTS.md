@@ -107,6 +107,7 @@ All tasks go through `just` (run `just` to list recipes). Binaries and `just` re
 ## Conventions
 
 - **Changelog:** Update the root [CHANGELOG.md](CHANGELOG.md) for every release using [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Record notable user-facing changes under `Unreleased` as they land, grouped by change type. Before tagging a release, move its entries into a linked version section dated `YYYY-MM-DD`, keep the newest release first, and update the comparison links.
+- **Changelog security entries:** Place security fixes under `### Security` in `CHANGELOG.md` and include CVE or GHSA identifiers when assigned.
 - **Schema changes** only go through new files in `crates/db/migrations/`. Never edit an applied migration.
 - **Generated code:** the TS client in `admin-ui/src/gen` is committed. Rust proto code lives in `OUT_DIR` and is not committed.
 - **Node smoke tests:** Add an importable smoke test flow file to [`examples/node-smoke-tests/`](examples/node-smoke-tests/) for every new node.

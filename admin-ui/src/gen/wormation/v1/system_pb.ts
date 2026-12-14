@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file wormation/v1/system.proto.
  */
 export const file_wormation_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Chl3b3JtYXRpb24vdjEvc3lzdGVtLnByb3RvEgx3b3JtYXRpb24udjEiFQoTR2V0Q2hhbmdlbG9nUmVxdWVzdCLKAQoUR2V0Q2hhbmdlbG9nUmVzcG9uc2USGQoRaW5zdGFsbGVkX3ZlcnNpb24YASABKAkSGQoMYnVpbGRfY29tbWl0GAIgASgJSACIAQESOQoMYXZhaWxhYmlsaXR5GAMgASgOMiMud29ybWF0aW9uLnYxLkNoYW5nZWxvZ0F2YWlsYWJpbGl0eRIwCghyZWxlYXNlcxgEIAMoCzIeLndvcm1hdGlvbi52MS5DaGFuZ2Vsb2dSZWxlYXNlQg8KDV9idWlsZF9jb21taXQi8QEKEENoYW5nZWxvZ1JlbGVhc2USDwoHdmVyc2lvbhgBIAEoCRIZCgxyZWxlYXNlX2RhdGUYAiABKAlIAIgBARISCgppc19jdXJyZW50GAMgASgIEg4KBnlhbmtlZBgEIAEoCBIUCgdzdW1tYXJ5GAUgASgJSAGIAQESGAoLY29tcGFyZV91cmwYBiABKAlIAogBARIwCghzZWN0aW9ucxgHIAMoCzIeLndvcm1hdGlvbi52MS5DaGFuZ2Vsb2dTZWN0aW9uQg8KDV9yZWxlYXNlX2RhdGVCCgoIX3N1bW1hcnlCDgoMX2NvbXBhcmVfdXJsIjAKEENoYW5nZWxvZ1NlY3Rpb24SDQoFdGl0bGUYASABKAkSDQoFaXRlbXMYAiADKAkifgoSQXBwZWFyYW5jZURlZmF1bHRzEjQKDGxpZ2h0X3NjaGVtZRgBIAEoDjIeLndvcm1hdGlvbi52MS5MaWdodENvbG9yU2NoZW1lEjIKC2Rhcmtfc2NoZW1lGAIgASgOMh0ud29ybWF0aW9uLnYxLkRhcmtDb2xvclNjaGVtZSIeChxHZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXF1ZXN0IqwBCh1HZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXNwb25zZRIyCghkZWZhdWx0cxgBIAEoCzIgLndvcm1hdGlvbi52MS5BcHBlYXJhbmNlRGVmYXVsdHMSKAoEbG9nbxgCIAEoCzIaLndvcm1hdGlvbi52MS5JbnN0YW5jZUxvZ28SLQoJZGFya19sb2dvGAMgASgLMhoud29ybWF0aW9uLnYxLkluc3RhbmNlTG9nbyJSChxTZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXF1ZXN0EjIKCGRlZmF1bHRzGAEgASgLMiAud29ybWF0aW9uLnYxLkFwcGVhcmFuY2VEZWZhdWx0cyJTCh1TZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXNwb25zZRIyCghkZWZhdWx0cxgBIAEoCzIgLndvcm1hdGlvbi52MS5BcHBlYXJhbmNlRGVmYXVsdHMiLwoMSW5zdGFuY2VMb2dvEhEKCW1pbWVfdHlwZRgBIAEoCRIMCgRkYXRhGAIgASgMIpEBChZTZXRJbnN0YW5jZUxvZ29SZXF1ZXN0EhAKBnVwbG9hZBgBIAEoDEgAEicKBXJlc2V0GAIgASgLMhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5SAASMgoHdmFyaWFudBgDIAEoDjIhLndvcm1hdGlvbi52MS5JbnN0YW5jZUxvZ29WYXJpYW50QggKBmNoYW5nZSJyChdTZXRJbnN0YW5jZUxvZ29SZXNwb25zZRIoCgRsb2dvGAEgASgLMhoud29ybWF0aW9uLnYxLkluc3RhbmNlTG9nbxItCglkYXJrX2xvZ28YAiABKAsyGi53b3JtYXRpb24udjEuSW5zdGFuY2VMb2dvIhgKFkdldFN5c3RlbVN0YXR1c1JlcXVlc3Qi7AEKF0dldFN5c3RlbVN0YXR1c1Jlc3BvbnNlEjEKBnNlcnZlchgBIAEoCzIhLndvcm1hdGlvbi52MS5TZXJ2ZXJQcm9jZXNzU3RhdHVzEi4KCGRhdGFiYXNlGAIgASgLMhwud29ybWF0aW9uLnYxLkRhdGFiYXNlU3RhdHVzEi4KBHBvb2wYAyABKAsyIC53b3JtYXRpb24udjEuRGF0YWJhc2VQb29sU3RhdHVzEj4KDWNvbmZpZ3VyYXRpb24YBCABKAsyJy53b3JtYXRpb24udjEuU3lzdGVtQ29uZmlndXJhdGlvblN0YXR1cyLfAQoZU3lzdGVtQ29uZmlndXJhdGlvblN0YXR1cxIoCiBzZXJ2ZXJfY3JlZGVudGlhbF9rZXlfY29uZmlndXJlZBgBIAEoCBIWCg5vbmxpbmVfd29ya2VycxgCIAEoAxImCh53b3JrZXJzX21pc3NpbmdfY3JlZGVudGlhbF9rZXkYAyABKAMSKQohd29ya2Vyc19taXNtYXRjaGVkX2NyZWRlbnRpYWxfa2V5GAQgASgDEi0KJXdvcmtlcnNfd2l0aG91dF9jcmVkZW50aWFsX2tleV9yZXBvcnQYBSABKAMiagoTU2VydmVyUHJvY2Vzc1N0YXR1cxIeChFjcHVfdXNhZ2VfcGVyY2VudBgBIAEoAkgAiAEBEh0KFXJlc2lkZW50X21lbW9yeV9ieXRlcxgCIAEoBEIUChJfY3B1X3VzYWdlX3BlcmNlbnQiiQIKDkRhdGFiYXNlU3RhdHVzEgwKBG5hbWUYASABKAkSFgoOc2VydmVyX3ZlcnNpb24YAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoAxITCgtjb25uZWN0aW9ucxgEIAEoBRIeChZjb21taXR0ZWRfdHJhbnNhY3Rpb25zGAUgASgDEiAKGHJvbGxlZF9iYWNrX3RyYW5zYWN0aW9ucxgGIAEoAxIfChJidWZmZXJfaGl0X3BlcmNlbnQYByABKAFIAIgBARIbCg5zdGF0c19yZXNldF9hdBgIIAEoCUgBiAEBQhUKE19idWZmZXJfaGl0X3BlcmNlbnRCEQoPX3N0YXRzX3Jlc2V0X2F0ImEKEkRhdGFiYXNlUG9vbFN0YXR1cxIYChBvcGVuX2Nvbm5lY3Rpb25zGAEgASgNEhgKEGlkbGVfY29ubmVjdGlvbnMYAiABKA0SFwoPbWF4X2Nvbm5lY3Rpb25zGAMgASgNIiIKIExpc3REZXBsb3ltZW50RW52aXJvbm1lbnRSZXF1ZXN0ImMKIUxpc3REZXBsb3ltZW50RW52aXJvbm1lbnRSZXNwb25zZRI+Cgl2YXJpYWJsZXMYASADKAsyKy53b3JtYXRpb24udjEuRGVwbG95bWVudEVudmlyb25tZW50VmFyaWFibGUiFAoSTGlzdFdvcmtlcnNSZXF1ZXN0IkgKE0xpc3RXb3JrZXJzUmVzcG9uc2USMQoHd29ya2VycxgBIAMoCzIgLndvcm1hdGlvbi52MS5Xb3JrZXJSZWdpc3RyYXRpb24i5wEKEldvcmtlclJlZ2lzdHJhdGlvbhITCgtpbnN0YW5jZV9pZBgBIAEoCRIRCgl3b3JrZXJfaWQYAiABKAkSDwoHdmVyc2lvbhgDIAEoCRIZCgxidWlsZF9jb21taXQYBCABKAlIAIgBARIUCgxsYXN0X3NlZW5fYXQYBSABKAkSDgoGb25saW5lGAYgASgIEkYKFWNyZWRlbnRpYWxfa2V5X3N0YXR1cxgHIAEoDjInLndvcm1hdGlvbi52MS5Xb3JrZXJDcmVkZW50aWFsS2V5U3RhdHVzQg8KDV9idWlsZF9jb21taXQiiQEKHURlcGxveW1lbnRFbnZpcm9ubWVudFZhcmlhYmxlEgwKBG5hbWUYASABKAkSEQoJY29tcG9uZW50GAIgASgJEg8KBXZhbHVlGAMgASgJSAASKAoGbWFza2VkGAQgASgLMhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5SABCDAoKY29uZmlndXJlZCqxAQoVQ2hhbmdlbG9nQXZhaWxhYmlsaXR5EiYKIkNIQU5HRUxPR19BVkFJTEFCSUxJVFlfVU5TUEVDSUZJRUQQABIkCiBDSEFOR0VMT0dfQVZBSUxBQklMSVRZX0FWQUlMQUJMRRABEiIKHkNIQU5HRUxPR19BVkFJTEFCSUxJVFlfUEFSVElBTBACEiYKIkNIQU5HRUxPR19BVkFJTEFCSUxJVFlfVU5BVkFJTEFCTEUQAyqbAgoQTGlnaHRDb2xvclNjaGVtZRIiCh5MSUdIVF9DT0xPUl9TQ0hFTUVfVU5TUEVDSUZJRUQQABIeChpMSUdIVF9DT0xPUl9TQ0hFTUVfREVGQVVMVBABEiYKIkxJR0hUX0NPTE9SX1NDSEVNRV9UT0tZT19OSUdIVF9EQVkQAhInCiNMSUdIVF9DT0xPUl9TQ0hFTUVfQ0FUUFBVQ0NJTl9MQVRURRADEiYKIkxJR0hUX0NPTE9SX1NDSEVNRV9TT0xBUklaRURfTElHSFQQBBIpCiVMSUdIVF9DT0xPUl9TQ0hFTUVfTU9ERVJOX1BVTFNFX0xJR0hUEAUSHwobTElHSFRfQ09MT1JfU0NIRU1FX1dPUk1BVElBEAYq6AIKD0RhcmtDb2xvclNjaGVtZRIhCh1EQVJLX0NPTE9SX1NDSEVNRV9VTlNQRUNJRklFRBAAEh0KGURBUktfQ09MT1JfU0NIRU1FX0RFRkFVTFQQARInCiNEQVJLX0NPTE9SX1NDSEVNRV9UT0tZT19OSUdIVF9OSUdIVBACEicKI0RBUktfQ09MT1JfU0NIRU1FX0NBVFBQVUNDSU5fRlJBUFBFEAMSKgomREFSS19DT0xPUl9TQ0hFTUVfQ0FUUFBVQ0NJTl9NQUNDSElBVE8QBBImCiJEQVJLX0NPTE9SX1NDSEVNRV9DQVRQUFVDQ0lOX01PQ0hBEAUSJAogREFSS19DT0xPUl9TQ0hFTUVfU09MQVJJWkVEX0RBUksQBhInCiNEQVJLX0NPTE9SX1NDSEVNRV9NT0RFUk5fUFVMU0VfREFSSxAHEh4KGkRBUktfQ09MT1JfU0NIRU1FX1dPUk1BVElBEAgqfQoTSW5zdGFuY2VMb2dvVmFyaWFudBIlCiFJTlNUQU5DRV9MT0dPX1ZBUklBTlRfVU5TUEVDSUZJRUQQABIfChtJTlNUQU5DRV9MT0dPX1ZBUklBTlRfTElHSFQQARIeChpJTlNUQU5DRV9MT0dPX1ZBUklBTlRfREFSSxACKooCChlXb3JrZXJDcmVkZW50aWFsS2V5U3RhdHVzEiwKKFdPUktFUl9DUkVERU5USUFMX0tFWV9TVEFUVVNfVU5TUEVDSUZJRUQQABIoCiRXT1JLRVJfQ1JFREVOVElBTF9LRVlfU1RBVFVTX01JU1NJTkcQARIvCitXT1JLRVJfQ1JFREVOVElBTF9LRVlfU1RBVFVTX01BVENIRVNfU0VSVkVSEAISNAowV09SS0VSX0NSRURFTlRJQUxfS0VZX1NUQVRVU19ESUZGRVJTX0ZST01fU0VSVkVSEAMSLgoqV09SS0VSX0NSRURFTlRJQUxfS0VZX1NUQVRVU19OT19TRVJWRVJfS0VZEAQy3AUKDVN5c3RlbVNlcnZpY2USXgoPR2V0U3lzdGVtU3RhdHVzEiQud29ybWF0aW9uLnYxLkdldFN5c3RlbVN0YXR1c1JlcXVlc3QaJS53b3JtYXRpb24udjEuR2V0U3lzdGVtU3RhdHVzUmVzcG9uc2USVQoMR2V0Q2hhbmdlbG9nEiEud29ybWF0aW9uLnYxLkdldENoYW5nZWxvZ1JlcXVlc3QaIi53b3JtYXRpb24udjEuR2V0Q2hhbmdlbG9nUmVzcG9uc2UScAoVR2V0QXBwZWFyYW5jZURlZmF1bHRzEioud29ybWF0aW9uLnYxLkdldEFwcGVhcmFuY2VEZWZhdWx0c1JlcXVlc3QaKy53b3JtYXRpb24udjEuR2V0QXBwZWFyYW5jZURlZmF1bHRzUmVzcG9uc2UScAoVU2V0QXBwZWFyYW5jZURlZmF1bHRzEioud29ybWF0aW9uLnYxLlNldEFwcGVhcmFuY2VEZWZhdWx0c1JlcXVlc3QaKy53b3JtYXRpb24udjEuU2V0QXBwZWFyYW5jZURlZmF1bHRzUmVzcG9uc2USfAoZTGlzdERlcGxveW1lbnRFbnZpcm9ubWVudBIuLndvcm1hdGlvbi52MS5MaXN0RGVwbG95bWVudEVudmlyb25tZW50UmVxdWVzdBovLndvcm1hdGlvbi52MS5MaXN0RGVwbG95bWVudEVudmlyb25tZW50UmVzcG9uc2USUgoLTGlzdFdvcmtlcnMSIC53b3JtYXRpb24udjEuTGlzdFdvcmtlcnNSZXF1ZXN0GiEud29ybWF0aW9uLnYxLkxpc3RXb3JrZXJzUmVzcG9uc2USXgoPU2V0SW5zdGFuY2VMb2dvEiQud29ybWF0aW9uLnYxLlNldEluc3RhbmNlTG9nb1JlcXVlc3QaJS53b3JtYXRpb24udjEuU2V0SW5zdGFuY2VMb2dvUmVzcG9uc2ViBnByb3RvMw", [file_google_protobuf_empty]);
+  fileDesc("Chl3b3JtYXRpb24vdjEvc3lzdGVtLnByb3RvEgx3b3JtYXRpb24udjEiFQoTR2V0Q2hhbmdlbG9nUmVxdWVzdCIYChZHZXRVcGRhdGVTdGF0dXNSZXF1ZXN0IhgKFkNoZWNrRm9yVXBkYXRlc1JlcXVlc3QilAEKE1NlY3VyaXR5Q2hhbmdlTWF0Y2gSFQoNc2VjdGlvbl90aXRsZRgBIAEoCRIRCglpdGVtX3RleHQYAiABKAkSLQoEa2luZBgDIAEoDjIfLndvcm1hdGlvbi52MS5TZWN1cml0eU1hdGNoS2luZBIWCglpbmRpY2F0b3IYBCABKAlIAIgBAUIMCgpfaW5kaWNhdG9yIqUCCg1VcGRhdGVSZWxlYXNlEg8KB3ZlcnNpb24YASABKAkSGQoMcmVsZWFzZV9kYXRlGAIgASgJSACIAQESFAoHc3VtbWFyeRgDIAEoCUgBiAEBEhgKC2NvbXBhcmVfdXJsGAQgASgJSAKIAQESMAoIc2VjdGlvbnMYBSADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nU2VjdGlvbhIcChRoYXNfc2VjdXJpdHlfY2hhbmdlcxgGIAEoCBI7ChBzZWN1cml0eV9tYXRjaGVzGAcgAygLMiEud29ybWF0aW9uLnYxLlNlY3VyaXR5Q2hhbmdlTWF0Y2hCDwoNX3JlbGVhc2VfZGF0ZUIKCghfc3VtbWFyeUIOCgxfY29tcGFyZV91cmwi2wQKF0dldFVwZGF0ZVN0YXR1c1Jlc3BvbnNlEhkKEWluc3RhbGxlZF92ZXJzaW9uGAEgASgJEhkKDGJ1aWxkX2NvbW1pdBgCIAEoCUgAiAEBEi0KBXN0YXRlGAMgASgOMh4ud29ybWF0aW9uLnYxLlVwZGF0ZUNoZWNrU3RhdGUSFwoPcmVsZWFzZXNfYmVoaW5kGAQgASgNEiAKGHNlY3VyaXR5X3JlbGVhc2VzX2JlaGluZBgFIAEoDRIcChRoYXNfc2VjdXJpdHlfdXBkYXRlcxgGIAEoCBIgChhpbnN0YWxsZWRfdmVyc2lvbl95YW5rZWQYByABKAgSGwoObGF0ZXN0X3ZlcnNpb24YCCABKAlIAYgBARIgChNsYXRlc3RfcmVsZWFzZV9kYXRlGAkgASgJSAKIAQESEgoKc291cmNlX3VybBgKIAEoCRIXCgpjaGVja2VkX2F0GAsgASgJSAOIAQESGQoMc3VjY2VlZGVkX2F0GAwgASgJSASIAQESFwoKbGFzdF9lcnJvchgNIAEoCUgFiAEBEjMKDm5ld2VyX3JlbGVhc2VzGA4gAygLMhsud29ybWF0aW9uLnYxLlVwZGF0ZVJlbGVhc2USIAoYbmV3ZXJfcmVsZWFzZXNfdHJ1bmNhdGVkGA8gASgIQg8KDV9idWlsZF9jb21taXRCEQoPX2xhdGVzdF92ZXJzaW9uQhYKFF9sYXRlc3RfcmVsZWFzZV9kYXRlQg0KC19jaGVja2VkX2F0Qg8KDV9zdWNjZWVkZWRfYXRCDQoLX2xhc3RfZXJyb3IiygEKFEdldENoYW5nZWxvZ1Jlc3BvbnNlEhkKEWluc3RhbGxlZF92ZXJzaW9uGAEgASgJEhkKDGJ1aWxkX2NvbW1pdBgCIAEoCUgAiAEBEjkKDGF2YWlsYWJpbGl0eRgDIAEoDjIjLndvcm1hdGlvbi52MS5DaGFuZ2Vsb2dBdmFpbGFiaWxpdHkSMAoIcmVsZWFzZXMYBCADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nUmVsZWFzZUIPCg1fYnVpbGRfY29tbWl0IvEBChBDaGFuZ2Vsb2dSZWxlYXNlEg8KB3ZlcnNpb24YASABKAkSGQoMcmVsZWFzZV9kYXRlGAIgASgJSACIAQESEgoKaXNfY3VycmVudBgDIAEoCBIOCgZ5YW5rZWQYBCABKAgSFAoHc3VtbWFyeRgFIAEoCUgBiAEBEhgKC2NvbXBhcmVfdXJsGAYgASgJSAKIAQESMAoIc2VjdGlvbnMYByADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nU2VjdGlvbkIPCg1fcmVsZWFzZV9kYXRlQgoKCF9zdW1tYXJ5Qg4KDF9jb21wYXJlX3VybCIwChBDaGFuZ2Vsb2dTZWN0aW9uEg0KBXRpdGxlGAEgASgJEg0KBWl0ZW1zGAIgAygJIn4KEkFwcGVhcmFuY2VEZWZhdWx0cxI0CgxsaWdodF9zY2hlbWUYASABKA4yHi53b3JtYXRpb24udjEuTGlnaHRDb2xvclNjaGVtZRIyCgtkYXJrX3NjaGVtZRgCIAEoDjIdLndvcm1hdGlvbi52MS5EYXJrQ29sb3JTY2hlbWUiHgocR2V0QXBwZWFyYW5jZURlZmF1bHRzUmVxdWVzdCKsAQodR2V0QXBwZWFyYW5jZURlZmF1bHRzUmVzcG9uc2USMgoIZGVmYXVsdHMYASABKAsyIC53b3JtYXRpb24udjEuQXBwZWFyYW5jZURlZmF1bHRzEigKBGxvZ28YAiABKAsyGi53b3JtYXRpb24udjEuSW5zdGFuY2VMb2dvEi0KCWRhcmtfbG9nbxgDIAEoCzIaLndvcm1hdGlvbi52MS5JbnN0YW5jZUxvZ28iUgocU2V0QXBwZWFyYW5jZURlZmF1bHRzUmVxdWVzdBIyCghkZWZhdWx0cxgBIAEoCzIgLndvcm1hdGlvbi52MS5BcHBlYXJhbmNlRGVmYXVsdHMiUwodU2V0QXBwZWFyYW5jZURlZmF1bHRzUmVzcG9uc2USMgoIZGVmYXVsdHMYASABKAsyIC53b3JtYXRpb24udjEuQXBwZWFyYW5jZURlZmF1bHRzIi8KDEluc3RhbmNlTG9nbxIRCgltaW1lX3R5cGUYASABKAkSDAoEZGF0YRgCIAEoDCKRAQoWU2V0SW5zdGFuY2VMb2dvUmVxdWVzdBIQCgZ1cGxvYWQYASABKAxIABInCgVyZXNldBgCIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAEjIKB3ZhcmlhbnQYAyABKA4yIS53b3JtYXRpb24udjEuSW5zdGFuY2VMb2dvVmFyaWFudEIICgZjaGFuZ2UicgoXU2V0SW5zdGFuY2VMb2dvUmVzcG9uc2USKAoEbG9nbxgBIAEoCzIaLndvcm1hdGlvbi52MS5JbnN0YW5jZUxvZ28SLQoJZGFya19sb2dvGAIgASgLMhoud29ybWF0aW9uLnYxLkluc3RhbmNlTG9nbyIYChZHZXRTeXN0ZW1TdGF0dXNSZXF1ZXN0IuwBChdHZXRTeXN0ZW1TdGF0dXNSZXNwb25zZRIxCgZzZXJ2ZXIYASABKAsyIS53b3JtYXRpb24udjEuU2VydmVyUHJvY2Vzc1N0YXR1cxIuCghkYXRhYmFzZRgCIAEoCzIcLndvcm1hdGlvbi52MS5EYXRhYmFzZVN0YXR1cxIuCgRwb29sGAMgASgLMiAud29ybWF0aW9uLnYxLkRhdGFiYXNlUG9vbFN0YXR1cxI+Cg1jb25maWd1cmF0aW9uGAQgASgLMicud29ybWF0aW9uLnYxLlN5c3RlbUNvbmZpZ3VyYXRpb25TdGF0dXMi3wEKGVN5c3RlbUNvbmZpZ3VyYXRpb25TdGF0dXMSKAogc2VydmVyX2NyZWRlbnRpYWxfa2V5X2NvbmZpZ3VyZWQYASABKAgSFgoOb25saW5lX3dvcmtlcnMYAiABKAMSJgoed29ya2Vyc19taXNzaW5nX2NyZWRlbnRpYWxfa2V5GAMgASgDEikKIXdvcmtlcnNfbWlzbWF0Y2hlZF9jcmVkZW50aWFsX2tleRgEIAEoAxItCiV3b3JrZXJzX3dpdGhvdXRfY3JlZGVudGlhbF9rZXlfcmVwb3J0GAUgASgDImoKE1NlcnZlclByb2Nlc3NTdGF0dXMSHgoRY3B1X3VzYWdlX3BlcmNlbnQYASABKAJIAIgBARIdChVyZXNpZGVudF9tZW1vcnlfYnl0ZXMYAiABKARCFAoSX2NwdV91c2FnZV9wZXJjZW50IokCCg5EYXRhYmFzZVN0YXR1cxIMCgRuYW1lGAEgASgJEhYKDnNlcnZlcl92ZXJzaW9uGAIgASgJEhIKCnNpemVfYnl0ZXMYAyABKAMSEwoLY29ubmVjdGlvbnMYBCABKAUSHgoWY29tbWl0dGVkX3RyYW5zYWN0aW9ucxgFIAEoAxIgChhyb2xsZWRfYmFja190cmFuc2FjdGlvbnMYBiABKAMSHwoSYnVmZmVyX2hpdF9wZXJjZW50GAcgASgBSACIAQESGwoOc3RhdHNfcmVzZXRfYXQYCCABKAlIAYgBAUIVChNfYnVmZmVyX2hpdF9wZXJjZW50QhEKD19zdGF0c19yZXNldF9hdCJhChJEYXRhYmFzZVBvb2xTdGF0dXMSGAoQb3Blbl9jb25uZWN0aW9ucxgBIAEoDRIYChBpZGxlX2Nvbm5lY3Rpb25zGAIgASgNEhcKD21heF9jb25uZWN0aW9ucxgDIAEoDSIiCiBMaXN0RGVwbG95bWVudEVudmlyb25tZW50UmVxdWVzdCJjCiFMaXN0RGVwbG95bWVudEVudmlyb25tZW50UmVzcG9uc2USPgoJdmFyaWFibGVzGAEgAygLMisud29ybWF0aW9uLnYxLkRlcGxveW1lbnRFbnZpcm9ubWVudFZhcmlhYmxlIhQKEkxpc3RXb3JrZXJzUmVxdWVzdCJIChNMaXN0V29ya2Vyc1Jlc3BvbnNlEjEKB3dvcmtlcnMYASADKAsyIC53b3JtYXRpb24udjEuV29ya2VyUmVnaXN0cmF0aW9uIucBChJXb3JrZXJSZWdpc3RyYXRpb24SEwoLaW5zdGFuY2VfaWQYASABKAkSEQoJd29ya2VyX2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSGQoMYnVpbGRfY29tbWl0GAQgASgJSACIAQESFAoMbGFzdF9zZWVuX2F0GAUgASgJEg4KBm9ubGluZRgGIAEoCBJGChVjcmVkZW50aWFsX2tleV9zdGF0dXMYByABKA4yJy53b3JtYXRpb24udjEuV29ya2VyQ3JlZGVudGlhbEtleVN0YXR1c0IPCg1fYnVpbGRfY29tbWl0IokBCh1EZXBsb3ltZW50RW52aXJvbm1lbnRWYXJpYWJsZRIMCgRuYW1lGAEgASgJEhEKCWNvbXBvbmVudBgCIAEoCRIPCgV2YWx1ZRgDIAEoCUgAEigKBm1hc2tlZBgEIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAQgwKCmNvbmZpZ3VyZWQqkwIKEFVwZGF0ZUNoZWNrU3RhdGUSIgoeVVBEQVRFX0NIRUNLX1NUQVRFX1VOU1BFQ0lGSUVEEAASHwobVVBEQVRFX0NIRUNLX1NUQVRFX0RJU0FCTEVEEAESHgoaVVBEQVRFX0NIRUNLX1NUQVRFX1BFTkRJTkcQAhIhCh1VUERBVEVfQ0hFQ0tfU1RBVEVfVVBfVE9fREFURRADEicKI1VQREFURV9DSEVDS19TVEFURV9VUERBVEVfQVZBSUxBQkxFEAQSMAosVVBEQVRFX0NIRUNLX1NUQVRFX1NFQ1VSSVRZX1VQREFURV9BVkFJTEFCTEUQBRIcChhVUERBVEVfQ0hFQ0tfU1RBVEVfRVJST1IQBiqPAQoRU2VjdXJpdHlNYXRjaEtpbmQSIwofU0VDVVJJVFlfTUFUQ0hfS0lORF9VTlNQRUNJRklFRBAAEigKJFNFQ1VSSVRZX01BVENIX0tJTkRfU0VDVVJJVFlfU0VDVElPThABEisKJ1NFQ1VSSVRZX01BVENIX0tJTkRfQURWSVNPUllfT1JfS0VZV09SRBACKrEBChVDaGFuZ2Vsb2dBdmFpbGFiaWxpdHkSJgoiQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9VTlNQRUNJRklFRBAAEiQKIENIQU5HRUxPR19BVkFJTEFCSUxJVFlfQVZBSUxBQkxFEAESIgoeQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9QQVJUSUFMEAISJgoiQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9VTkFWQUlMQUJMRRADKpsCChBMaWdodENvbG9yU2NoZW1lEiIKHkxJR0hUX0NPTE9SX1NDSEVNRV9VTlNQRUNJRklFRBAAEh4KGkxJR0hUX0NPTE9SX1NDSEVNRV9ERUZBVUxUEAESJgoiTElHSFRfQ09MT1JfU0NIRU1FX1RPS1lPX05JR0hUX0RBWRACEicKI0xJR0hUX0NPTE9SX1NDSEVNRV9DQVRQUFVDQ0lOX0xBVFRFEAMSJgoiTElHSFRfQ09MT1JfU0NIRU1FX1NPTEFSSVpFRF9MSUdIVBAEEikKJUxJR0hUX0NPTE9SX1NDSEVNRV9NT0RFUk5fUFVMU0VfTElHSFQQBRIfChtMSUdIVF9DT0xPUl9TQ0hFTUVfV09STUFUSUEQBiroAgoPRGFya0NvbG9yU2NoZW1lEiEKHURBUktfQ09MT1JfU0NIRU1FX1VOU1BFQ0lGSUVEEAASHQoZREFSS19DT0xPUl9TQ0hFTUVfREVGQVVMVBABEicKI0RBUktfQ09MT1JfU0NIRU1FX1RPS1lPX05JR0hUX05JR0hUEAISJwojREFSS19DT0xPUl9TQ0hFTUVfQ0FUUFBVQ0NJTl9GUkFQUEUQAxIqCiZEQVJLX0NPTE9SX1NDSEVNRV9DQVRQUFVDQ0lOX01BQ0NISUFUTxAEEiYKIkRBUktfQ09MT1JfU0NIRU1FX0NBVFBQVUNDSU5fTU9DSEEQBRIkCiBEQVJLX0NPTE9SX1NDSEVNRV9TT0xBUklaRURfREFSSxAGEicKI0RBUktfQ09MT1JfU0NIRU1FX01PREVSTl9QVUxTRV9EQVJLEAcSHgoaREFSS19DT0xPUl9TQ0hFTUVfV09STUFUSUEQCCp9ChNJbnN0YW5jZUxvZ29WYXJpYW50EiUKIUlOU1RBTkNFX0xPR09fVkFSSUFOVF9VTlNQRUNJRklFRBAAEh8KG0lOU1RBTkNFX0xPR09fVkFSSUFOVF9MSUdIVBABEh4KGklOU1RBTkNFX0xPR09fVkFSSUFOVF9EQVJLEAIqigIKGVdvcmtlckNyZWRlbnRpYWxLZXlTdGF0dXMSLAooV09SS0VSX0NSRURFTlRJQUxfS0VZX1NUQVRVU19VTlNQRUNJRklFRBAAEigKJFdPUktFUl9DUkVERU5USUFMX0tFWV9TVEFUVVNfTUlTU0lORxABEi8KK1dPUktFUl9DUkVERU5USUFMX0tFWV9TVEFUVVNfTUFUQ0hFU19TRVJWRVIQAhI0CjBXT1JLRVJfQ1JFREVOVElBTF9LRVlfU1RBVFVTX0RJRkZFUlNfRlJPTV9TRVJWRVIQAxIuCipXT1JLRVJfQ1JFREVOVElBTF9LRVlfU1RBVFVTX05PX1NFUlZFUl9LRVkQBDKcBwoNU3lzdGVtU2VydmljZRJeCg9HZXRTeXN0ZW1TdGF0dXMSJC53b3JtYXRpb24udjEuR2V0U3lzdGVtU3RhdHVzUmVxdWVzdBolLndvcm1hdGlvbi52MS5HZXRTeXN0ZW1TdGF0dXNSZXNwb25zZRJVCgxHZXRDaGFuZ2Vsb2cSIS53b3JtYXRpb24udjEuR2V0Q2hhbmdlbG9nUmVxdWVzdBoiLndvcm1hdGlvbi52MS5HZXRDaGFuZ2Vsb2dSZXNwb25zZRJeCg9HZXRVcGRhdGVTdGF0dXMSJC53b3JtYXRpb24udjEuR2V0VXBkYXRlU3RhdHVzUmVxdWVzdBolLndvcm1hdGlvbi52MS5HZXRVcGRhdGVTdGF0dXNSZXNwb25zZRJeCg9DaGVja0ZvclVwZGF0ZXMSJC53b3JtYXRpb24udjEuQ2hlY2tGb3JVcGRhdGVzUmVxdWVzdBolLndvcm1hdGlvbi52MS5HZXRVcGRhdGVTdGF0dXNSZXNwb25zZRJwChVHZXRBcHBlYXJhbmNlRGVmYXVsdHMSKi53b3JtYXRpb24udjEuR2V0QXBwZWFyYW5jZURlZmF1bHRzUmVxdWVzdBorLndvcm1hdGlvbi52MS5HZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXNwb25zZRJwChVTZXRBcHBlYXJhbmNlRGVmYXVsdHMSKi53b3JtYXRpb24udjEuU2V0QXBwZWFyYW5jZURlZmF1bHRzUmVxdWVzdBorLndvcm1hdGlvbi52MS5TZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXNwb25zZRJ8ChlMaXN0RGVwbG95bWVudEVudmlyb25tZW50Ei4ud29ybWF0aW9uLnYxLkxpc3REZXBsb3ltZW50RW52aXJvbm1lbnRSZXF1ZXN0Gi8ud29ybWF0aW9uLnYxLkxpc3REZXBsb3ltZW50RW52aXJvbm1lbnRSZXNwb25zZRJSCgtMaXN0V29ya2VycxIgLndvcm1hdGlvbi52MS5MaXN0V29ya2Vyc1JlcXVlc3QaIS53b3JtYXRpb24udjEuTGlzdFdvcmtlcnNSZXNwb25zZRJeCg9TZXRJbnN0YW5jZUxvZ28SJC53b3JtYXRpb24udjEuU2V0SW5zdGFuY2VMb2dvUmVxdWVzdBolLndvcm1hdGlvbi52MS5TZXRJbnN0YW5jZUxvZ29SZXNwb25zZWIGcHJvdG8z", [file_google_protobuf_empty]);
 
 /**
  * @generated from message wormation.v1.GetChangelogRequest
@@ -26,6 +26,198 @@ export type GetChangelogRequest = Message<"wormation.v1.GetChangelogRequest"> & 
  */
 export const GetChangelogRequestSchema: GenMessage<GetChangelogRequest> = /*@__PURE__*/
   messageDesc(file_wormation_v1_system, 0);
+
+/**
+ * @generated from message wormation.v1.GetUpdateStatusRequest
+ */
+export type GetUpdateStatusRequest = Message<"wormation.v1.GetUpdateStatusRequest"> & {
+};
+
+/**
+ * Describes the message wormation.v1.GetUpdateStatusRequest.
+ * Use `create(GetUpdateStatusRequestSchema)` to create a new message.
+ */
+export const GetUpdateStatusRequestSchema: GenMessage<GetUpdateStatusRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 1);
+
+/**
+ * @generated from message wormation.v1.CheckForUpdatesRequest
+ */
+export type CheckForUpdatesRequest = Message<"wormation.v1.CheckForUpdatesRequest"> & {
+};
+
+/**
+ * Describes the message wormation.v1.CheckForUpdatesRequest.
+ * Use `create(CheckForUpdatesRequestSchema)` to create a new message.
+ */
+export const CheckForUpdatesRequestSchema: GenMessage<CheckForUpdatesRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 2);
+
+/**
+ * @generated from message wormation.v1.SecurityChangeMatch
+ */
+export type SecurityChangeMatch = Message<"wormation.v1.SecurityChangeMatch"> & {
+  /**
+   * @generated from field: string section_title = 1;
+   */
+  sectionTitle: string;
+
+  /**
+   * @generated from field: string item_text = 2;
+   */
+  itemText: string;
+
+  /**
+   * @generated from field: wormation.v1.SecurityMatchKind kind = 3;
+   */
+  kind: SecurityMatchKind;
+
+  /**
+   * @generated from field: optional string indicator = 4;
+   */
+  indicator?: string | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.SecurityChangeMatch.
+ * Use `create(SecurityChangeMatchSchema)` to create a new message.
+ */
+export const SecurityChangeMatchSchema: GenMessage<SecurityChangeMatch> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 3);
+
+/**
+ * @generated from message wormation.v1.UpdateRelease
+ */
+export type UpdateRelease = Message<"wormation.v1.UpdateRelease"> & {
+  /**
+   * @generated from field: string version = 1;
+   */
+  version: string;
+
+  /**
+   * @generated from field: optional string release_date = 2;
+   */
+  releaseDate?: string | undefined;
+
+  /**
+   * @generated from field: optional string summary = 3;
+   */
+  summary?: string | undefined;
+
+  /**
+   * @generated from field: optional string compare_url = 4;
+   */
+  compareUrl?: string | undefined;
+
+  /**
+   * @generated from field: repeated wormation.v1.ChangelogSection sections = 5;
+   */
+  sections: ChangelogSection[];
+
+  /**
+   * @generated from field: bool has_security_changes = 6;
+   */
+  hasSecurityChanges: boolean;
+
+  /**
+   * @generated from field: repeated wormation.v1.SecurityChangeMatch security_matches = 7;
+   */
+  securityMatches: SecurityChangeMatch[];
+};
+
+/**
+ * Describes the message wormation.v1.UpdateRelease.
+ * Use `create(UpdateReleaseSchema)` to create a new message.
+ */
+export const UpdateReleaseSchema: GenMessage<UpdateRelease> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 4);
+
+/**
+ * @generated from message wormation.v1.GetUpdateStatusResponse
+ */
+export type GetUpdateStatusResponse = Message<"wormation.v1.GetUpdateStatusResponse"> & {
+  /**
+   * @generated from field: string installed_version = 1;
+   */
+  installedVersion: string;
+
+  /**
+   * @generated from field: optional string build_commit = 2;
+   */
+  buildCommit?: string | undefined;
+
+  /**
+   * @generated from field: wormation.v1.UpdateCheckState state = 3;
+   */
+  state: UpdateCheckState;
+
+  /**
+   * @generated from field: uint32 releases_behind = 4;
+   */
+  releasesBehind: number;
+
+  /**
+   * @generated from field: uint32 security_releases_behind = 5;
+   */
+  securityReleasesBehind: number;
+
+  /**
+   * @generated from field: bool has_security_updates = 6;
+   */
+  hasSecurityUpdates: boolean;
+
+  /**
+   * @generated from field: bool installed_version_yanked = 7;
+   */
+  installedVersionYanked: boolean;
+
+  /**
+   * @generated from field: optional string latest_version = 8;
+   */
+  latestVersion?: string | undefined;
+
+  /**
+   * @generated from field: optional string latest_release_date = 9;
+   */
+  latestReleaseDate?: string | undefined;
+
+  /**
+   * @generated from field: string source_url = 10;
+   */
+  sourceUrl: string;
+
+  /**
+   * @generated from field: optional string checked_at = 11;
+   */
+  checkedAt?: string | undefined;
+
+  /**
+   * @generated from field: optional string succeeded_at = 12;
+   */
+  succeededAt?: string | undefined;
+
+  /**
+   * @generated from field: optional string last_error = 13;
+   */
+  lastError?: string | undefined;
+
+  /**
+   * @generated from field: repeated wormation.v1.UpdateRelease newer_releases = 14;
+   */
+  newerReleases: UpdateRelease[];
+
+  /**
+   * @generated from field: bool newer_releases_truncated = 15;
+   */
+  newerReleasesTruncated: boolean;
+};
+
+/**
+ * Describes the message wormation.v1.GetUpdateStatusResponse.
+ * Use `create(GetUpdateStatusResponseSchema)` to create a new message.
+ */
+export const GetUpdateStatusResponseSchema: GenMessage<GetUpdateStatusResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 5);
 
 /**
  * @generated from message wormation.v1.GetChangelogResponse
@@ -57,7 +249,7 @@ export type GetChangelogResponse = Message<"wormation.v1.GetChangelogResponse"> 
  * Use `create(GetChangelogResponseSchema)` to create a new message.
  */
 export const GetChangelogResponseSchema: GenMessage<GetChangelogResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 1);
+  messageDesc(file_wormation_v1_system, 6);
 
 /**
  * @generated from message wormation.v1.ChangelogRelease
@@ -104,7 +296,7 @@ export type ChangelogRelease = Message<"wormation.v1.ChangelogRelease"> & {
  * Use `create(ChangelogReleaseSchema)` to create a new message.
  */
 export const ChangelogReleaseSchema: GenMessage<ChangelogRelease> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 2);
+  messageDesc(file_wormation_v1_system, 7);
 
 /**
  * @generated from message wormation.v1.ChangelogSection
@@ -126,7 +318,7 @@ export type ChangelogSection = Message<"wormation.v1.ChangelogSection"> & {
  * Use `create(ChangelogSectionSchema)` to create a new message.
  */
 export const ChangelogSectionSchema: GenMessage<ChangelogSection> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 3);
+  messageDesc(file_wormation_v1_system, 8);
 
 /**
  * @generated from message wormation.v1.AppearanceDefaults
@@ -148,7 +340,7 @@ export type AppearanceDefaults = Message<"wormation.v1.AppearanceDefaults"> & {
  * Use `create(AppearanceDefaultsSchema)` to create a new message.
  */
 export const AppearanceDefaultsSchema: GenMessage<AppearanceDefaults> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 4);
+  messageDesc(file_wormation_v1_system, 9);
 
 /**
  * @generated from message wormation.v1.GetAppearanceDefaultsRequest
@@ -161,7 +353,7 @@ export type GetAppearanceDefaultsRequest = Message<"wormation.v1.GetAppearanceDe
  * Use `create(GetAppearanceDefaultsRequestSchema)` to create a new message.
  */
 export const GetAppearanceDefaultsRequestSchema: GenMessage<GetAppearanceDefaultsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 5);
+  messageDesc(file_wormation_v1_system, 10);
 
 /**
  * @generated from message wormation.v1.GetAppearanceDefaultsResponse
@@ -190,7 +382,7 @@ export type GetAppearanceDefaultsResponse = Message<"wormation.v1.GetAppearanceD
  * Use `create(GetAppearanceDefaultsResponseSchema)` to create a new message.
  */
 export const GetAppearanceDefaultsResponseSchema: GenMessage<GetAppearanceDefaultsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 6);
+  messageDesc(file_wormation_v1_system, 11);
 
 /**
  * @generated from message wormation.v1.SetAppearanceDefaultsRequest
@@ -207,7 +399,7 @@ export type SetAppearanceDefaultsRequest = Message<"wormation.v1.SetAppearanceDe
  * Use `create(SetAppearanceDefaultsRequestSchema)` to create a new message.
  */
 export const SetAppearanceDefaultsRequestSchema: GenMessage<SetAppearanceDefaultsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 7);
+  messageDesc(file_wormation_v1_system, 12);
 
 /**
  * @generated from message wormation.v1.SetAppearanceDefaultsResponse
@@ -224,7 +416,7 @@ export type SetAppearanceDefaultsResponse = Message<"wormation.v1.SetAppearanceD
  * Use `create(SetAppearanceDefaultsResponseSchema)` to create a new message.
  */
 export const SetAppearanceDefaultsResponseSchema: GenMessage<SetAppearanceDefaultsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 8);
+  messageDesc(file_wormation_v1_system, 13);
 
 /**
  * @generated from message wormation.v1.InstanceLogo
@@ -246,7 +438,7 @@ export type InstanceLogo = Message<"wormation.v1.InstanceLogo"> & {
  * Use `create(InstanceLogoSchema)` to create a new message.
  */
 export const InstanceLogoSchema: GenMessage<InstanceLogo> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 9);
+  messageDesc(file_wormation_v1_system, 14);
 
 /**
  * @generated from message wormation.v1.SetInstanceLogoRequest
@@ -284,7 +476,7 @@ export type SetInstanceLogoRequest = Message<"wormation.v1.SetInstanceLogoReques
  * Use `create(SetInstanceLogoRequestSchema)` to create a new message.
  */
 export const SetInstanceLogoRequestSchema: GenMessage<SetInstanceLogoRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 10);
+  messageDesc(file_wormation_v1_system, 15);
 
 /**
  * @generated from message wormation.v1.SetInstanceLogoResponse
@@ -306,7 +498,7 @@ export type SetInstanceLogoResponse = Message<"wormation.v1.SetInstanceLogoRespo
  * Use `create(SetInstanceLogoResponseSchema)` to create a new message.
  */
 export const SetInstanceLogoResponseSchema: GenMessage<SetInstanceLogoResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 11);
+  messageDesc(file_wormation_v1_system, 16);
 
 /**
  * @generated from message wormation.v1.GetSystemStatusRequest
@@ -319,7 +511,7 @@ export type GetSystemStatusRequest = Message<"wormation.v1.GetSystemStatusReques
  * Use `create(GetSystemStatusRequestSchema)` to create a new message.
  */
 export const GetSystemStatusRequestSchema: GenMessage<GetSystemStatusRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 12);
+  messageDesc(file_wormation_v1_system, 17);
 
 /**
  * @generated from message wormation.v1.GetSystemStatusResponse
@@ -351,7 +543,7 @@ export type GetSystemStatusResponse = Message<"wormation.v1.GetSystemStatusRespo
  * Use `create(GetSystemStatusResponseSchema)` to create a new message.
  */
 export const GetSystemStatusResponseSchema: GenMessage<GetSystemStatusResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 13);
+  messageDesc(file_wormation_v1_system, 18);
 
 /**
  * @generated from message wormation.v1.SystemConfigurationStatus
@@ -392,7 +584,7 @@ export type SystemConfigurationStatus = Message<"wormation.v1.SystemConfiguratio
  * Use `create(SystemConfigurationStatusSchema)` to create a new message.
  */
 export const SystemConfigurationStatusSchema: GenMessage<SystemConfigurationStatus> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 14);
+  messageDesc(file_wormation_v1_system, 19);
 
 /**
  * Measurements for the server process handling the request.
@@ -418,7 +610,7 @@ export type ServerProcessStatus = Message<"wormation.v1.ServerProcessStatus"> & 
  * Use `create(ServerProcessStatusSchema)` to create a new message.
  */
 export const ServerProcessStatusSchema: GenMessage<ServerProcessStatus> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 15);
+  messageDesc(file_wormation_v1_system, 20);
 
 /**
  * Statistics for the configured PostgreSQL database, shared across tenants and replicas.
@@ -474,7 +666,7 @@ export type DatabaseStatus = Message<"wormation.v1.DatabaseStatus"> & {
  * Use `create(DatabaseStatusSchema)` to create a new message.
  */
 export const DatabaseStatusSchema: GenMessage<DatabaseStatus> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 16);
+  messageDesc(file_wormation_v1_system, 21);
 
 /**
  * The connection pool of the serving Wormation replica.
@@ -503,7 +695,7 @@ export type DatabasePoolStatus = Message<"wormation.v1.DatabasePoolStatus"> & {
  * Use `create(DatabasePoolStatusSchema)` to create a new message.
  */
 export const DatabasePoolStatusSchema: GenMessage<DatabasePoolStatus> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 17);
+  messageDesc(file_wormation_v1_system, 22);
 
 /**
  * @generated from message wormation.v1.ListDeploymentEnvironmentRequest
@@ -516,7 +708,7 @@ export type ListDeploymentEnvironmentRequest = Message<"wormation.v1.ListDeploym
  * Use `create(ListDeploymentEnvironmentRequestSchema)` to create a new message.
  */
 export const ListDeploymentEnvironmentRequestSchema: GenMessage<ListDeploymentEnvironmentRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 18);
+  messageDesc(file_wormation_v1_system, 23);
 
 /**
  * @generated from message wormation.v1.ListDeploymentEnvironmentResponse
@@ -533,7 +725,7 @@ export type ListDeploymentEnvironmentResponse = Message<"wormation.v1.ListDeploy
  * Use `create(ListDeploymentEnvironmentResponseSchema)` to create a new message.
  */
 export const ListDeploymentEnvironmentResponseSchema: GenMessage<ListDeploymentEnvironmentResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 19);
+  messageDesc(file_wormation_v1_system, 24);
 
 /**
  * @generated from message wormation.v1.ListWorkersRequest
@@ -546,7 +738,7 @@ export type ListWorkersRequest = Message<"wormation.v1.ListWorkersRequest"> & {
  * Use `create(ListWorkersRequestSchema)` to create a new message.
  */
 export const ListWorkersRequestSchema: GenMessage<ListWorkersRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 20);
+  messageDesc(file_wormation_v1_system, 25);
 
 /**
  * @generated from message wormation.v1.ListWorkersResponse
@@ -563,7 +755,7 @@ export type ListWorkersResponse = Message<"wormation.v1.ListWorkersResponse"> & 
  * Use `create(ListWorkersResponseSchema)` to create a new message.
  */
 export const ListWorkersResponseSchema: GenMessage<ListWorkersResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 21);
+  messageDesc(file_wormation_v1_system, 26);
 
 /**
  * @generated from message wormation.v1.WorkerRegistration
@@ -614,7 +806,7 @@ export type WorkerRegistration = Message<"wormation.v1.WorkerRegistration"> & {
  * Use `create(WorkerRegistrationSchema)` to create a new message.
  */
 export const WorkerRegistrationSchema: GenMessage<WorkerRegistration> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 22);
+  messageDesc(file_wormation_v1_system, 27);
 
 /**
  * @generated from message wormation.v1.DeploymentEnvironmentVariable
@@ -655,7 +847,79 @@ export type DeploymentEnvironmentVariable = Message<"wormation.v1.DeploymentEnvi
  * Use `create(DeploymentEnvironmentVariableSchema)` to create a new message.
  */
 export const DeploymentEnvironmentVariableSchema: GenMessage<DeploymentEnvironmentVariable> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_system, 23);
+  messageDesc(file_wormation_v1_system, 28);
+
+/**
+ * @generated from enum wormation.v1.UpdateCheckState
+ */
+export enum UpdateCheckState {
+  /**
+   * @generated from enum value: UPDATE_CHECK_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: UPDATE_CHECK_STATE_DISABLED = 1;
+   */
+  DISABLED = 1,
+
+  /**
+   * @generated from enum value: UPDATE_CHECK_STATE_PENDING = 2;
+   */
+  PENDING = 2,
+
+  /**
+   * @generated from enum value: UPDATE_CHECK_STATE_UP_TO_DATE = 3;
+   */
+  UP_TO_DATE = 3,
+
+  /**
+   * @generated from enum value: UPDATE_CHECK_STATE_UPDATE_AVAILABLE = 4;
+   */
+  UPDATE_AVAILABLE = 4,
+
+  /**
+   * @generated from enum value: UPDATE_CHECK_STATE_SECURITY_UPDATE_AVAILABLE = 5;
+   */
+  SECURITY_UPDATE_AVAILABLE = 5,
+
+  /**
+   * @generated from enum value: UPDATE_CHECK_STATE_ERROR = 6;
+   */
+  ERROR = 6,
+}
+
+/**
+ * Describes the enum wormation.v1.UpdateCheckState.
+ */
+export const UpdateCheckStateSchema: GenEnum<UpdateCheckState> = /*@__PURE__*/
+  enumDesc(file_wormation_v1_system, 0);
+
+/**
+ * @generated from enum wormation.v1.SecurityMatchKind
+ */
+export enum SecurityMatchKind {
+  /**
+   * @generated from enum value: SECURITY_MATCH_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SECURITY_MATCH_KIND_SECURITY_SECTION = 1;
+   */
+  SECURITY_SECTION = 1,
+
+  /**
+   * @generated from enum value: SECURITY_MATCH_KIND_ADVISORY_OR_KEYWORD = 2;
+   */
+  ADVISORY_OR_KEYWORD = 2,
+}
+
+/**
+ * Describes the enum wormation.v1.SecurityMatchKind.
+ */
+export const SecurityMatchKindSchema: GenEnum<SecurityMatchKind> = /*@__PURE__*/
+  enumDesc(file_wormation_v1_system, 1);
 
 /**
  * @generated from enum wormation.v1.ChangelogAvailability
@@ -686,7 +950,7 @@ export enum ChangelogAvailability {
  * Describes the enum wormation.v1.ChangelogAvailability.
  */
 export const ChangelogAvailabilitySchema: GenEnum<ChangelogAvailability> = /*@__PURE__*/
-  enumDesc(file_wormation_v1_system, 0);
+  enumDesc(file_wormation_v1_system, 2);
 
 /**
  * Values are persisted in the database; never renumber or reuse them.
@@ -734,7 +998,7 @@ export enum LightColorScheme {
  * Describes the enum wormation.v1.LightColorScheme.
  */
 export const LightColorSchemeSchema: GenEnum<LightColorScheme> = /*@__PURE__*/
-  enumDesc(file_wormation_v1_system, 1);
+  enumDesc(file_wormation_v1_system, 3);
 
 /**
  * Values are persisted in the database; never renumber or reuse them.
@@ -792,7 +1056,7 @@ export enum DarkColorScheme {
  * Describes the enum wormation.v1.DarkColorScheme.
  */
 export const DarkColorSchemeSchema: GenEnum<DarkColorScheme> = /*@__PURE__*/
-  enumDesc(file_wormation_v1_system, 2);
+  enumDesc(file_wormation_v1_system, 4);
 
 /**
  * @generated from enum wormation.v1.InstanceLogoVariant
@@ -818,7 +1082,7 @@ export enum InstanceLogoVariant {
  * Describes the enum wormation.v1.InstanceLogoVariant.
  */
 export const InstanceLogoVariantSchema: GenEnum<InstanceLogoVariant> = /*@__PURE__*/
-  enumDesc(file_wormation_v1_system, 3);
+  enumDesc(file_wormation_v1_system, 5);
 
 /**
  * @generated from enum wormation.v1.WorkerCredentialKeyStatus
@@ -854,7 +1118,7 @@ export enum WorkerCredentialKeyStatus {
  * Describes the enum wormation.v1.WorkerCredentialKeyStatus.
  */
 export const WorkerCredentialKeyStatusSchema: GenEnum<WorkerCredentialKeyStatus> = /*@__PURE__*/
-  enumDesc(file_wormation_v1_system, 4);
+  enumDesc(file_wormation_v1_system, 6);
 
 /**
  * Installation diagnostics and appearance settings.
@@ -881,6 +1145,28 @@ export const SystemService: GenService<{
     methodKind: "unary";
     input: typeof GetChangelogRequestSchema;
     output: typeof GetChangelogResponseSchema;
+  },
+  /**
+   * buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+   *
+   * @generated from rpc wormation.v1.SystemService.GetUpdateStatus
+   */
+  getUpdateStatus: {
+    methodKind: "unary";
+    input: typeof GetUpdateStatusRequestSchema;
+    output: typeof GetUpdateStatusResponseSchema;
+  },
+  /**
+   * Both operations return the same installation snapshot.
+   * buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+   * buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+   *
+   * @generated from rpc wormation.v1.SystemService.CheckForUpdates
+   */
+  checkForUpdates: {
+    methodKind: "unary";
+    input: typeof CheckForUpdatesRequestSchema;
+    output: typeof GetUpdateStatusResponseSchema;
   },
   /**
    * Public so the sign-in page can use the installation's appearance.

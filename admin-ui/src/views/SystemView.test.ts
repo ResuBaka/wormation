@@ -1,4 +1,8 @@
 import { create } from '@bufbuild/protobuf'
+import { createPinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
+import { UserSchema } from '@/gen/wormation/v1/auth_pb'
+import { GetUpdateStatusResponseSchema, UpdateCheckState } from '@/gen/wormation/v1/system_pb'
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 
@@ -8,7 +12,7 @@ import { GetSystemStatusResponseSchema } from '@/gen/wormation/v1/system_pb'
 import SystemView from './SystemView.vue'
 
 vi.mock('@/api/client', () => ({
-  systemClient: { getSystemStatus: vi.fn() },
+  systemClient: { getSystemStatus: vi.fn(), getUpdateStatus: vi.fn(), checkForUpdates: vi.fn() },
   errorMessage: (error: Error) => error.message,
 }))
 
@@ -22,8 +26,16 @@ it('explains which worker credential checks need attention', async () => {
       workersWithoutCredentialKeyReport: 1n,
     },
   }))
-  const view = mount(SystemView, { global: { stubs: { RouterLink: true } } })
+  const pinia = createPinia()
+  useAuthStore(pinia).user = create(UserSchema, { tenantId: 'tenant', superAdmin: true })
+  vi.mocked(systemClient.getUpdateStatus).mockResolvedValue(create(GetUpdateStatusResponseSchema, { state: UpdateCheckState.PENDING }))
+  vi.mocked(systemClient.checkForUpdates).mockResolvedValue(create(GetUpdateStatusResponseSchema, { state: UpdateCheckState.UP_TO_DATE }))
+  const view = mount(SystemView, { global: { plugins: [pinia], stubs: { RouterLink: true } } })
   await flushPromises()
+  expect(view.text()).toContain('Waiting for first check')
+  await view.findAll('button').find(b => b.text() === 'Check now')?.trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('Up to date')
   expect(view.text()).toContain('1 online worker has no credential private key')
   expect(view.text()).toContain('WORMATION_CREDENTIALS_PRIVATE_KEY_FILE')
   expect(view.text()).toContain('2 online workers have a mismatched credential key')

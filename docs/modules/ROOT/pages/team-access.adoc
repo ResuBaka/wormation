@@ -55,6 +55,11 @@ The browser uses secure cookies and a CSRF header. Use HTTPS for deployed
 instances; browsers also allow secure cookies on loopback development addresses.
 CLI users can still use `AuthService.Login` to obtain a bearer session.
 
+Only installation administrator sessions can read update status or select *Check now*.
+The header links to available releases in *Changelog*. Security labels identify entries
+listed under Security or mentioning an advisory or a recognized vulnerability term.
+Review the highlighted text to determine whether your deployment is affected.
+
 == Appearance
 
 Open the account menu and choose *Appearance*. Choose *System* to follow your device,

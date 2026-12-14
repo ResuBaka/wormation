@@ -1,0 +1,71 @@
+import { create } from '@bufbuild/protobuf'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, disposePinia } from 'pinia'
+import { expect, it, vi } from 'vitest'
+
+import { systemClient } from '@/api/client'
+import AdminSettingsNav from '@/components/AdminSettingsNav.vue'
+import AppHeader from '@/components/AppHeader.vue'
+import { UserSchema } from '@/gen/wormation/v1/auth_pb'
+import { GetUpdateStatusResponseSchema, UpdateCheckState as State } from '@/gen/wormation/v1/system_pb'
+import { useAuthStore } from './auth'
+import { useUpdatesStore } from './updates'
+
+vi.mock('@/api/client', () => ({
+  systemClient: { getUpdateStatus: vi.fn(), checkForUpdates: vi.fn() },
+  teamClient: { listTenants: async () => ({ tenants: [] }) },
+}))
+vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
+
+it('gates shared update notices by active session, refreshes visible tabs and resets on logout', async () => {
+  vi.useFakeTimers()
+  const pinia = createPinia()
+  const auth = useAuthStore(pinia)
+  const store = useUpdatesStore(pinia)
+  const global = { plugins: [pinia], stubs: {
+    RouterLink: { template: '<a><slot /></a>' }, QuickMenu: true, GuideLink: true, AppearanceDialog: true, AppLogo: true,
+  } }
+  const header = mount(AppHeader, { global })
+  const nav = mount(AdminSettingsNav, { global })
+  const request = vi.mocked(systemClient.getUpdateStatus)
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  try {
+    auth.user = create(UserSchema, { tenantId: 'active', role: 'owner' })
+    await flushPromises()
+    expect(header.find('a[title*="behind"]').exists()).toBe(false)
+    auth.user = create(UserSchema, { superAdmin: true })
+    expect(request).not.toHaveBeenCalled()
+    request.mockResolvedValueOnce(create(GetUpdateStatusResponseSchema, { state: State.UP_TO_DATE }))
+    auth.user = create(UserSchema, { tenantId: 'active', superAdmin: true })
+    await flushPromises()
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(header.find('a[title*="behind"]').exists()).toBe(false)
+    request.mockResolvedValueOnce(create(GetUpdateStatusResponseSchema, {
+      state: State.UPDATE_AVAILABLE, releasesBehind: 3, latestVersion: '1.0.0',
+    }))
+    hidden.mockReturnValue(true)
+    await vi.advanceTimersByTimeAsync(1800000)
+    expect(request).toHaveBeenCalledTimes(1)
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(header.get('a[aria-label="3 releases behind — latest v1.0.0"]').text()).toContain('3')
+    expect(nav.text()).toMatch(/Changelog\s*3/)
+    vi.mocked(systemClient.checkForUpdates).mockResolvedValueOnce(create(GetUpdateStatusResponseSchema, {
+      state: State.SECURITY_UPDATE_AVAILABLE, releasesBehind: 1, hasSecurityUpdates: true,
+    }))
+    await store.checkNow()
+    expect(header.get('a[aria-label*="Security update"]').text()).toContain('Security update')
+    expect(nav.text()).toContain('Security update')
+    auth.user = undefined
+    expect(store.status).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1800000)
+    expect(request).toHaveBeenCalledTimes(2)
+  } finally {
+    header.unmount()
+    nav.unmount()
+    disposePinia(pinia)
+    hidden.mockRestore()
+    vi.useRealTimers()
+  }
+})

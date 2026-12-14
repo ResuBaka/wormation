@@ -7,6 +7,7 @@ mod mcp_oauth;
 mod oauth_callback;
 mod oidc_login;
 mod strava_webhooks;
+mod updates;
 mod webhooks;
 
 use std::net::SocketAddr;
@@ -133,6 +134,20 @@ enum UserCommand {
 
 #[derive(Debug, clap::Args)]
 struct ServeArgs {
+    #[arg(long,env="WORMATION_UPDATE_CHECK_ENABLED",default_value_t=true,action=clap::ArgAction::Set)]
+    update_check_enabled: bool,
+    #[arg(
+        long,
+        env = "WORMATION_UPDATE_CHECK_URL",
+        default_value = "https://raw.githubusercontent.com/wormation/wormation/main/CHANGELOG.md"
+    )]
+    update_check_url: String,
+    #[arg(
+        long,
+        env = "WORMATION_UPDATE_CHECK_INTERVAL_SECS",
+        default_value_t = 21600
+    )]
+    update_check_interval_secs: u64,
     #[arg(long, env = "WORMATION_LISTEN", default_value = "0.0.0.0:8080")]
     listen: SocketAddr,
     #[arg(long, env = "WORMATION_DB_MAX_CONNECTIONS", default_value_t = 10)]
@@ -470,6 +485,13 @@ async fn serve(
         });
     }
 
+    let checker = updates::Checker::new(config.update_check_enabled, &config.update_check_url)?;
+    let update_task = checker.clone().map(|checker| {
+        tokio::spawn(checker.run(
+            state.pool.clone(),
+            Duration::from_secs(config.update_check_interval_secs.clamp(300, 604800)),
+        ))
+    });
     let pruner = tokio::spawn(prune_execution_history(state.pool.clone()));
     let scheduler = tokio::spawn(schedule_triggers(state.pool.clone()));
     let (health_reporter, health_service) = tonic_health::server::health_reporter();
@@ -492,6 +514,7 @@ async fn serve(
         .add_service(api::SystemServiceServer::new(api::SystemApi::new(
             state.pool.clone(),
             state.credential_key.as_deref(),
+            checker,
         )))
         .add_service(api::TeamServiceServer::new(api::TeamApi(state.clone())))
         .add_service(api::TableServiceServer::new(api::TableApi(state.clone())))
@@ -564,6 +587,9 @@ async fn serve(
         .with_graceful_shutdown(shutdown)
         .await;
     pruner.abort();
+    if let Some(task) = update_task {
+        task.abort();
+    }
     scheduler.abort();
     result?;
     Ok(())

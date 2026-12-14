@@ -1,5 +1,7 @@
+use regex::Regex;
 use semver::Version;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 #[derive(Debug, PartialEq)]
 pub enum Availability {
@@ -32,7 +34,7 @@ fn version(text: &str) -> Option<Version> {
     Version::parse(text.strip_prefix('v').unwrap_or(text)).ok()
 }
 
-fn heading(line: &str, installed: &Version) -> Option<Release> {
+fn heading(line: &str) -> Option<Release> {
     let mut parts = line.split_whitespace();
     let label = parts.next()?;
     let version = version(
@@ -41,10 +43,6 @@ fn heading(line: &str, installed: &Version) -> Option<Release> {
             .and_then(|s| s.strip_suffix(']'))
             .unwrap_or(label),
     )?;
-    let order = version.cmp_precedence(installed);
-    if order.is_gt() {
-        return None;
-    }
     let mut release_date = None;
     let mut yanked = false;
     while let Some(word) = parts.next() {
@@ -62,7 +60,7 @@ fn heading(line: &str, installed: &Version) -> Option<Release> {
         version,
         release_date,
         yanked,
-        is_current: order.is_eq(),
+        is_current: false,
         summary: None,
         compare_url: None,
         sections: vec![],
@@ -84,14 +82,37 @@ pub fn parse(input: &str, installed: &str) -> History {
     let Some(installed) = version(installed) else {
         return history;
     };
+    history.releases = parse_all(input)
+        .into_iter()
+        .filter_map(|mut r| {
+            let order = r.version.cmp_precedence(&installed);
+            r.is_current = order.is_eq();
+            (!order.is_gt()).then_some(r)
+        })
+        .collect();
+    if let Some(first) = history.releases.first() {
+        history.availability = if first.is_current {
+            Availability::Available
+        } else {
+            Availability::Partial
+        };
+    }
+    history
+}
+
+pub fn parse_all(input: &str) -> Vec<Release> {
+    let mut releases = vec![];
+    let mut seen = HashSet::new();
     let mut links = HashMap::new();
     let mut active = None;
     for line in input.lines() {
         if let Some(title) = line.strip_prefix("## ") {
             // Every heading closes the previous release, even if malformed or excluded.
-            active = if let Some(release) = heading(title, &installed) {
-                history.releases.push(release);
-                history.releases.last_mut()
+            active = if let Some(release) = heading(title)
+                && seen.insert(release.version.clone())
+            {
+                releases.push(release);
+                releases.last_mut()
             } else {
                 None
             };
@@ -132,25 +153,188 @@ pub fn parse(input: &str, installed: &str) -> History {
             append(release.summary.get_or_insert_default(), line);
         }
     }
-    for release in &mut history.releases {
+    for release in &mut releases {
         release.compare_url = links.remove(&release.version);
     }
-    history
-        .releases
-        .sort_by(|a, b| b.version.cmp_precedence(&a.version));
-    if let Some(first) = history.releases.first() {
-        history.availability = if first.is_current {
-            Availability::Available
+    releases.sort_by(|a, b| b.version.cmp_precedence(&a.version));
+    releases
+}
+
+pub struct Updates {
+    pub installed_version_yanked: bool,
+    pub latest_version: Option<String>,
+    pub latest_release_date: Option<String>,
+    pub releases_behind: u32,
+    pub security_releases_behind: u32,
+    pub newer_releases: Vec<(Release, Vec<SecurityMatch>)>,
+}
+
+pub struct SecurityMatch {
+    pub section_title: String,
+    pub item_text: String,
+    /// None means the entry was explicitly listed under Security.
+    pub indicator: Option<String>,
+}
+
+fn classify(release: &Release) -> Vec<SecurityMatch> {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| Regex::new(concat!(
+        r"(?i)\b(?:CVE-\d{4}-\d{4,}|GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}|CWE-\d+|",
+        r"security (?:fix|patch|advisory|issue|hardening|vulnerability)|vulnerabilit(?:y|ies)|",
+        r"xss|cross-site scripting|csrf|cross-site request forgery|ssrf|server-side request forgery|",
+        r"(?:sql|command|code) injection|(?:path|directory) traversal|open redirect|privilege escalation|",
+        r"(?:authentication|authorization|auth) bypass|sandbox escape|remote code execution|rce|",
+        r"denial of service|timing attack|clickjacking|session (?:fixation|hijacking)|arbitrary file (?:read|write))\b"
+    )).unwrap());
+    let mut matches = vec![];
+    let mut inspect = |title: &str, text: &str, security: bool| {
+        if text.is_empty() {
+            return;
+        }
+        let indicator = if security {
+            None
+        } else if let Some(found) = pattern.find(text) {
+            Some(found.as_str().to_owned())
         } else {
-            Availability::Partial
+            return;
         };
+        matches.push(SecurityMatch {
+            section_title: title.into(),
+            item_text: text.into(),
+            indicator,
+        });
+    };
+    if let Some(summary) = &release.summary {
+        inspect("", summary, false);
     }
-    history
+    for section in &release.sections {
+        let title = section.title.to_ascii_lowercase();
+        let security =
+            title == "security" || title.starts_with("security ") || title.starts_with("security:");
+        for item in &section.items {
+            inspect(&section.title, item, security);
+        }
+    }
+    matches
+}
+
+pub fn evaluate_updates(input: &str, installed: &str) -> Option<Updates> {
+    let installed = version(installed)?;
+    let releases = parse_all(input);
+    releases.first()?;
+    let installed_version_yanked = releases.iter().any(|r| r.version == installed && r.yanked);
+    let fallback = releases
+        .iter()
+        .find(|r| !r.yanked)
+        .map(|r| (r.version.to_string(), r.release_date.clone()));
+    let mut newer_releases: Vec<_> = releases
+        .into_iter()
+        .filter(|r| {
+            !r.yanked
+                && (!installed.pre.is_empty() || r.version.pre.is_empty())
+                && r.version.cmp_precedence(&installed).is_gt()
+        })
+        .map(|r| {
+            let matches = classify(&r);
+            (r, matches)
+        })
+        .collect();
+    let releases_behind = newer_releases.len() as u32;
+    let security_releases_behind =
+        newer_releases.iter().filter(|(_, m)| !m.is_empty()).count() as u32;
+    let latest = newer_releases
+        .first()
+        .map(|(r, _)| (r.version.to_string(), r.release_date.clone()))
+        .or(fallback);
+    let (latest_version, latest_release_date) =
+        latest.map(|(v, d)| (Some(v), d)).unwrap_or_default();
+    if newer_releases.len() > 50 {
+        newer_releases.sort_by_key(|(_, m)| m.is_empty());
+        newer_releases.truncate(50);
+        newer_releases.sort_by(|a, b| b.0.version.cmp_precedence(&a.0.version));
+    }
+    Some(Updates {
+        installed_version_yanked,
+        latest_version,
+        latest_release_date,
+        releases_behind,
+        security_releases_behind,
+        newer_releases,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_distance_and_channels() {
+        let text = "## [Unreleased]\n## 0.16.0 [YANKED]\n## 0.15.0-rc.2\n## 0.15.0-rc.1\n## 0.14.0\n## v0.14.0\n## 0.13.1\n## 0.13.0\n## 0.12.1\n## 0.12.0 [YANKED]\n### Security\n- old";
+        let u = evaluate_updates(text, "v0.12.0").unwrap();
+        assert_eq!(u.releases_behind, 4);
+        assert_eq!(u.latest_version.as_deref(), Some("0.14.0"));
+        assert!(u.installed_version_yanked);
+        assert_eq!(u.security_releases_behind, 0);
+        for installed in ["0.14.0", "0.17.0"] {
+            assert_eq!(
+                evaluate_updates(text, installed).unwrap().releases_behind,
+                0
+            );
+        }
+        assert_eq!(
+            evaluate_updates(&format!("{text}\n## 0.15.0"), "0.15.0-rc.1")
+                .unwrap()
+                .releases_behind,
+            2
+        );
+        assert!(evaluate_updates(text, "bad").is_none());
+        assert!(evaluate_updates("## [Unreleased]", "1.0.0").is_none());
+    }
+
+    #[test]
+    fn security_matches_survive_truncation() {
+        let mut text =
+            String::from("## 1.0.1\n### Security fixes\n- one\n- two\n## 1.0.2\nSSRF\n### Fixed\n");
+        let terms = [
+            "CVE-2026-12345",
+            "GHSA-xxxx-yyyy-zzzz",
+            "CWE-79",
+            "XSS",
+            "SQL injection",
+            "privilege escalation",
+            "authentication bypass",
+        ];
+        for t in terms {
+            text.push_str(&format!("- Fix {t}.\n"));
+        }
+        for n in 3..=60 {
+            text.push_str(&format!("## 1.0.{n}\n"));
+        }
+        let u = evaluate_updates(&text, "1.0.0").unwrap();
+        assert_eq!(
+            (
+                u.releases_behind,
+                u.security_releases_behind,
+                u.newer_releases.len()
+            ),
+            (60, 2, 50)
+        );
+        let matches = &u.newer_releases[49].1;
+        assert_eq!(matches.len(), 2);
+        assert!(matches.iter().all(|m| m.indicator.is_none()));
+        assert!(
+            u.newer_releases[48]
+                .1
+                .iter()
+                .map(|m| m.indicator.as_deref().unwrap())
+                .eq(["SSRF"].into_iter().chain(terms))
+        );
+        for r in parse_all(include_str!("../../../CHANGELOG.md")) {
+            if r.version <= Version::new(0, 14, 0) {
+                assert!(classify(&r).is_empty(), "{}", r.version);
+            }
+        }
+    }
 
     const SAMPLE: &str = "## [Unreleased]\nfuture\n## v1.2.0\nInitial release.\n## [1.10.0] - 2026-01-02 [YANKED]\n### Added\n- one\n  two\n### Other\n* three\n## [1.11.0]\nnew\n## [v1.11.0-rc.1]\nrc\n[1.10.0]: https://example.org/diff\n[1.2.0]: javascript:bad";
 

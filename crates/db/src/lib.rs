@@ -41,6 +41,7 @@ pub mod team;
 pub mod trace;
 pub mod trigger_samples;
 pub mod triggers;
+pub mod update_check;
 pub mod users;
 pub mod versions;
 pub mod workers;

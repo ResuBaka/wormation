@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Installation administrators can check for newer releases in System overview or Changelog. The header flags security updates and withdrawn releases.
 - Choose a workspace after signing in to multiple tenants. Tenant administrators can add descriptions, tags, icons and logos to distinguish workspaces.
 - Set independent light and dark installation logos. Uploads resize automatically without cropping. Preview each logo at its actual header and sign-in sizes before saving. Each mode uses only its own upload or the built-in Wormation artwork.
 - Installation administrators can search the running server's release history in Admin settings → Changelog.

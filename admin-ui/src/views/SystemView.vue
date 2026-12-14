@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UpdateStatus from '@/components/UpdateStatus.vue'
 import { Activity, Database, RefreshCw, Wrench } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -121,6 +122,7 @@ onUnmounted(() => {
           </Button>
         </div>
       </header>
+      <UpdateStatus overview />
 
       <p
         v-if="error"

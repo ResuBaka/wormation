@@ -3,10 +3,13 @@ import { computed } from 'vue'
 
 import { visibleAdminSettings } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { useUpdatesStore } from '@/stores/updates'
+import { Badge } from '@/components/ui/badge'
 
 defineEmits<{ select: [event: MouseEvent] }>()
 
 const auth = useAuthStore()
+const updates = useUpdatesStore()
 const groups = computed(() => {
   const sections = visibleAdminSettings(auth)
   return [
@@ -50,6 +53,14 @@ const groups = computed(() => {
           aria-hidden="true"
         />
         {{ section.label }}
+        <Badge
+          v-if="section.path === 'changelog' && updates.indicator?.count"
+          class="ml-auto"
+          :variant="updates.indicator.urgent ? 'destructive' : 'secondary'"
+        >
+          {{ updates.indicator.count }}
+          <span class="sr-only"> updates {{ updates.indicator.warning }}</span>
+        </Badge>
       </RouterLink>
     </div>
   </nav>

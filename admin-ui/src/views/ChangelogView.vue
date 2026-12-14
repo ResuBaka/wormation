@@ -6,9 +6,21 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import WorkflowChatReply from '@/components/WorkflowChatReply.vue'
+import UpdateStatus from '@/components/UpdateStatus.vue'
+import { useUpdatesStore } from '@/stores/updates'
 import { ChangelogAvailability, type GetChangelogResponse } from '@/gen/wormation/v1/system_pb'
 
 const controller = new AbortController()
+const updates = useUpdatesStore()
+const validCompareUrl = (url?: string) => url?.startsWith('https://') && URL.canParse(url)
+const available = computed(() => updates.status?.newerReleases.map(release => {
+  const reasons = new Map(release.securityMatches.map(m => [JSON.stringify([m.sectionTitle, m.itemText]), m.indicator ?? 'Security section']))
+  const sections = release.sections.map(section => ({
+    title: section.title,
+    items: section.items.map(text => ({ text, reason: reasons.get(JSON.stringify([section.title, text])) })),
+  }))
+  return { ...release, sections, summaryReason: reasons.get(JSON.stringify(['', release.summary])) }
+}) ?? [])
 const history = shallowRef<GetChangelogResponse>()
 const error = ref('')
 const query = ref('')
@@ -47,6 +59,94 @@ onUnmounted(() => controller.abort())
     <h1 class="text-2xl font-semibold">
       Changelog
     </h1>
+    <UpdateStatus />
+    <section
+      v-if="available.length"
+      class="space-y-4"
+    >
+      <h2 class="text-lg font-semibold">
+        Available updates (not installed)
+      </h2>
+      <p
+        v-if="updates.status?.newerReleasesTruncated"
+        class="text-sm text-muted-foreground"
+      >
+        Showing 50 releases, prioritizing security updates. The count includes all available releases.
+      </p>
+      <article
+        v-for="release in available"
+        :key="release.version"
+        class="overflow-hidden rounded-lg border"
+      >
+        <header class="flex flex-wrap items-center gap-3 bg-muted/40 px-4 py-3">
+          <h3 class="font-semibold">
+            v{{ release.version }}
+          </h3>
+          <Badge variant="outline">
+            Available
+          </Badge>
+          <Badge
+            v-if="release.hasSecurityChanges"
+            variant="destructive"
+          >
+            Security
+          </Badge>
+          <time
+            v-if="release.releaseDate"
+            :datetime="release.releaseDate"
+            class="text-sm text-muted-foreground"
+          >{{ release.releaseDate }}</time>
+          <a
+            v-if="validCompareUrl(release.compareUrl)"
+            :href="release.compareUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="ml-auto text-sm underline"
+          >Compare</a>
+        </header>
+        <div class="space-y-4 p-4 wrap-anywhere">
+          <Badge
+            v-if="release.summaryReason"
+            variant="destructive"
+          >
+            {{ release.summaryReason }}
+          </Badge>
+          <WorkflowChatReply
+            v-if="release.summary"
+            :text="release.summary"
+          />
+          <div
+            v-for="(section, i) in release.sections"
+            :key="i"
+          >
+            <h4
+              class="mb-1 font-medium"
+              :class="{ 'text-destructive': section.items.some(item => item.reason) }"
+            >
+              {{ section.title }}
+            </h4>
+            <ul class="list-disc space-y-1 pl-5">
+              <li
+                v-for="(item, j) in section.items"
+                :key="j"
+                :class="{ 'bg-destructive/5 p-2': item.reason }"
+              >
+                <Badge
+                  v-if="item.reason"
+                  variant="destructive"
+                >
+                  {{ item.reason }}
+                </Badge>
+                <WorkflowChatReply :text="item.text" />
+              </li>
+            </ul>
+          </div>
+        </div>
+      </article>
+      <h2 class="border-t pt-5 text-lg font-semibold">
+        Installed release history
+      </h2>
+    </section>
     <div
       v-if="error"
       role="alert"

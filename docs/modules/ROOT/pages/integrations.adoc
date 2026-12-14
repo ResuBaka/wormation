@@ -29,7 +29,12 @@ flowchart TD
   or use one of the <<_event_sources,built-in event sources>> to poll or subscribe.
 * *Reuse a whole integration flow:* use a xref:subflows.adoc[sub-flow] or
   xref:flow-packages.adoc[flow package]. To create a node with its own editor form
-  and runtime behavior, follow xref:plugin-tutorial.adoc[Build your first WASM plugin].
+  and runtime behavior, follow xref:plugin-tutorial.adoc[Build your first WASM plugin]
+  or start from the standalone Hello World developer examples for
+  https://github.com/wormation/plugin-hello-rust[Rust],
+  https://github.com/wormation/plugin-hello-javascript[JavaScript], and
+  https://github.com/wormation/plugin-hello-python[Python] (including editor
+  fields, dynamic ports, and an optional Postman Echo HTTP credential call).
 
 For integration nodes that require credentials, save a separate credential for each
 destination. Test its connection from the *Credentials* page.

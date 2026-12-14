@@ -101,6 +101,34 @@ Open Claude Code in the Wormation checkout and invoke `/wormation-plugins`.
 [#choose-a-language]
 == Choose a language
 
+For a standalone project outside this checkout, start from one of the three
+Hello World GitHub Template repositories. Each repository works both as a
+one-click GitHub template (*Use this template*) and as an installable example
+plugin publishing verified `.wormation-plugin` assets on GitHub Releases:
+
+[cols="1,2,2",options="header"]
+|===
+|Language |Template & example repository |What it demonstrates
+
+|Rust
+|https://github.com/wormation/plugin-hello-rust[wormation/plugin-hello-rust]
+|Host-rendered fields (`select`, `string` with `showIf`, `text`, `number`, `boolean`, `keyValue`), dynamic output ports, `host::log`, and an optional Postman Echo call with a dummy HTTP credential.
+
+|JavaScript
+|https://github.com/wormation/plugin-hello-javascript[wormation/plugin-hello-javascript]
+|Same node contract and Postman Echo example in JavaScript compiled with `jco --disable all`.
+
+|Python
+|https://github.com/wormation/plugin-hello-python[wormation/plugin-hello-python]
+|Same node contract and Postman Echo example in Python compiled with `componentize-py --stub-wasi`.
+|===
+
+Clone a template or click *Use this template* on GitHub, then run `sh build.sh`
+and `python3 check.py` with `wormation-server` on your path. Each repository's
+README includes a rename checklist, local test/pack commands, and a
+tag-triggered GitHub Release workflow. The in-checkout examples below also work
+offline from the Wormation repository.
+
 Every plugin component exports the same three functions from the `node` interface,
 whatever the guest language:
 
@@ -202,7 +230,13 @@ Private networks are always blocked for tenant packages. If the manifest request
 `http_credential` and the administrator approves it, the node can select a saved
 xref:credentials.adoc[HTTP credential]. The host applies it only on its exact allowed
 origin and redacts reflected secret values from text responses before returning them
-to the component.
+to the component. To see this end to end, install any of the three Hello World
+example repositories (https://github.com/wormation/plugin-hello-rust[Rust],
+https://github.com/wormation/plugin-hello-javascript[JavaScript], or
+https://github.com/wormation/plugin-hello-python[Python]), approve
+`postman-echo.com` and *HTTP credential* under *Manage capabilities*, attach
+a dummy HTTP credential for `https://postman-echo.com`, and enable *Send to
+Postman Echo*.
 
 An unlisted host is denied. The fetcher does not follow redirects or use environment
 proxies. Each call limits the request body and response body to 2 MiB each.

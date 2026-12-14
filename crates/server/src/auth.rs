@@ -15,7 +15,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use tonic::Status;
 pub use wormation_auth::Principal;
-use wormation_auth::Scope;
+use wormation_auth::{AuthIdentity, Scope, UnselectedSession};
 use wormation_db::Uuid;
 
 use crate::AppState;
@@ -35,6 +35,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.AuthService/IssueApiToken"
         | "/wormation.v1.AuthService/RevokeApiToken"
         | "/wormation.v1.TeamService/ListTenants"
+        | "/wormation.v1.TeamService/GetTenantLogo"
         | "/wormation.v1.TeamService/SwitchTenant"
         | "/wormation.v1.TeamService/AcceptInvitation" => session,
         "/wormation.v1.TeamService/CreateTenant"
@@ -47,6 +48,11 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.SystemService/ListWorkers"
         | "/wormation.v1.SystemService/SetAppearanceDefaults"
         | "/wormation.v1.SystemService/SetInstanceLogo" => installation_admin(principal),
+        "/wormation.v1.TeamService/ListTenantIconChoices" => {
+            installation_admin(principal) || session && scoped(Scope::Admin)
+        }
+        "/wormation.v1.TeamService/UpdateTenantProfile"
+        | "/wormation.v1.TeamService/SetTenantLogo" => session && scoped(Scope::Admin),
         "/wormation.v1.TeamService/ListMembers"
         | "/wormation.v1.TeamService/SetMember"
         | "/wormation.v1.TeamService/Invite"
@@ -268,6 +274,18 @@ pub fn browser_cookies(session: &wormation_auth::LoginSession) -> [HeaderValue; 
     ]
 }
 
+fn unselected_allowed(path: &str) -> bool {
+    matches!(
+        path,
+        "/wormation.v1.AuthService/GetCurrentUser"
+            | "/wormation.v1.AuthService/Logout"
+            | "/wormation.v1.TeamService/ListTenants"
+            | "/wormation.v1.TeamService/SwitchTenant"
+            | "/wormation.v1.TeamService/GetTenantLogo"
+            | "/wormation.v1.TeamService/AcceptInvitation"
+    )
+}
+
 pub async fn require_auth(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path();
     if matches!(
@@ -289,7 +307,9 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
         return next.run(req).await;
     }
     let identity = if let Some(token) = bearer_token(req.headers()) {
-        wormation_auth::authenticate(&state.pool, token).await
+        wormation_auth::authenticate(&state.pool, token)
+            .await
+            .map(|p| p.map(AuthIdentity::Active))
     } else if let Some(token) = cookie(req.headers(), SESSION_COOKIE) {
         let Some(csrf) = req
             .headers()
@@ -306,7 +326,19 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
         return Status::unauthenticated("login required").into_http::<Body>();
     };
     match identity {
-        Ok(Some(principal)) => {
+        Ok(Some(AuthIdentity::Unselected(session))) => {
+            if !unselected_allowed(path) {
+                let mut status = Status::failed_precondition("select an active tenant to continue");
+                status.metadata_mut().insert(
+                    "x-wormation-tenant-selection-required",
+                    "1".parse().unwrap(),
+                );
+                return status.into_http();
+            }
+            req.extensions_mut().insert(session);
+            next.run(req).await
+        }
+        Ok(Some(AuthIdentity::Active(principal))) => {
             if !permitted(path, &principal) {
                 return Status::permission_denied("permission does not allow this operation")
                     .into_http();
@@ -334,6 +366,9 @@ pub fn require_scope<T>(request: &tonic::Request<T>, scope: Scope) -> Result<&Pr
 }
 
 pub fn session_user<T>(request: &tonic::Request<T>) -> Result<Uuid, Status> {
+    if let Some(session) = request.extensions().get::<UnselectedSession>() {
+        return Ok(session.user_id);
+    }
     principal(request)?
         .session_user()
         .ok_or_else(|| Status::permission_denied("sign in as a user to perform this operation"))
@@ -520,8 +555,11 @@ mod tests {
     }
 
     #[test]
-    fn draft_credential_test_requires_an_admin_session() {
+    fn tenant_profile_and_credential_changes_require_admin_sessions() {
         let paths = [
+            "/wormation.v1.TeamService/UpdateTenantProfile",
+            "/wormation.v1.TeamService/SetTenantLogo",
+            "/wormation.v1.TeamService/ListTenantIconChoices",
             "/wormation.v1.CredentialService/TestDraftCredential",
             "/wormation.v1.CredentialService/ListOAuthApps",
             "/wormation.v1.CredentialService/CreateOAuthApp",
@@ -537,9 +575,15 @@ mod tests {
             role: Role::Editor,
             super_admin: false,
         };
-        assert!(paths.iter().all(|path| !permitted(path, &principal)));
-        principal.role = Role::Admin;
-        assert!(paths.iter().all(|path| permitted(path, &principal)));
+        assert!(paths.iter().all(|path| !unselected_allowed(path)));
+        for role in [Role::Viewer, Role::Operator, Role::Editor] {
+            principal.role = role;
+            assert!(paths.iter().all(|path| !permitted(path, &principal)));
+        }
+        for role in [Role::Owner, Role::Admin] {
+            principal.role = role;
+            assert!(paths.iter().all(|path| permitted(path, &principal)));
+        }
         principal.api_token = Some(ApiToken {
             id: Uuid::new_v4(),
             scopes: [Scope::Admin].into(),

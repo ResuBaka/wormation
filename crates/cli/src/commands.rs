@@ -357,6 +357,7 @@ pub async fn admin(
                             pb::CreateTenantRequest {
                                 slug: slug.clone(),
                                 name: name.clone(),
+                                ..Default::default()
                             },
                             token,
                         )?)

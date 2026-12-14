@@ -4,6 +4,26 @@ use sqlx::{Postgres, Transaction, types::Json};
 
 use crate::{PgPool, Result, Uuid};
 
+mod profile;
+pub use profile::*;
+
+#[derive(sqlx::FromRow)]
+pub struct Metadata {
+    pub description: String,
+    pub tags: Vec<String>,
+    pub icon: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub logo_version: String,
+}
+
+macro_rules! tenant_fields {
+    () => {
+        "t.id, t.slug, t.name, m.role, t.local_login, t.description, t.tags, t.icon,
+         t.created_at, t.updated_at, COALESCE(left(encode(l.sha256, 'hex'), 16), '') AS logo_version"
+    };
+}
+
 #[derive(sqlx::FromRow)]
 pub struct Membership {
     pub id: Uuid,
@@ -11,14 +31,18 @@ pub struct Membership {
     pub name: String,
     pub role: String,
     pub local_login: bool,
+    #[sqlx(flatten)]
+    pub metadata: Metadata,
 }
 
 pub async fn memberships(pool: &PgPool, user: Uuid) -> Result<Vec<Membership>> {
-    Ok(sqlx::query_as(
-        "SELECT t.id, t.slug, t.name, m.role, t.local_login
-         FROM memberships m JOIN tenants t ON t.id = m.tenant_id
-         WHERE m.user_id = $1 ORDER BY t.name, t.id",
-    )
+    Ok(sqlx::query_as(concat!(
+        "SELECT ",
+        tenant_fields!(),
+        " FROM memberships m JOIN tenants t ON t.id = m.tenant_id
+         LEFT JOIN tenant_logos l ON l.tenant_id = t.id
+         WHERE m.user_id = $1 ORDER BY t.name, t.id"
+    ))
     .bind(user)
     .fetch_all(pool)
     .await?)
@@ -31,21 +55,26 @@ pub struct InstallationTenant {
     pub name: String,
     pub role: Option<String>,
     pub can_switch: bool,
+    #[sqlx(flatten)]
+    pub metadata: Metadata,
 }
 
 pub async fn installation_tenants(
     pool: &PgPool,
     session_hash: &[u8],
 ) -> Result<Vec<InstallationTenant>> {
-    Ok(sqlx::query_as(
-        "SELECT t.id, t.slug, t.name, m.role,
+    Ok(sqlx::query_as(concat!(
+        "SELECT ",
+        tenant_fields!(),
+        ",
                 (m.role IS NOT NULL AND (t.local_login OR NOT s.password_login)) AS can_switch
          FROM sessions s JOIN users u ON u.id = s.user_id AND u.super_admin
          CROSS JOIN tenants t
+         LEFT JOIN tenant_logos l ON l.tenant_id = t.id
          LEFT JOIN memberships m ON m.tenant_id = t.id AND m.user_id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()
-         ORDER BY lower(t.name), t.slug",
-    )
+         ORDER BY lower(t.name), t.slug"
+    ))
     .bind(session_hash)
     .fetch_all(pool)
     .await?)
@@ -76,15 +105,38 @@ pub async fn create_tenant(
     slug: &str,
     name: &str,
 ) -> Result<Option<Uuid>> {
+    create_with_profile(
+        pool,
+        owner,
+        slug,
+        &Profile {
+            name: name.into(),
+            description: String::new(),
+            tags: vec![],
+            icon: None,
+        },
+    )
+    .await
+}
+
+pub async fn create_with_profile(
+    pool: &PgPool,
+    owner: Uuid,
+    slug: &str,
+    profile: &Profile,
+) -> Result<Option<Uuid>> {
     let mut tx = pool.begin().await?;
     let tenant: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO tenants (slug, name)
-         SELECT $2, $3 FROM users WHERE id = $1 AND super_admin
+        "INSERT INTO tenants (slug, name, description, tags, icon)
+         SELECT $2, $3, $4, $5, $6 FROM users WHERE id = $1 AND super_admin
          ON CONFLICT (slug) DO NOTHING RETURNING id",
     )
     .bind(owner)
     .bind(slug)
-    .bind(name)
+    .bind(&profile.name)
+    .bind(&profile.description)
+    .bind(&profile.tags)
+    .bind(profile.icon.as_ref().and_then(|icon| icon.as_deref()))
     .fetch_optional(&mut *tx)
     .await?;
     if let Some(tenant) = tenant {
@@ -176,7 +228,14 @@ pub async fn update_member(
             .bind(user)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM sessions WHERE tenant_id = $1 AND user_id = $2")
+        sqlx::query(
+            "DELETE FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND csrf_hash IS NULL",
+        )
+        .bind(tenant)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE sessions SET tenant_id = NULL WHERE tenant_id = $1 AND user_id = $2 AND csrf_hash IS NOT NULL")
             .bind(tenant)
             .bind(user)
             .execute(&mut *tx)
@@ -241,11 +300,15 @@ pub async fn set_local_login(
             return Ok(false);
         }
     }
-    sqlx::query("UPDATE tenants SET local_login = $2 WHERE id = $1")
+    sqlx::query("UPDATE tenants SET local_login = $2, updated_at = now() WHERE id = $1")
         .bind(tenant)
         .bind(enabled)
         .execute(&mut *tx)
         .await?;
+    if !enabled {
+        sqlx::query("UPDATE sessions SET tenant_id = NULL WHERE tenant_id = $1 AND password_login AND csrf_hash IS NOT NULL")
+            .bind(tenant).execute(&mut *tx).await?;
+    }
     audit(
         &mut *tx,
         tenant,

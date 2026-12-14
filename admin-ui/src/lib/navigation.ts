@@ -26,6 +26,7 @@ interface AdminSettingsSection {
 
 export const adminSettingsSections = [
   { path: 'team', label: 'Team', icon: Users, access: 'administrator', component: () => import('@/views/TeamView.vue') },
+  { path: 'tenant-profile', label: 'Tenant profile', icon: Building2, access: 'administrator', component: () => import('@/views/TenantProfileView.vue') },
   { path: 'plugins', label: 'Plugins', icon: Plug, access: 'administrator', component: () => import('@/views/PluginsView.vue') },
   { path: 'environment-variables', label: 'Environment variables', icon: Braces, access: 'administrator', component: () => import('@/views/EnvironmentVariablesView.vue') },
   { path: 'git-sync', label: 'Git sync', icon: GitBranch, access: 'administrator', component: () => import('@/views/GitSyncView.vue') },

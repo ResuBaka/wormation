@@ -3,6 +3,9 @@ import { createGrpcWebTransport } from '@connectrpc/connect-web'
 import { expect, test } from '@playwright/test'
 import { AuthService } from '../src/gen/wormation/v1/auth_pb'
 import { AuthenticationAction, TeamService } from '../src/gen/wormation/v1/team_pb'
+import { releaseTestTenants } from './tenant-fixture'
+
+releaseTestTenants('sso-secondary')
 
 const admin = { email: 'smoke@example.test', password: 'browser-smoke-password' }
 const issuer = 'http://127.0.0.1:18382/oidc'
@@ -137,14 +140,37 @@ test('test a signed identity without provisioning, activate and require fresh ow
   await user.getByRole('alertdialog').getByRole('button', { name: 'Require SSO' }).click()
   const restore = user.getByRole('button', { name: 'Allow password sign-in' })
   await expect(restore).toBeVisible()
-  await expect(auth.login(admin)).rejects.toMatchObject({ code: Code.Unauthenticated })
+  await expect(auth.login(admin)).rejects.toMatchObject({ code: Code.PermissionDenied })
   await expect(team.listMembers({}, caller)).rejects.toMatchObject({ code: Code.Unauthenticated })
   await page.goto('/login')
+  await expect(page.getByText('SSO required', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByText('Sign in with Single sign-on')).toBeVisible()
   await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
   await restore.click()
   await user.getByRole('alertdialog').getByRole('button', { name: 'Allow passwords' }).click()
   await expect(user.getByRole('button', { name: 'Require SSO' })).toBeVisible()
+  const second = { headers: { Authorization: `Bearer ${(await auth.login(admin)).token}` } }
+  const { tenantId } = await team.createTenant({ name: 'SSO secondary', slug: 'sso-secondary' }, second)
+  await team.switchTenant({ tenantId }, second)
+  const invite = await team.invite({ email: member.email, role: 'viewer' }, second)
+  const cookies = await context.cookies()
+  await team.acceptInvitation({ token: invite.token }, { headers: {
+    cookie: cookies.map(c => `${c.name}=${c.value}`).join('; '),
+    'x-csrf-token': cookies.find(c => c.name.endsWith('-csrf'))?.value ?? '',
+  } })
+  await user.goto('/auth/oidc/start?next=%2Fadmin%2Fsettings%2Fteam')
+  // The smoke stack serves the callback and the UI on different ports.
+  await expect(user).toHaveURL(/\/admin\/settings\/team$/)
+  await user.goto('/admin/settings/team')
+  await expect(user.getByRole('button', { name: 'Require SSO' })).toBeEnabled()
+  await context.clearCookies()
+  await user.goto('/login')
+  await user.getByText('Sign in with Single sign-on').click()
+  await expect(user).toHaveURL(/\/select-tenant/)
+  await user.goto('/select-tenant')
+  await user.getByRole('button', { name: /SSO secondary/ }).click()
+  await expect(user).toHaveURL(/\/flows$/)
   await context.close()
   const active = await team.getAuthentication({}, caller)
   await team.configureAuthentication({ action: AuthenticationAction.DISABLE, version: active.version }, caller)

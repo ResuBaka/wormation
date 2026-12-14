@@ -18,6 +18,7 @@ import AppearanceDialog from '@/components/AppearanceDialog.vue'
 import AppLogo from '@/components/AppLogo.vue'
 import QuickMenu from '@/components/QuickMenu.vue'
 import TenantMenuItems from '@/components/TenantMenuItems.vue'
+import TenantAvatar from '@/components/TenantAvatar.vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import GuideLink from '@/help/GuideLink.vue'
@@ -49,7 +50,7 @@ function restoreAccountFocus(event: Event) {
 
 watch(() => auth.user, async (user, _, invalidate) => {
   auth.tenants = []
-  if (!user) return
+  if (!user || auth.needsTenantSelection) return
   const controller = new AbortController()
   invalidate(() => controller.abort())
   try {
@@ -176,6 +177,11 @@ async function logout() {
             :aria-label="`Active tenant: ${activeTenant}`"
             :title="activeTenant"
           >
+            <TenantAvatar
+              v-if="auth.activeTenant"
+              :tenant="auth.activeTenant"
+              class="size-5"
+            />
             <span class="truncate">{{ activeTenant }}</span>
             <ChevronDown class="size-3.5 text-muted-foreground" />
           </Button>

@@ -1,16 +1,43 @@
 mod authentication;
 use tonic::{Request, Response, Status};
-use wormation_auth::{Role, new_token, token_hash};
+use wormation_auth::{Role, Scope, new_token, token_hash};
 use wormation_db::team::{self, Invitee};
 
 use super::{
-    auth::{attach_cookies, user_pb},
+    auth::{attach_cookies, identity_pb},
     db_err, parse_id,
     pb::{self, team_service_server::TeamService},
 };
 use crate::{AppState, auth};
 
 pub struct TeamApi(pub AppState);
+
+fn membership_pb(tenant: team::Membership, password: bool) -> pb::TenantMembership {
+    let m = tenant.metadata;
+    pb::TenantMembership {
+        id: tenant.id.to_string(),
+        slug: tenant.slug,
+        name: tenant.name,
+        role: tenant.role,
+        local_login: tenant.local_login,
+        can_switch: tenant.local_login || !password,
+        description: m.description,
+        tags: m.tags,
+        icon: m.icon,
+        has_logo: !m.logo_version.is_empty(),
+        logo_version: m.logo_version,
+        created_at: m.created_at.to_rfc3339(),
+        updated_at: m.updated_at.to_rfc3339(),
+    }
+}
+
+fn logo_pb(logo: team::TenantLogo) -> pb::TenantLogo {
+    pb::TenantLogo {
+        data: logo.data,
+        mime_type: logo.mime_type,
+        version: logo.version,
+    }
+}
 
 fn invite_hash(token: &str) -> Result<Vec<u8>, Status> {
     if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -65,20 +92,106 @@ impl TeamService for TeamApi {
         req: Request<pb::ListTenantsRequest>,
     ) -> Result<Response<pb::ListTenantsResponse>, Status> {
         let user = auth::session_user(&req)?;
+        let password = wormation_db::sessions::password_login(
+            &self.0.pool,
+            &authentication::session(&req)?,
+            user,
+        )
+        .await
+        .map_err(db_err)?;
         let tenants = team::memberships(&self.0.pool, user)
             .await
             .map_err(db_err)?;
         Ok(Response::new(pb::ListTenantsResponse {
             tenants: tenants
                 .into_iter()
-                .map(|tenant| pb::TenantMembership {
-                    id: tenant.id.to_string(),
-                    slug: tenant.slug,
-                    name: tenant.name,
-                    role: tenant.role,
-                    local_login: tenant.local_login,
-                })
+                .map(|tenant| membership_pb(tenant, password))
                 .collect(),
+        }))
+    }
+
+    async fn list_tenant_icon_choices(
+        &self,
+        req: Request<pb::ListTenantIconChoicesRequest>,
+    ) -> Result<Response<pb::ListTenantIconChoicesResponse>, Status> {
+        auth::session_user(&req)?;
+        if !auth::installation_admin(auth::principal(&req)?) {
+            auth::require_scope(&req, Scope::Admin)?;
+        }
+        Ok(Response::new(pb::ListTenantIconChoicesResponse {
+            icon_choices: wormation_db::resource_icons::choices().to_vec(),
+        }))
+    }
+
+    async fn get_tenant_logo(
+        &self,
+        req: Request<pb::GetTenantLogoRequest>,
+    ) -> Result<Response<pb::GetTenantLogoResponse>, Status> {
+        let actor = auth::session_user(&req)?;
+        let missing = || Status::not_found("tenant logo not found");
+        let tenant = parse_id(&req.get_ref().tenant_id).map_err(|_| missing())?;
+        let logo = team::tenant_logo(&self.0.pool, tenant, actor)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(missing)?;
+        Ok(Response::new(pb::GetTenantLogoResponse {
+            logo: Some(logo_pb(logo)),
+        }))
+    }
+
+    async fn set_tenant_logo(
+        &self,
+        req: Request<pb::SetTenantLogoRequest>,
+    ) -> Result<Response<pb::SetTenantLogoResponse>, Status> {
+        use pb::set_tenant_logo_request::Change;
+        let actor = auth::session_user(&req)?;
+        let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
+        let logo = match req.into_inner().change {
+            Some(Change::Upload(bytes)) => Some(super::system::logo::validate_upload(bytes).await?),
+            Some(Change::Reset(())) => None,
+            None => return Err(Status::invalid_argument("choose a logo to upload or reset")),
+        };
+        if !team::set_tenant_logo(&self.0.pool, tenant, actor, logo.as_ref())
+            .await
+            .map_err(db_err)?
+        {
+            return Err(Status::permission_denied("tenant administrator required"));
+        }
+        let logo = team::tenant_logo(&self.0.pool, tenant, actor)
+            .await
+            .map_err(db_err)?
+            .map(logo_pb);
+        Ok(Response::new(pb::SetTenantLogoResponse { logo }))
+    }
+
+    async fn update_tenant_profile(
+        &self,
+        req: Request<pb::UpdateTenantProfileRequest>,
+    ) -> Result<Response<pb::UpdateTenantProfileResponse>, Status> {
+        use pb::update_tenant_profile_request::IconChange;
+        let actor = auth::session_user(&req)?;
+        let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
+        let input = req.into_inner();
+        let icon = input.icon_change.map(|change| match change {
+            IconChange::SetIcon(icon) => Some(icon),
+            IconChange::ClearIcon(()) => None,
+        });
+        let profile = team::Profile::validate(&input.name, &input.description, &input.tags, icon)
+            .map_err(Status::invalid_argument)?;
+        if !team::update_profile(&self.0.pool, tenant, actor, profile)
+            .await
+            .map_err(db_err)?
+        {
+            return Err(Status::permission_denied("tenant administrator required"));
+        }
+        let current = team::memberships(&self.0.pool, actor)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .find(|m| m.id == tenant)
+            .ok_or_else(|| Status::permission_denied("membership removed"))?;
+        Ok(Response::new(pb::UpdateTenantProfileResponse {
+            tenant: Some(membership_pb(current, false)),
         }))
     }
 
@@ -106,6 +219,13 @@ impl TeamService for TeamApi {
                     name: tenant.name,
                     role: tenant.role,
                     can_switch: tenant.can_switch,
+                    description: tenant.metadata.description,
+                    tags: tenant.metadata.tags,
+                    icon: tenant.metadata.icon,
+                    has_logo: !tenant.metadata.logo_version.is_empty(),
+                    logo_version: tenant.metadata.logo_version,
+                    created_at: tenant.metadata.created_at.to_rfc3339(),
+                    updated_at: tenant.metadata.updated_at.to_rfc3339(),
                 })
                 .collect(),
         }))
@@ -128,7 +248,23 @@ impl TeamService for TeamApi {
                 "tenant is unavailable for this session",
             ));
         }
-        Ok(Response::new(pb::SwitchTenantResponse {}))
+        let session =
+            wormation_db::sessions::touch(&self.0.pool, &token_hash(token), chrono::Utc::now())
+                .await
+                .map_err(db_err)?
+                .filter(|s| s.tenant_id == Some(target))
+                .ok_or_else(|| Status::permission_denied("tenant selection changed"))?;
+        Ok(Response::new(pb::SwitchTenantResponse {
+            user: Some(pb::User {
+                id: user.to_string(),
+                email: session.email,
+                display_name: session.display_name,
+                tenant_id: target.to_string(),
+                role: session.role.unwrap_or_default(),
+                super_admin: session.super_admin,
+                tenant_selection_required: false,
+            }),
+        }))
     }
 
     async fn create_tenant(
@@ -143,7 +279,9 @@ impl TeamService for TeamApi {
         }
         let req = req.into_inner();
         let slug = req.slug.trim();
-        let name = req.name.trim();
+        let profile =
+            team::Profile::validate(&req.name, &req.description, &req.tags, Some(req.icon))
+                .map_err(Status::invalid_argument)?;
         if slug.is_empty()
             || slug.len() > 63
             || !slug
@@ -151,14 +289,12 @@ impl TeamService for TeamApi {
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
             || slug.starts_with('-')
             || slug.ends_with('-')
-            || name.is_empty()
-            || name.len() > 120
         {
             return Err(Status::invalid_argument(
                 "provide a name and a lowercase tenant slug",
             ));
         }
-        let tenant = team::create_tenant(&self.0.pool, owner, slug, name)
+        let tenant = team::create_with_profile(&self.0.pool, owner, slug, &profile)
             .await
             .map_err(db_err)?
             .ok_or_else(|| Status::already_exists("tenant slug is unavailable"))?;
@@ -320,7 +456,7 @@ impl TeamService for TeamApi {
             .map_err(|_| Status::internal("could not create session"))?
             .ok_or_else(|| Status::unauthenticated("login unavailable"))?;
         let mut response = Response::new(pb::RedeemInvitationResponse {
-            user: Some(user_pb(&session.principal)),
+            user: Some(identity_pb(&session.identity)),
         });
         attach_cookies(&mut response, &session);
         Ok(response)

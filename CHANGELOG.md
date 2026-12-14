@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Choose a workspace after signing in to multiple tenants. Tenant administrators can add descriptions, tags, icons and logos to distinguish workspaces.
 - Set independent light and dark installation logos. Each mode uses only its own upload or the built-in Wormation artwork.
 - Installation administrators can search the running server's release history in Admin settings → Changelog.
 - Browse open-source licenses from Sign in or the Account menu, and find the same notices under `/licenses/` in every published image.

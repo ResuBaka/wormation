@@ -9,6 +9,10 @@ import { CredentialService } from '../src/gen/wormation/v1/credential_pb'
 import { FlowService } from '../src/gen/wormation/v1/flow_pb'
 import { TeamService } from '../src/gen/wormation/v1/team_pb'
 
+import { releaseTestTenants } from './tenant-fixture'
+
+releaseTestTenants('assistant-settings')
+
 test('configure the tenant assistant, use the chosen model, and disable it', async ({ page, baseURL }) => {
   if (!baseURL) throw new Error('Missing test base URL')
   const provider = createServer(async (request, response) => {
@@ -65,8 +69,7 @@ test('configure the tenant assistant, use the chosen model, and disable it', asy
     await page.getByLabel('Email', { exact: true }).fill(account.email)
     await page.getByLabel('Password', { exact: true }).fill(account.password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await page.getByRole('button', { name: 'Active tenant: Default', exact: true }).click()
-    await page.getByRole('menuitemradio', { name: tenantName, exact: true }).click()
+    await page.getByRole('button', { name: new RegExp(tenantName) }).click()
     await expect(page.getByRole('button', { name: `Active tenant: ${tenantName}`, exact: true })).toBeVisible()
     await page.goto('/admin/settings/flow-assistant')
     const toggle = page.getByRole('switch', { name: 'Enable Flow assistant' })

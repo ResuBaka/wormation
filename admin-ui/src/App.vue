@@ -27,7 +27,10 @@ watch(() => auth.tenantContextStale, (stale) => {
 
 <template>
   <div class="flex h-full flex-col">
-    <AppHeader :inert="auth.tenantContextStale" />
+    <AppHeader
+      v-if="!auth.needsTenantSelection"
+      :inert="auth.tenantContextStale"
+    />
     <div
       v-if="auth.tenantContextStale"
       role="alert"

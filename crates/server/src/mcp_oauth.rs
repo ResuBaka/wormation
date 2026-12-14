@@ -10,7 +10,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use url::Url;
-use wormation_auth::{Principal, Scope, api_tokens, new_token, oidc::public_http_url, token_hash};
+use wormation_auth::{
+    AuthIdentity, Principal, Scope, api_tokens, new_token, oidc::public_http_url, token_hash,
+};
 use wormation_db::{
     Uuid,
     mcp_oauth::{self, Client, Grant},
@@ -233,7 +235,7 @@ async fn browser(
     state: &AppState,
     headers: &HeaderMap,
     csrf: &str,
-) -> Result<Option<Principal>, StatusCode> {
+) -> Result<Option<AuthIdentity>, StatusCode> {
     let Some(token) = auth::cookie(headers, auth::SESSION_COOKIE) else {
         return Ok(None);
     };
@@ -258,12 +260,18 @@ async fn authorize(
 ) -> Result<Response, StatusCode> {
     let client = request_client(&state, &input).await?;
     let csrf = auth::cookie(&headers, auth::CSRF_COOKIE).unwrap_or_default();
-    let Some(principal) = browser(&state, &headers, csrf).await? else {
+    let identity = browser(&state, &headers, csrf).await?;
+    let Some(AuthIdentity::Active(principal)) = identity else {
+        let path = if identity.is_some() {
+            "/select-tenant"
+        } else {
+            "/login"
+        };
         let next = uri.path_and_query().map_or("", |path| path.as_str());
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("redirect", next)
             .finish();
-        return Ok(Redirect::to(&format!("/login?{query}")).into_response());
+        return Ok(Redirect::to(&format!("{path}?{query}")).into_response());
     };
     let scopes = requested_scopes(&input, &principal)?;
     let tenant = wormation_db::team::memberships(
@@ -331,6 +339,7 @@ async fn consent(
     let client = request_client(&state, &input).await?;
     let principal = browser(&state, &headers, &form.csrf)
         .await?
+        .and_then(AuthIdentity::active)
         .ok_or(StatusCode::FORBIDDEN)?;
     if principal.tenant_id != form.tenant {
         return Err(StatusCode::CONFLICT);

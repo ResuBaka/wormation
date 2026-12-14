@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
-import { onSessionExpired } from './api/session'
+import { onSessionExpired, onTenantSelectionRequired, safeDestination } from './api/session'
 import { guideDestination, guideIsPublic, type GuideTopicId } from './help/topics'
 import { adminSettingsPath, adminSettingsSections, visibleAdminSettings } from './lib/navigation'
 import { setPageTitle } from './lib/pageTitle'
@@ -10,6 +10,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     title?: string
     public?: boolean
+    requiresAuthOnly?: boolean
     editor?: boolean
     operator?: boolean
     settingsAccess?: (typeof adminSettingsSections)[number]['access']
@@ -22,6 +23,7 @@ export const router = createRouter({
   routes: [
     { path: '/licenses', name: 'open-source-licenses', component: () => import('./views/LicensesView.vue'), meta: { title: 'Open-source licenses', public: true, help: 'open-source-licenses' } },
     { path: '/', redirect: '/flows' },
+    { path: '/select-tenant', name: 'select-tenant', component: () => import('./views/TenantSelectionView.vue'), meta: { title: 'Select tenant', requiresAuthOnly: true, help: 'select-tenant' } },
     { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: 'Sign in', public: true, help: 'login' } },
     { path: '/invite', name: 'invite', component: () => import('./views/InvitationView.vue'), meta: { title: 'Invitation', public: true, help: 'invite' } },
     { path: '/help/published-fleet', redirect: { name: 'guide', params: { topic: ['flows', 'health'] } } },
@@ -74,6 +76,10 @@ function isPublicRoute(to: Pick<typeof router.currentRoute.value, 'name' | 'meta
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
   await auth.restore()
+  if (auth.needsTenantSelection && !to.meta.requiresAuthOnly && to.name !== 'guide'
+    && (to.name === 'login' || !isPublicRoute(to))) {
+    return { name: 'select-tenant', query: { redirect: safeDestination(to.name === 'login' ? to.query.redirect : to.fullPath) } }
+  }
   if (isPublicRoute(to)) return auth.loggedIn && to.name === 'login' ? '/flows' : true
   if (!auth.loggedIn) return { name: 'login', query: { redirect: to.fullPath } }
   if (to.name === 'admin-settings') {
@@ -88,6 +94,14 @@ router.beforeEach(async (to) => {
 
 router.afterEach((to, _, failure) => {
   if (!failure) setPageTitle(to.meta.title)
+})
+
+onTenantSelectionRequired(() => {
+  const auth = useAuthStore()
+  if (!auth.user || auth.needsTenantSelection) return
+  auth.user = { ...auth.user, tenantId: '', role: '', tenantSelectionRequired: true }
+  auth.tenants = []
+  void router.replace({ name: 'select-tenant', query: { redirect: safeDestination(router.currentRoute.value.fullPath) } })
 })
 
 onSessionExpired(() => {

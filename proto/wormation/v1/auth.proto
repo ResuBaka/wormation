@@ -57,6 +57,7 @@ message User {
   string tenant_id = 4;
   string role = 5;
   bool super_admin = 6;
+  bool tenant_selection_required = 7;
 }
 
 message LoginRequest {
@@ -70,6 +71,7 @@ message LoginResponse {
   // Opaque bearer token.
   string token = 1;
   User user = 2;
+  bool tenant_selection_required = 3;
 }
 
 message LogoutRequest {}

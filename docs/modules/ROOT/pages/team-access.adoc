@@ -1,5 +1,18 @@
 = Teams and sign-in
 
+After password or single sign-on, one eligible tenant opens automatically.
+With several, choose a workspace on *Select tenant* at each sign-in.
+Use *All tenants* to return to the cards. With more than five memberships
+you can search by name, slug, description or tag.
+If you see *SSO required*, use your organization's sign-in provider.
+If you have no memberships, ask for an invitation and select *Refresh tenants*.
+You can also sign out to use a different account.
+
+The server checks membership and sign-in policy on each request. Losing access
+clears the browser's selection. Until a tenant is selected, tenant resources,
+installation administration and OAuth approval are unavailable.
+CLI password sessions still select an eligible tenant automatically.
+
 A user can belong to more than one tenant. Use the tenant selector in the header
 to change the active tenant. On narrow screens, choose *Switch tenant* in the
 account menu instead. Open *Admin settings* from the account menu and select
@@ -28,6 +41,15 @@ The list shows your membership role, marks the active tenant, and lets you switc
 to another tenant when your membership and sign-in method allow it.
 Installation administrators can enter a name and a unique slug under *Create a tenant*.
 Creating a tenant makes the creator its owner and switches the session to that tenant.
+Optionally add a description, tags and icon when creating a tenant.
+
+Under *Admin settings → Tenant profile*, owners and administrators can edit
+the name, description (500 characters), up to eight comma-separated tags
+(32 characters each), and an icon or emoji. The slug is permanent.
+Use *Choose logo*, *Use this size* and *Save logo* to display a PNG, JPEG
+or WebP instead of the icon. Choose a file up to 20 MiB; the saved image
+must fit within 1024 × 1024 pixels and 512 KiB. *Reset to icon fallback*
+restores the selected icon or the default building symbol.
 
 The browser uses secure cookies and a CSRF header. Use HTTPS for deployed
 instances; browsers also allow secure cookies on loopback development addresses.

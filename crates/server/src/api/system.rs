@@ -1,5 +1,5 @@
 mod environment;
-mod logo;
+pub(super) mod logo;
 
 use std::time::Duration;
 

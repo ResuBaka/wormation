@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package wormation.v1;
 
+import "google/protobuf/empty.proto";
 import "wormation/v1/auth.proto";
 
 service TeamService {
@@ -9,6 +10,10 @@ service TeamService {
   rpc ConfigureAuthentication(ConfigureAuthenticationRequest) returns (ConfigureAuthenticationResponse);
   rpc GetLoginPolicy(GetLoginPolicyRequest) returns (GetLoginPolicyResponse);
   rpc ListTenants(ListTenantsRequest) returns (ListTenantsResponse);
+  rpc ListTenantIconChoices(ListTenantIconChoicesRequest) returns (ListTenantIconChoicesResponse);
+  rpc GetTenantLogo(GetTenantLogoRequest) returns (GetTenantLogoResponse);
+  rpc UpdateTenantProfile(UpdateTenantProfileRequest) returns (UpdateTenantProfileResponse);
+  rpc SetTenantLogo(SetTenantLogoRequest) returns (SetTenantLogoResponse);
   rpc SwitchTenant(SwitchTenantRequest) returns (SwitchTenantResponse);
   rpc CreateTenant(CreateTenantRequest) returns (CreateTenantResponse);
   rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
@@ -28,6 +33,51 @@ message TenantMembership {
   string name = 3;
   string role = 4;
   bool local_login = 5;
+  string description = 6;
+  repeated string tags = 7;
+  optional string icon = 8;
+  bool has_logo = 9;
+  string logo_version = 10;
+  bool can_switch = 11;
+  string created_at = 12;
+  string updated_at = 13;
+}
+
+message ListTenantIconChoicesRequest {}
+message ListTenantIconChoicesResponse {
+  repeated string icon_choices = 1;
+}
+message TenantLogo {
+  string mime_type = 1;
+  bytes data = 2;
+  string version = 3;
+}
+message GetTenantLogoRequest {
+  string tenant_id = 1;
+}
+message GetTenantLogoResponse {
+  TenantLogo logo = 1;
+}
+message UpdateTenantProfileRequest {
+  string name = 1;
+  string description = 2;
+  repeated string tags = 3;
+  oneof icon_change {
+    string set_icon = 4;
+    google.protobuf.Empty clear_icon = 5;
+  }
+}
+message UpdateTenantProfileResponse {
+  TenantMembership tenant = 1;
+}
+message SetTenantLogoRequest {
+  oneof change {
+    bytes upload = 1;
+    google.protobuf.Empty reset = 2;
+  }
+}
+message SetTenantLogoResponse {
+  TenantLogo logo = 1;
 }
 
 message ListTenantsRequest {}
@@ -38,11 +88,16 @@ message ListTenantsResponse {
 message SwitchTenantRequest {
   string tenant_id = 1;
 }
-message SwitchTenantResponse {}
+message SwitchTenantResponse {
+  User user = 1;
+}
 
 message CreateTenantRequest {
   string slug = 1;
   string name = 2;
+  string description = 3;
+  repeated string tags = 4;
+  optional string icon = 5;
 }
 message CreateTenantResponse {
   string tenant_id = 1;
@@ -126,6 +181,13 @@ message InstallationTenant {
   optional string role = 4;
   // Requires membership and a session that satisfies the tenant's sign-in policy.
   bool can_switch = 5;
+  string description = 6;
+  repeated string tags = 7;
+  optional string icon = 8;
+  bool has_logo = 9;
+  string logo_version = 10;
+  string created_at = 11;
+  string updated_at = 12;
 }
 
 message OidcRule {

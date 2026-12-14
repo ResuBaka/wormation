@@ -2,6 +2,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { errorMessage, teamClient } from '@/api/client'
+import TenantAvatar from '@/components/TenantAvatar.vue'
+import TenantMetadataFields from '@/components/TenantMetadataFields.vue'
+import { tenantSearchText } from '@/lib/tenantLogos'
 import { notifyError } from '@/lib/errorNotifications'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,14 +22,15 @@ const loading = ref(true)
 const loadError = ref('')
 const name = ref('')
 const slug = ref('')
+const description = ref('')
+const tags = ref<string[]>([])
+const icon = ref<string>()
 const creating = ref(false)
 const createError = ref('')
 
 const visibleTenants = computed(() => {
   const search = filter.value.toLowerCase().trim()
-  return tenants.value.filter(({ name, slug }) =>
-    name.toLowerCase().includes(search) || slug.includes(search),
-  )
+  return tenants.value.filter(t => tenantSearchText(t).toLowerCase().includes(search))
 })
 
 async function load() {
@@ -56,11 +60,14 @@ async function createTenant() {
   createError.value = ''
   let created = false
   try {
-    const { tenantId } = await teamClient.createTenant({ name: name.value, slug: slug.value })
+    const { tenantId } = await teamClient.createTenant({ name: name.value, slug: slug.value, description: description.value, tags: tags.value, icon: icon.value })
     if (controller.signal.aborted) return
     created = true
     name.value = ''
     slug.value = ''
+    description.value = ''
+    tags.value = []
+    icon.value = undefined
     filter.value = ''
     if (auth.switchingTenant) await load()
     else await auth.switchTenant(tenantId)
@@ -126,6 +133,12 @@ onUnmounted(() => controller.abort())
             required
           />
         </div>
+        <TenantMetadataFields
+          v-model:description="description"
+          v-model:tags="tags"
+          v-model:icon="icon"
+          :disabled="creating"
+        />
         <Button
           type="submit"
           :disabled="creating || loading || !!auth.switchingTenant"
@@ -173,7 +186,7 @@ onUnmounted(() => controller.abort())
         v-model="filter"
         type="search"
         aria-label="Filter by tenant name or slug"
-        placeholder="Filter by tenant name or slug"
+        placeholder="Search names, slugs, descriptions or tags"
         class="max-w-sm"
       />
       <div class="overflow-hidden rounded-lg border">
@@ -203,8 +216,21 @@ onUnmounted(() => controller.abort())
                 scope="row"
                 class="w-1/2 p-2 text-left align-middle font-medium wrap-anywhere"
               >
+                <TenantAvatar
+                  :tenant="tenant"
+                  class="mr-2 size-6"
+                />
                 {{ tenant.name }}
                 <span class="block text-xs font-normal text-muted-foreground">{{ tenant.slug }}</span>
+                <span class="block text-sm font-normal whitespace-normal">{{ tenant.description }}</span>
+                <Badge
+                  v-for="tag in tenant.tags"
+                  :key="tag"
+                  class="mr-1"
+                  variant="secondary"
+                >
+                  {{ tag }}
+                </Badge>
               </th>
               <TableCell
                 v-if="tenant.role"

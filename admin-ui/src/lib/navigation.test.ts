@@ -11,7 +11,7 @@ import { adminSettingsPath, adminSettingsSections, navigation, visibleAdminSetti
 const viewerLinks = ['/flows', '/library', '/tables']
 const operatorLinks = [...viewerLinks, '/chat', '/executions', '/approvals']
 const editorLinks = [...operatorLinks, '/credentials', '/environments']
-const tenantSections = ['team', 'plugins', 'environment-variables', 'git-sync', 'workflow-endpoints', 'flow-assistant', 'oauth-apps', 'secret-managers']
+const tenantSections = ['team', 'tenant-profile', 'plugins', 'environment-variables', 'git-sync', 'workflow-endpoints', 'flow-assistant', 'oauth-apps', 'secret-managers']
 const installationSections = ['authentication', 'system', 'changelog', 'workers', 'tenants', 'deployment-environment', 'appearance']
 
 describe('role-aware navigation', () => {
@@ -26,7 +26,7 @@ describe('role-aware navigation', () => {
   ])('shows and guards the expected entries for $role (installation admin: $superAdmin)', async ({ role, superAdmin, primary, sections }) => {
     setActivePinia(createPinia())
     const auth = useAuthStore()
-    auth.user = create(UserSchema, { role, superAdmin })
+    auth.user = create(UserSchema, { role, superAdmin, tenantId: 'active' })
     const visible = navigation.filter((entry) => entry.visible(auth))
 
     expect(visible.filter((entry) => entry.group === 'primary').map((entry) => entry.to)).toEqual(primary)
@@ -68,7 +68,13 @@ describe('role-aware navigation', () => {
     expect(router.currentRoute.value.name).toBe('login')
     expect(router.currentRoute.value.query.redirect).toBe(deepLink)
 
-    useAuthStore().user = create(UserSchema, { role: 'admin' })
+    useAuthStore().user = create(UserSchema, { superAdmin: true, tenantSelectionRequired: true })
+    await router.replace(deepLink)
+    expect(router.currentRoute.value.name).toBe('select-tenant')
+    expect(router.currentRoute.value.query.redirect).toBe(deepLink)
+    await router.push('/invite')
+    expect(router.currentRoute.value.name).toBe('invite')
+    useAuthStore().user = create(UserSchema, { role: 'admin', tenantId: 'active' })
     await router.replace(deepLink)
     expect(router.currentRoute.value.fullPath).toBe(deepLink)
   })

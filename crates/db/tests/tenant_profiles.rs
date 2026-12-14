@@ -1,0 +1,102 @@
+use wormation_db::{DEFAULT_TENANT_ID as HOME, PgPool, appearance::Logo, team, users};
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn scoped_profiles_versions_and_change_audits(pool: PgPool) {
+    let owner = users::create(&pool, HOME, "owner@example.test", "", "unused")
+        .await
+        .unwrap()
+        .id;
+    let other = team::create_tenant(&pool, owner, "branch", "Branch")
+        .await
+        .unwrap()
+        .unwrap();
+    let actor = users::create(&pool, other, "admin@example.test", "", "unused")
+        .await
+        .unwrap()
+        .id;
+    assert!(
+        team::update_member(&pool, other, owner, actor, Some("admin"))
+            .await
+            .unwrap()
+    );
+    let profile = || {
+        team::Profile::validate(
+            " Branch ",
+            "sales",
+            &["US".into()],
+            Some(Some("building-2".into())),
+        )
+        .unwrap()
+    };
+    assert!(
+        !team::update_profile(&pool, HOME, actor, profile())
+            .await
+            .unwrap()
+    );
+    let image = Logo {
+        mime_type: "image/png".into(),
+        data: vec![1, 2, 3],
+    };
+    for _ in 0..2 {
+        assert!(
+            team::update_profile(&pool, other, actor, profile())
+                .await
+                .unwrap()
+        );
+        assert!(
+            team::set_tenant_logo(&pool, other, actor, Some(&image))
+                .await
+                .unwrap()
+        );
+    }
+    let metadata = team::memberships(&pool, actor)
+        .await
+        .unwrap()
+        .remove(0)
+        .metadata;
+    assert_eq!(metadata.tags, ["us"]);
+    assert_eq!(metadata.icon.as_deref(), Some("building-2"));
+    let logo = team::tenant_logo(&pool, other, actor)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(metadata.logo_version, logo.version);
+    assert_eq!(logo.data, image.data);
+    let stranger = users::create(&pool, HOME, "stranger@example.test", "", "unused")
+        .await
+        .unwrap()
+        .id;
+    assert!(
+        team::tenant_logo(&pool, other, stranger)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !team::set_tenant_logo(&pool, other, stranger, None)
+            .await
+            .unwrap()
+    );
+    assert!(
+        team::set_tenant_logo(&pool, other, owner, None)
+            .await
+            .unwrap()
+    );
+    assert!(
+        team::tenant_logo(&pool, other, actor)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let events: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_events WHERE tenant_id=$1 AND action IN ('tenant.profile_update','tenant.logo_update') ORDER BY action")
+        .bind(other).fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        events,
+        [
+            "tenant.logo_update",
+            "tenant.logo_update",
+            "tenant.profile_update"
+        ]
+    );
+}

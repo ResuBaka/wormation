@@ -6,6 +6,8 @@ import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { errorMessage, searchClient } from '@/api/client'
+import TenantAvatar from '@/components/TenantAvatar.vue'
+import { tenantSearchText, type TenantIdentity } from '@/lib/tenantLogos'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useQuickActions, type QuickAction } from '@/composables/useQuickActions'
@@ -17,7 +19,7 @@ type Choice = { key: string; label: string; description?: string } & (
   | { kind: 'action'; action: QuickAction }
   | { kind: 'link'; to: RouteLocationRaw; icon?: LucideIcon }
   | { kind: 'switch' }
-  | { kind: 'tenant'; id: string; unavailable: boolean }
+  | { kind: 'tenant'; id: string; tenant: TenantIdentity; unavailable: boolean }
 )
 
 interface Choices {
@@ -95,9 +97,9 @@ const groups = computed<Choices[]>(() => {
     return [{
       key: 'tenants',
       label: 'Tenants',
-      entries: auth.tenants.filter(({ name }) => matches(name)).map(({ id, name, slug }) => ({
-        key: `tenant:${id}`, kind: 'tenant', id, label: name, unavailable: id === tenantId.value,
-        description: id === tenantId.value ? `${slug} · Current tenant` : slug,
+      entries: auth.tenants.filter(t => matches(tenantSearchText(t))).map(t => ({
+        key: `tenant:${t.id}`, kind: 'tenant', id: t.id, tenant: t, label: t.name, unavailable: !t.canSwitch || t.id === tenantId.value,
+        description: [t.slug, t.id === tenantId.value ? 'Current tenant' : !t.canSwitch ? 'SSO required' : '', t.role, t.description, ...t.tags].filter(Boolean).join(' · '),
       })),
     }]
   }
@@ -415,12 +417,17 @@ function keyboard(event: KeyboardEvent) {
             role="option"
             tabindex="-1"
             :aria-selected="selected?.key === choice.key"
-            :aria-current="choice.kind === 'tenant' && choice.unavailable ? 'true' : undefined"
+            :aria-current="choice.kind === 'tenant' && choice.id === tenantId ? 'true' : undefined"
             :disabled="!!auth.switchingTenant || (choice.kind === 'tenant' && choice.unavailable)"
             class="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-muted disabled:opacity-70 aria-current:font-semibold aria-selected:bg-accent aria-selected:text-accent-foreground"
             @mousedown.prevent
             @click="activate(choice)"
           >
+            <TenantAvatar
+              v-if="choice.kind === 'tenant'"
+              :tenant="choice.tenant"
+              class="size-5"
+            />
             <component
               :is="choice.icon"
               v-if="choice.kind === 'link' && choice.icon"

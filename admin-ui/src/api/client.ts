@@ -16,7 +16,7 @@ import { VersionService } from '@/gen/wormation/v1/version_pb'
 import { WorkflowChatService } from '@/gen/wormation/v1/workflow_chat_pb'
 import { WorkflowEndpointService } from '@/gen/wormation/v1/workflow_endpoint_pb'
 
-import { csrfToken, sessionExpired } from './session'
+import { csrfToken, sessionExpired, tenantSelectionRequired } from './session'
 
 const requestSessions = new WeakMap<ConnectError, string>()
 
@@ -36,6 +36,8 @@ const auth: Interceptor = (next) => async (req) => {
     const error = ConnectError.from(err)
     if (token) {
       requestSessions.set(error, token)
+      if (error.code === Code.FailedPrecondition && isCurrentRequestError(error)
+        && error.metadata.get('x-wormation-tenant-selection-required') === '1') tenantSelectionRequired()
       if (error.code === Code.Unauthenticated && isCurrentRequestError(error)) sessionExpired()
     }
     throw error

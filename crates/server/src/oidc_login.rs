@@ -233,15 +233,27 @@ async fn finish(
     )
     .await?
     .context("account conflict")?;
-    let session = wormation_auth::open_session(&state.pool, user, p.tenant, true, false)
-        .await?
-        .context("session unavailable")?;
+    let next = return_path(&pending.return_to);
+    let select = !matches!(next, SETTINGS | TEAM)
+        && wormation_db::team::memberships(&state.pool, user)
+            .await?
+            .len()
+            > 1;
+    let session = wormation_auth::open_session(
+        &state.pool,
+        user,
+        (!select).then_some(p.tenant),
+        true,
+        false,
+    )
+    .await?
+    .context("session unavailable")?;
     sqlx::query(
         "UPDATE sessions SET oidc_tenant = $2, oidc_revision = $3,
          oidc_verified_at = CASE
          WHEN EXISTS(SELECT 1 FROM memberships
          WHERE tenant_id = $2 AND user_id = $4 AND role = 'owner') THEN now() END
-         WHERE token_hash = $1 AND tenant_id = $2 AND user_id = $4 AND NOT password_login",
+         WHERE token_hash = $1 AND (tenant_id IS NULL OR tenant_id = $2) AND user_id = $4 AND NOT password_login",
     )
     .bind(token_hash(&session.token))
     .bind(p.tenant)
@@ -249,7 +261,16 @@ async fn finish(
     .bind(user)
     .execute(&state.pool)
     .await?;
-    let mut response = redirect(return_path(&pending.return_to));
+    let mut response = if select && next.starts_with("/oauth/authorize?") {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("redirect", next)
+            .finish();
+        redirect(&format!("/select-tenant?{query}"))
+    } else if select {
+        redirect("/select-tenant")
+    } else {
+        redirect(next)
+    };
     for cookie in auth::browser_cookies(&session) {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }

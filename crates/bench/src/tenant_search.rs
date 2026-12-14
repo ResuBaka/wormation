@@ -92,6 +92,7 @@ pub async fn run(args: &Run) -> Result<()> {
     let create = || CreateTenantRequest {
         name: "Tenant search benchmark".into(),
         slug: format!("search-bench-{}", Uuid::new_v4().simple()),
+        ..Default::default()
     };
     let tenant = team
         .create_tenant(with_auth(&auth, create()))

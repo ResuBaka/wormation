@@ -87,6 +87,8 @@ impl Principal {
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
+    #[error("no tenant is accessible for password sign-in")]
+    NoAccessibleTenant,
     #[error(transparent)]
     Db(#[from] DbError),
     #[error("password hashing failed: {0}")]
@@ -153,13 +155,36 @@ pub async fn login(
 ) -> Result<Option<(String, Principal)>> {
     Ok(local_login(pool, email, password, false)
         .await?
-        .map(|session| (session.token, session.principal)))
+        .and_then(|session| session.identity.active().map(|p| (session.token, p))))
+}
+
+#[derive(Debug, Clone)]
+pub struct UnselectedSession {
+    pub user_id: Uuid,
+    pub email: String,
+    pub display_name: String,
+    pub super_admin: bool,
+    pub password_login: bool,
+}
+
+pub enum AuthIdentity {
+    Active(Principal),
+    Unselected(UnselectedSession),
+}
+
+impl AuthIdentity {
+    pub fn active(self) -> Option<Principal> {
+        match self {
+            Self::Active(p) => Some(p),
+            Self::Unselected(_) => None,
+        }
+    }
 }
 
 pub struct LoginSession {
     pub token: String,
     pub csrf: Option<String>,
-    pub principal: Principal,
+    pub identity: AuthIdentity,
 }
 
 pub async fn local_login(
@@ -182,19 +207,28 @@ pub async fn local_login(
         return Ok(None);
     };
     let memberships = wormation_db::team::memberships(pool, user.id).await?;
-    let Some(tenant) = memberships
-        .iter()
-        .filter(|membership| membership.local_login)
-        .find(|membership| membership.id == user.tenant_id)
-        .or_else(|| memberships.iter().find(|membership| membership.local_login))
-    else {
-        return Ok(None);
+    let mut accessible = memberships.iter().filter(|m| m.local_login);
+    let first = accessible.next();
+    let tenant = if browser {
+        first.filter(|_| accessible.next().is_none()).map(|m| m.id)
+    } else {
+        Some(
+            accessible
+                .find(|m| m.id == user.tenant_id)
+                .or(first)
+                .ok_or(AuthError::NoAccessibleTenant)?
+                .id,
+        )
     };
-    let session = open_session(pool, user.id, tenant.id, browser, true).await?;
-    if session.is_some() {
+    let session = open_session(pool, user.id, tenant, browser, true).await?;
+    if let Some(LoginSession {
+        identity: AuthIdentity::Active(p),
+        ..
+    }) = &session
+    {
         wormation_db::team::audit(
             pool,
-            tenant.id,
+            p.tenant_id,
             Some(user.id),
             "auth.password_login",
             Some(user.id),
@@ -208,7 +242,7 @@ pub async fn local_login(
 pub async fn open_session(
     pool: &PgPool,
     user: Uuid,
-    tenant: Uuid,
+    tenant: impl Into<Option<Uuid>>,
     browser: bool,
     password_login: bool,
 ) -> Result<Option<LoginSession>> {
@@ -231,27 +265,36 @@ pub async fn open_session(
         .map(|session| LoginSession {
             token,
             csrf,
-            principal: principal(session),
+            identity: identity(session),
         }))
 }
 
-fn principal(user: sessions::SessionUser) -> Principal {
-    Principal {
+fn identity(user: sessions::SessionUser) -> AuthIdentity {
+    let (Some(tenant_id), Some(role)) = (user.tenant_id, user.role) else {
+        return AuthIdentity::Unselected(UnselectedSession {
+            user_id: user.user_id,
+            email: user.email,
+            display_name: user.display_name,
+            super_admin: user.super_admin,
+            password_login: user.password_login,
+        });
+    };
+    AuthIdentity::Active(Principal {
         user_id: Some(user.user_id),
-        tenant_id: user.tenant_id,
+        tenant_id,
         email: user.email,
         display_name: user.display_name,
         api_token: None,
-        role: user.role.parse().unwrap_or(Role::Viewer),
+        role: role.parse().unwrap_or(Role::Viewer),
         super_admin: user.super_admin,
-    }
+    })
 }
 
 pub async fn authenticate_cookie(
     pool: &PgPool,
     token: &str,
     csrf: &str,
-) -> Result<Option<Principal>> {
+) -> Result<Option<AuthIdentity>> {
     if token.len() != 64 || csrf.len() != 64 {
         return Ok(None);
     }
@@ -263,7 +306,7 @@ pub async fn authenticate_cookie(
                 .as_deref()
                 .is_some_and(|expected| bool::from(expected.ct_eq(&token_hash(csrf))))
         })
-        .map(principal))
+        .map(identity))
 }
 
 /// Resolves a bearer token to its user and extends the session.
@@ -277,7 +320,7 @@ pub async fn authenticate(pool: &PgPool, token: &str) -> Result<Option<Principal
     Ok(sessions::touch(pool, &token_hash(token), session_expiry())
         .await?
         .filter(|s| s.csrf_hash.is_none())
-        .map(principal))
+        .and_then(|s| identity(s).active()))
 }
 
 pub async fn logout(pool: &PgPool, token: &str) -> Result<()> {
@@ -364,6 +407,107 @@ mod tests {
         );
         assert_ne!(first.unwrap(), second.unwrap());
         assert_eq!(users::count(&pool).await.unwrap(), 1);
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn browser_selection_follows_membership_and_sign_in_policy(pool: PgPool) {
+        use wormation_db::{DEFAULT_TENANT_ID as home, team};
+        let email = "member@example.test";
+        let password = "s3cret-pass";
+        let owner = users::create(&pool, home, "owner@example.test", "", "unused")
+            .await
+            .unwrap()
+            .id;
+        let member = users::create(&pool, home, email, "", &hash_password(password).unwrap())
+            .await
+            .unwrap()
+            .id;
+        let browser = || local_login(&pool, email, password, true);
+        assert!(matches!(
+            browser().await.unwrap().unwrap().identity,
+            AuthIdentity::Active(_)
+        ));
+        let other = team::create_tenant(&pool, owner, "another", "Another")
+            .await
+            .unwrap()
+            .unwrap();
+        sqlx::query("INSERT INTO memberships (tenant_id,user_id,role) VALUES ($1,$2,'admin')")
+            .bind(other)
+            .bind(member)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let session = browser().await.unwrap().unwrap();
+        assert!(matches!(session.identity, AuthIdentity::Unselected(_)));
+        let hash = token_hash(&session.token);
+        let cookie =
+            || authenticate_cookie(&pool, &session.token, session.csrf.as_deref().unwrap());
+        assert_eq!(
+            login(&pool, email, password)
+                .await
+                .unwrap()
+                .unwrap()
+                .1
+                .tenant_id,
+            home
+        );
+        assert!(
+            !sessions::switch(&pool, &hash, member, Uuid::new_v4())
+                .await
+                .unwrap()
+        );
+        assert!(matches!(
+            cookie().await.unwrap(),
+            Some(AuthIdentity::Unselected(_))
+        ));
+        assert!(sessions::switch(&pool, &hash, member, other).await.unwrap());
+        assert!(
+            matches!(cookie().await.unwrap(),Some(AuthIdentity::Active(p)) if p.role == Role::Admin)
+        );
+        assert!(
+            team::update_member(&pool, other, owner, member, None)
+                .await
+                .unwrap()
+        );
+        assert!(!sessions::switch(&pool, &hash, member, other).await.unwrap());
+        assert!(matches!(
+            cookie().await.unwrap(),
+            Some(AuthIdentity::Unselected(_))
+        ));
+        assert!(matches!(
+            browser().await.unwrap().unwrap().identity,
+            AuthIdentity::Active(_)
+        ));
+        assert!(sessions::switch(&pool, &hash, member, home).await.unwrap());
+        sqlx::query("UPDATE tenants SET local_login=false WHERE id=$1")
+            .bind(home)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            cookie().await.unwrap(),
+            Some(AuthIdentity::Unselected(_))
+        ));
+        assert!(!sessions::switch(&pool, &hash, member, home).await.unwrap());
+        assert!(matches!(
+            browser().await.unwrap().unwrap().identity,
+            AuthIdentity::Unselected(_)
+        ));
+        assert!(matches!(
+            login(&pool, email, password).await,
+            Err(AuthError::NoAccessibleTenant)
+        ));
+        assert!(
+            team::update_member(&pool, home, owner, member, None)
+                .await
+                .unwrap()
+        );
+        assert!(team::memberships(&pool, member).await.unwrap().is_empty());
+        assert!(matches!(
+            browser().await.unwrap().unwrap().identity,
+            AuthIdentity::Unselected(_)
+        ));
     }
 
     #[sqlx::test(migrator = "wormation_db::MIGRATOR")]

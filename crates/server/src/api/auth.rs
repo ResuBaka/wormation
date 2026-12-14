@@ -1,5 +1,5 @@
 use tonic::{Request, Response, Status};
-use wormation_auth::{Principal, Scope, api_tokens};
+use wormation_auth::{AuthIdentity, Principal, Scope, UnselectedSession, api_tokens};
 
 use super::pb::{self, auth_service_server::AuthService};
 use crate::{AppState, auth};
@@ -22,6 +22,25 @@ pub fn user_pb(p: &Principal) -> pb::User {
         tenant_id: p.tenant_id.to_string(),
         role: p.role.as_str().into(),
         super_admin: p.super_admin,
+        tenant_selection_required: false,
+    }
+}
+
+fn unselected_pb(s: &UnselectedSession) -> pb::User {
+    pb::User {
+        id: s.user_id.to_string(),
+        email: s.email.clone(),
+        display_name: s.display_name.clone(),
+        super_admin: s.super_admin,
+        tenant_selection_required: true,
+        ..Default::default()
+    }
+}
+
+pub fn identity_pb(identity: &AuthIdentity) -> pb::User {
+    match identity {
+        AuthIdentity::Active(p) => user_pb(p),
+        AuthIdentity::Unselected(s) => unselected_pb(s),
     }
 }
 
@@ -56,7 +75,9 @@ fn auth_err(err: wormation_auth::AuthError) -> Status {
         AuthError::InvalidApiToken | AuthError::InvalidScope(_) => {
             return Status::invalid_argument(err.to_string());
         }
-        AuthError::TokenPermission => return Status::permission_denied(err.to_string()),
+        AuthError::TokenPermission | AuthError::NoAccessibleTenant => {
+            return Status::permission_denied(err.to_string());
+        }
         _ => {}
     }
     tracing::error!(%err, "auth error");
@@ -93,7 +114,11 @@ impl AuthService for AuthApi {
                     } else {
                         session.token.clone()
                     },
-                    user: Some(user_pb(&session.principal)),
+                    user: Some(identity_pb(&session.identity)),
+                    tenant_selection_required: matches!(
+                        session.identity,
+                        AuthIdentity::Unselected(_)
+                    ),
                 });
                 if req.browser_session {
                     attach_cookies(&mut response, &session);
@@ -108,7 +133,7 @@ impl AuthService for AuthApi {
         &self,
         req: Request<pb::LogoutRequest>,
     ) -> Result<Response<pb::LogoutResponse>, Status> {
-        auth::principal(&req)?;
+        auth::session_user(&req)?;
         let headers = req.metadata().clone().into_headers();
         if let Some(token) = auth::session_token(&headers) {
             wormation_auth::logout(&self.state.pool, token)
@@ -135,7 +160,10 @@ impl AuthService for AuthApi {
         req: Request<pb::GetCurrentUserRequest>,
     ) -> Result<Response<pb::GetCurrentUserResponse>, Status> {
         Ok(Response::new(pb::GetCurrentUserResponse {
-            user: Some(user_pb(auth::principal(&req)?)),
+            user: Some(match req.extensions().get::<UnselectedSession>() {
+                Some(s) => unselected_pb(s),
+                None => user_pb(auth::principal(&req)?),
+            }),
         }))
     }
 

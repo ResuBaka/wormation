@@ -6,7 +6,11 @@ import { grpcError, grpcSuccess } from './grpc'
 import { ListCredentialsResponseSchema } from '../src/gen/wormation/v1/credential_pb'
 import { GetRunResponseSchema } from '../src/gen/wormation/v1/run_pb'
 
+import { releaseTestTenants } from './tenant-fixture'
+
 const errorList = (page: Page) => page.getByRole('list', { name: 'Error notifications' })
+
+releaseTestTenants('notification-test-tenant')
 
 async function login(page: Page) {
   await page.goto('/')

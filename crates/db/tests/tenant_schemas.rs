@@ -38,9 +38,18 @@ async fn moves_existing_tenants_and_provisions_new_ones(pool: PgPool) {
         .await
         .unwrap()
         .unwrap();
-    let existing = team::create_tenant(&pool, owner.id, "existing", "Existing")
+    // The historical schema predates tenant metadata.
+    let existing: Uuid = sqlx::query_scalar(
+        "INSERT INTO tenants (slug, name) VALUES ('existing', 'Existing') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO memberships (tenant_id, user_id, role) VALUES ($1, $2, 'owner')")
+        .bind(existing)
+        .bind(owner.id)
+        .execute(&pool)
         .await
-        .unwrap()
         .unwrap();
     // Seed using the old schema; the current flow writer needs later migrations.
     let flow: Uuid = sqlx::query_scalar(

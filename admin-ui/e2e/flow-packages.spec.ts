@@ -6,6 +6,9 @@ import { AuthService } from '../src/gen/wormation/v1/auth_pb'
 import { FlowPackageService } from '../src/gen/wormation/v1/flow_package_pb'
 import { TeamService } from '../src/gen/wormation/v1/team_pb'
 import { VersionService } from '../src/gen/wormation/v1/version_pb'
+import { releaseTestTenants } from './tenant-fixture'
+
+releaseTestTenants('package-smoke')
 
 test('publish, export and call a package release from the editor', async ({ page, browser, baseURL }, testInfo) => {
   test.setTimeout(60_000)
@@ -26,8 +29,7 @@ test('publish, export and call a package release from the editor', async ({ page
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
   await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await page.getByRole('button', { name: 'Active tenant: Default', exact: true }).click()
-  await page.getByRole('menuitemradio', { name: tenantName, exact: true }).click()
+  await page.getByRole('button', { name: new RegExp(tenantName) }).click()
   await expect(page.getByRole('button', { name: `Active tenant: ${tenantName}`, exact: true })).toBeVisible()
   await page.goto('/library')
   await page.getByRole('button', { name: 'New package', exact: true }).click()

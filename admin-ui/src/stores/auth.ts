@@ -16,6 +16,7 @@ export const useAuthStore = defineStore('auth', () => {
   const changes = typeof window.BroadcastChannel === 'function' ? new BroadcastChannel('wormation-tenant') : undefined
   const activeTenant = computed(() => tenants.value.find(({ id }) => id === user.value?.tenantId))
   const loggedIn = computed(() => !!user.value)
+  const needsTenantSelection = computed(() => !!user.value && (user.value.tenantSelectionRequired || !user.value.tenantId))
   const installationAdmin = computed(() => user.value?.superAdmin === true)
   const administrator = computed(() => user.value?.role === 'admin' || user.value?.role === 'owner')
   const editor = computed(() => administrator.value || user.value?.role === 'editor')
@@ -104,7 +105,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   return {
-    user, tenants, activeTenant, loggedIn, installationAdmin, administrator, editor, operator,
+    user, tenants, activeTenant, loggedIn, needsTenantSelection, installationAdmin, administrator, editor, operator,
     switchingTenant, switchTenant, login, restore, logout, clear,
     tenantContextStale, tenantNavigationApproved, registerTenantLeave, hasTenantEdits, reloadTenant,
   }

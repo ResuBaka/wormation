@@ -3,6 +3,7 @@ import type { GuideArticle } from '../topics'
 export default {
   intro: 'Use the header and account menu to change your working context and personal appearance.',
   sections: [
+    { title: 'Compare workspaces', paragraphs: ['Choose All tenants in the tenant switcher to compare logos, roles and tags. Tenants marked SSO required need a new sign-in through your organization.'] },
     {
       title: 'Open the Quick menu',
       paragraphs: [

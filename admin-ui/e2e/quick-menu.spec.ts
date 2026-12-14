@@ -9,6 +9,9 @@ import { RunService } from '../src/gen/wormation/v1/run_pb'
 import { SearchKind, SearchService } from '../src/gen/wormation/v1/search_pb'
 import { TableService } from '../src/gen/wormation/v1/table_pb'
 import { TeamService } from '../src/gen/wormation/v1/team_pb'
+import { releaseTestTenants } from './tenant-fixture'
+
+releaseTestTenants('quick-switch-workspace')
 
 const admin = { email: 'smoke@example.test', password: 'browser-smoke-password' }
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Quick menu' })
@@ -174,6 +177,7 @@ test('tenant switch respects edits and clears the old search in other tabs', asy
   expect((await search.searchTenant({ query: flow.id, expectedTenantId: tenantId, kind: SearchKind.FLOW }, options)).groups).toEqual([])
 
   await signIn(page, `/flows/${flow.id}`)
+  await page.getByRole('button', { name: /^Default / }).click()
   const name = page.getByRole('textbox', { name: 'Flow name' })
   await expect(name).toHaveValue(flow.name)
   await name.fill('Dirty draft before switch')

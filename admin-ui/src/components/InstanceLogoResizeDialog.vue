@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 
-const props = defineProps<{ file: File; variant: 'light' | 'dark'; schemeId: string }>()
+const props = defineProps<{ file: File; variant: 'light' | 'dark' | 'tenant'; schemeId: string }>()
 const emit = defineEmits<{ apply: [logo: Blob]; close: [] }>()
 const source = useObjectUrl(() => props.file)
 const image = useTemplateRef<HTMLImageElement>('image')

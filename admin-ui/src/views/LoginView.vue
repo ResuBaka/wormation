@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { errorMessage } from '@/api/client'
+import { safeDestination } from '@/api/session'
 import AppLogo from '@/components/AppLogo.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -22,10 +23,7 @@ const error = ref(route.query.sso === 'failed' ? 'Single sign-on failed or expir
 const passwords = ref(false)
 const busy = ref(false)
 const provider = ref<string>()
-const redirect = computed(() => {
-  const path = route.query.redirect
-  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') ? path : '/flows'
-})
+const redirect = computed(() => safeDestination(route.query.redirect))
 const oidcUrl = computed(() => `/auth/oidc/start?next=${encodeURIComponent(redirect.value)}`)
 
 onMounted(async () => {
@@ -44,7 +42,8 @@ async function submit() {
   busy.value = true
   try {
     await auth.login(email.value, password.value)
-    if (redirect.value.startsWith('/oauth/authorize?')) window.location.assign(redirect.value)
+    if (auth.needsTenantSelection) await router.replace({ name: 'select-tenant', query: { redirect: redirect.value } })
+    else if (redirect.value.startsWith('/oauth/authorize?')) window.location.assign(redirect.value)
     else await router.replace(redirect.value)
   } catch (err) {
     error.value = errorMessage(err)

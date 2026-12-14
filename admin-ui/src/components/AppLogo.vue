@@ -12,6 +12,7 @@ const props = defineProps<{
   variant: 'full' | 'icon' | 'claim'
   height?: number
   theme?: 'light' | 'dark'
+  previewSrc?: string
 }>()
 
 const logoLayouts = {
@@ -24,8 +25,8 @@ const appearance = useAppearanceStore()
 const failed = ref(new Set<string>())
 watch(() => [appearance.lightLogoSrc, appearance.darkLogoSrc], () => failed.value.clear())
 const custom = computed(() => {
-  const src = props.theme === 'dark' ? appearance.darkLogoSrc
-    : props.theme === 'light' ? appearance.lightLogoSrc : appearance.logoSrc
+  const src = props.previewSrc ?? (props.theme === 'dark' ? appearance.darkLogoSrc
+    : props.theme === 'light' ? appearance.lightLogoSrc : appearance.logoSrc)
   return src && !failed.value.has(src) ? src : undefined
 })
 function failedImage(event: Event) {
@@ -48,7 +49,7 @@ const instanceHeight = computed(() => props.height ?? (props.variant === 'claim'
       '--instance-logo-mobile-width': `${Math.round(instanceHeight * (variant === 'icon' ? 2.5 : 569 / 128))}px`,
     }"
     class="block w-auto max-w-(--instance-logo-mobile-width) object-contain md:max-w-(--instance-logo-width)"
-    alt="Wormation"
+    :alt="previewSrc && theme ? `Selected ${theme} logo preview` : 'Wormation'"
     @error="failedImage"
   >
   <img

@@ -73,7 +73,8 @@ invitation pages. Explicit browser choices still take precedence for their mode.
 Under *Instance logos*, choose a light logo, a dark logo, or both. Each input must
 be a PNG, JPEG, or WebP file up to 20 MiB. Wormation automatically resizes the
 image without cropping to fit within 1024 × 1024 pixels and 512 KiB.
-Check the preview against the matching installation palette, then select *Save logos*.
+Switch between *Header* and *Sign-in and invitations* to preview each logo at
+its displayed size on the matching palette, then select *Save logos*.
 If one upload fails, retry that file; the other successful upload stays saved.
 
 The header, sign-in and invitation pages follow the active mode across all tenants.

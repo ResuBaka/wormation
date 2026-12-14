@@ -7,6 +7,7 @@ import { toast } from 'vue-sonner'
 
 import { errorMessage, systemClient } from '@/api/client'
 import AppLogo from '@/components/AppLogo.vue'
+import SegmentedControl from '@/components/SegmentedControl.vue'
 import { prepareInstanceLogo } from '@/lib/logoImage'
 import { Button } from '@/components/ui/button'
 import { InstanceLogoVariant, type SetInstanceLogoRequest } from '@/gen/wormation/v1/system_pb'
@@ -15,6 +16,8 @@ import { useAppearanceStore } from '@/stores/appearance'
 const modes = ['light', 'dark'] as const
 type Mode = typeof modes[number]
 const appearance = useAppearanceStore()
+const placement = ref('header')
+const placements = [{ value: 'header', label: 'Header' }, { value: 'sign-in', label: 'Sign-in and invitations' }]
 const form = useTemplateRef<HTMLFormElement>('form')
 const preparing = ref<Mode>()
 const staged = shallowReactive<Partial<Record<Mode, Blob>>>({})
@@ -111,6 +114,14 @@ async function save(reset?: Mode | 'all') {
         These logos appear in the header, on sign-in, and on invitations for every tenant.
       </p>
     </div>
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      Preview
+      <SegmentedControl
+        v-model="placement"
+        :options="placements"
+        aria-label="Logo preview placement"
+      />
+    </div>
     <div class="grid gap-4 sm:grid-cols-2">
       <fieldset
         v-for="mode in modes"
@@ -123,18 +134,11 @@ async function save(reset?: Mode | 'all') {
         </legend>
         <div
           :data-scheme="appearance.defaults[mode].id"
-          class="flex min-h-20 items-center justify-center rounded-md border bg-background px-4"
+          class="flex min-h-20 items-center justify-center rounded-md border bg-background p-3"
         >
-          <img
-            v-if="previews[mode].value"
-            :src="previews[mode].value"
-            class="max-h-10 max-w-full object-contain"
-            :alt="`Selected ${mode} logo preview`"
-          >
           <AppLogo
-            v-else
-            variant="full"
-            :height="40"
+            :variant="placement === 'header' ? 'icon' : 'claim'"
+            :preview-src="previews[mode].value"
             :theme="mode"
           />
         </div>

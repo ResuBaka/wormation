@@ -1,4 +1,13 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+async function size(image: Locator) {
+  return image.evaluate(async el => {
+    if (!(el instanceof HTMLImageElement)) throw Error('Expected logo image')
+    await el.decode()
+    const { width, height } = el.getBoundingClientRect()
+    return { width, height }
+  })
+}
 
 async function stage(page: Page, mode: 'light' | 'dark') {
   const type = mode === 'light' ? 'png' : 'webp'
@@ -37,12 +46,22 @@ test('theme logos persist, switch on public pages and reset independently', asyn
   await expect(surfaces).toHaveCount(2)
   const colors = await surfaces.evaluateAll(els => els.map(el => getComputedStyle(el).backgroundColor))
   expect(colors[0]).not.toBe(colors[1])
+  const light = surfaces.first().locator('img')
+  const dark = surfaces.last().locator('img')
+  const headerSizes = [await size(light), await size(dark)]
+  await page.getByText('Sign-in and invitations', { exact: true }).click()
+  const publicSizes = [await size(light), await size(dark)]
+  expect(publicSizes).not.toEqual(headerSizes)
   await save.click()
   await expect(page.getByText('Custom dark logo')).toBeVisible()
+  expect([await size(light), await size(dark)]).toEqual(publicSizes)
   await page.reload()
   await expect(header).toHaveAttribute('src', /^data:image\/png/)
+  expect([await size(light), await size(dark)]).toEqual(headerSizes)
+  expect(await size(header)).toEqual(headerSizes[0])
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(header).toHaveAttribute('src', /^data:image\/webp/)
+  expect(await size(header)).toEqual(headerSizes[1])
   const visitor = await browser.newPage({ baseURL })
   try {
     for (const path of ['/login', '/invite']) {
@@ -50,8 +69,10 @@ test('theme logos persist, switch on public pages and reset independently', asyn
       await visitor.goto(path)
       const logo = visitor.locator('main img').first()
       await expect(logo).toHaveAttribute('src', /^data:image\/png/)
+      expect(await size(logo)).toEqual(publicSizes[0])
       await visitor.emulateMedia({ colorScheme: 'dark' })
       await expect(logo).toHaveAttribute('src', /^data:image\/webp/)
+      expect(await size(logo)).toEqual(publicSizes[1])
       await visitor.reload()
       await expect(logo).toHaveAttribute('src', /^data:image\/webp/)
     }

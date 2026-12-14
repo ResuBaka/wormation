@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Publish Rust, JavaScript and Python starter plugins as verified GitHub Release assets with `wormation/plugin-release-action`.
+
 ## [0.16.0] - 2026-12-14
 
 ### Added

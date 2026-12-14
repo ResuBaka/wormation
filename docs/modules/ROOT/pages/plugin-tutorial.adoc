@@ -183,6 +183,29 @@ just server plugin pack \
 `plugin pack` requires a new output file. If you rebuild before uploading, choose a fresh filename.
 For servers that require signed packages, see xref:plugins.adoc#plugin-manifest[the manifest reference].
 
+=== Release a starter on GitHub
+
+The https://github.com/wormation/plugin-release-action[plugin release Action]
+builds Rust, JavaScript and Python starters on GitHub-hosted Ubuntu runners.
+Commit the starter sources, `build.sh`, `manifest.toml` and the generated
+`.github/workflows/release.yml`. Existing starter projects can copy the caller
+from the Action README. Set the manifest version to `1.2.0`, commit and push,
+then run `git tag v1.2.0` and `git push origin v1.2.0`.
+The tag must match exactly. For another release bump the manifest first;
+use a suffix such as `-rc.1` for a prerelease.
+
+The job summary links to the release and lists bundle and component hashes.
+Download the `.wormation-plugin` asset for upload. Add the `wormation-plugin`
+repository topic for public discovery. Share private assets directly with
+tenant administrators. For signature-required tenants, use a separate trusted
+signing pipeline. Never put signing keys in the build job.
+
+If no job starts, check that Actions is enabled and the tagged commit contains
+the caller. If publication fails, check repository and organization permissions
+for `contents: write`. Retry failed jobs with the original artifact within
+one day. Inspect partial drafts before retrying. Use a new version for changed
+bytes or a moved tag.
+
 == 5. Enable the package and run a flow
 
 . As a tenant administrator, open the account menu and go to *Admin settings* → *Plugins*.

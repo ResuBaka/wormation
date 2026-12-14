@@ -56,6 +56,7 @@ export const topics = {
   'oauth-apps': { title: 'OAuth apps', slug: 'admin-settings/oauth-apps', load: () => import('./articles/oauth-apps') },
   authentication: { title: 'Authentication', slug: 'admin-settings/authentication', load: () => import('./articles/authentication') },
   system: { title: 'System overview', slug: 'admin-settings/system', load: () => import('./articles/system') },
+  changelog: { title: 'Changelog', slug: 'admin-settings/changelog', load: () => import('./articles/changelog') },
   workers: { title: 'Workers', slug: 'admin-settings/workers', load: () => import('./articles/workers') },
   tenants: { title: 'Tenants', slug: 'admin-settings/tenants', load: () => import('./articles/tenants') },
   'deployment-environment': { title: 'Deployment environment', slug: 'admin-settings/deployment-environment', load: () => import('./articles/deployment-environment') },

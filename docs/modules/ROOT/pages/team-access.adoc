@@ -20,7 +20,7 @@ after seven days.
 The *Admin settings* sidebar separates settings for the current tenant from
 settings for the whole installation. Tenant administrators and owners see
 *Team*, *Plugins*, *Environment variables*, and *Git sync*. Installation
-administrators see *System overview*, *Workers*, *Tenants*, *Deployment environment*, and *Platform appearance*
+administrators see *System overview*, *Changelog*, *Workers*, *Tenants*, *Deployment environment*, and *Platform appearance*
 independently of their role in the active tenant.
 
 Open *Admin settings → Installation → Tenants* to list every tenant in the installation.

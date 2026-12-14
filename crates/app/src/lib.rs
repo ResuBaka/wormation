@@ -1,5 +1,6 @@
 pub mod agent_library;
 pub mod bundles;
+pub mod changelog;
 pub mod credential_inventory;
 pub mod database_catalog;
 pub mod document_preview;

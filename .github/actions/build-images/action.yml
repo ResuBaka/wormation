@@ -23,6 +23,7 @@ runs:
     - name: Smoke-test local images
       shell: bash
       run: |
+        python3 docker/check-release.py --image "${IMAGE_PREFIX}-server:${IMAGE_TAG}"
         for component in server worker; do
           image="${IMAGE_PREFIX}-${component}:${IMAGE_TAG}"
           docker run --rm "$image" --version

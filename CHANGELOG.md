@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Installation administrators can search the running server's release history in Admin settings → Changelog.
 - Browse open-source licenses from Sign in or the Account menu, and find the same notices under `/licenses/` in every published image.
 - Open the technical docs from the in-app User Guide, or browse the node catalog from the Flow editor help article.
 

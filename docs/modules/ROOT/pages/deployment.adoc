@@ -10,6 +10,20 @@ to look up supported environment variables and see their values on the serving A
 Secrets are masked. Separately deployed workers and other processes can have different values.
 The page shows environment variables only; defaults and command-line overrides aren't included.
 
+== Check the installed release
+
+Open *Admin settings → Installation → Changelog* as an installation administrator.
+The version, optional Git revision and release notes come from the serving server binary.
+The list excludes unreleased work and releases newer than that version, including a final
+release when you run a prerelease. A missing exact entry leaves earlier history visible.
+During rolling upgrades, different replicas can report different builds.
+
+Run `wormation-server --verify-changelog` without a database to check for a matching
+release and print the version and SHA-256 of the embedded `CHANGELOG.md`.
+Docker builds set `WORMATION_REQUIRE_CHANGELOG=true` to reject missing or empty input.
+When releasing, update the workspace version, changelog, lockfile and `just licenses-generate`
+artifacts together before tagging.
+
 == Process environment variables
 
 The variables below control the server and worker processes themselves. Each is also a

@@ -23,6 +23,7 @@ jobs:
 
       - name: Set release metadata
         run: |
+          python3 docker/check-release.py --tag "$GITHUB_REF_NAME"
           {
             echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wormation"
             echo "IMAGE_TAG=${GITHUB_REF_NAME}"

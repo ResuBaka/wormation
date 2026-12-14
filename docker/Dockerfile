@@ -29,6 +29,8 @@ FROM chef AS build
 COPY --from=planner /src/recipe.json .
 RUN cargo chef cook --release --locked -p wormation-server -p wormation-worker
 COPY --from=workspace /src/ ./
+COPY CHANGELOG.md ./
+ENV WORMATION_REQUIRE_CHANGELOG=true
 ARG WORMATION_BUILD_COMMIT
 RUN cargo build --release --locked -p wormation-server -p wormation-worker
 

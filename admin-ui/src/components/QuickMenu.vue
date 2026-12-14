@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useQuickActions, type QuickAction } from '@/composables/useQuickActions'
 import { SearchKind, type SearchResult, type SearchResultGroup } from '@/gen/wormation/v1/search_pb'
-import { navigation } from '@/lib/navigation'
+import { adminSettingsPath, navigation, visibleAdminSettings } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth'
 
 type Choice = { key: string; label: string; description?: string } & (
@@ -113,7 +113,11 @@ const groups = computed<Choices[]>(() => {
   }
   sections.push({
     key: 'navigation', label: 'Go to',
-    entries: navigation.filter((entry) => navigationPaths.has(entry.to) && entry.visible(auth) && matches(`Go to ${entry.label}`))
+    entries: [
+      ...navigation.filter((entry) => navigationPaths.has(entry.to) && entry.visible(auth)),
+      ...visibleAdminSettings(auth).filter(section => section.path === 'changelog')
+        .map(section => ({ to: `${adminSettingsPath}/${section.path}`, label: section.label })),
+    ].filter(entry => matches(`Go to ${entry.label}`))
       .map((entry) => ({ key: `go:${entry.to}`, label: `Go to ${entry.label}`, kind: 'link', to: entry.to })),
   })
   if (canSwitch.value && matches('Switch tenant')) {

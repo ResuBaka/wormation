@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod changelog;
 mod discord_approvals;
 mod github_webhooks;
 mod mcp_oauth;
@@ -35,6 +36,9 @@ use wormation_observability as observability;
 #[derive(Debug, Parser)]
 #[command(version, about = "Wormation control-plane server")]
 struct Cli {
+    /// Validate the embedded release and print its version and changelog SHA-256.
+    #[arg(long)]
+    verify_changelog: bool,
     #[arg(long, env = "DATABASE_URL", global = true, hide_env_values = true)]
     database_url: Option<String>,
     #[command(subcommand)]
@@ -197,6 +201,9 @@ pub struct AppState {
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok(); // local .env for development
     let cli = Cli::parse();
+    if cli.verify_changelog {
+        return changelog::verify();
+    }
     let provider = observability::init("wormation-server")?;
     let result = run(cli).await;
     observability::flush(provider).await;

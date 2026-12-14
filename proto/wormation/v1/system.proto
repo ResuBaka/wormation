@@ -8,6 +8,8 @@ import "google/protobuf/empty.proto";
 service SystemService {
   // Requires an installation administrator session.
   rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse);
+  // Requires an installation administrator session.
+  rpc GetChangelog(GetChangelogRequest) returns (GetChangelogResponse);
   // Public so the sign-in page can use the installation's appearance.
   rpc GetAppearanceDefaults(GetAppearanceDefaultsRequest) returns (GetAppearanceDefaultsResponse);
   // Requires an installation administrator session.
@@ -18,6 +20,37 @@ service SystemService {
   rpc ListWorkers(ListWorkersRequest) returns (ListWorkersResponse);
   // Requires an installation administrator session.
   rpc SetInstanceLogo(SetInstanceLogoRequest) returns (SetInstanceLogoResponse);
+}
+
+message GetChangelogRequest {}
+
+enum ChangelogAvailability {
+  CHANGELOG_AVAILABILITY_UNSPECIFIED = 0;
+  CHANGELOG_AVAILABILITY_AVAILABLE = 1;
+  CHANGELOG_AVAILABILITY_PARTIAL = 2;
+  CHANGELOG_AVAILABILITY_UNAVAILABLE = 3;
+}
+
+message GetChangelogResponse {
+  string installed_version = 1;
+  optional string build_commit = 2;
+  ChangelogAvailability availability = 3;
+  repeated ChangelogRelease releases = 4;
+}
+
+message ChangelogRelease {
+  string version = 1;
+  optional string release_date = 2;
+  bool is_current = 3;
+  bool yanked = 4;
+  optional string summary = 5;
+  optional string compare_url = 6;
+  repeated ChangelogSection sections = 7;
+}
+
+message ChangelogSection {
+  string title = 1;
+  repeated string items = 2;
 }
 
 // Values are persisted in the database; never renumber or reuse them.

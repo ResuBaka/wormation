@@ -42,6 +42,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.TeamService/ConfigureAuthentication"
         | "/wormation.v1.TeamService/ListInstallationTenants"
         | "/wormation.v1.SystemService/GetSystemStatus"
+        | "/wormation.v1.SystemService/GetChangelog"
         | "/wormation.v1.SystemService/ListDeploymentEnvironment"
         | "/wormation.v1.SystemService/ListWorkers"
         | "/wormation.v1.SystemService/SetAppearanceDefaults"
@@ -472,6 +473,7 @@ mod tests {
             "/wormation.v1.TeamService/ConfigureAuthentication",
             "/wormation.v1.TeamService/ListInstallationTenants",
             "/wormation.v1.SystemService/GetSystemStatus",
+            "/wormation.v1.SystemService/GetChangelog",
             "/wormation.v1.SystemService/ListDeploymentEnvironment",
             "/wormation.v1.SystemService/ListWorkers",
             "/wormation.v1.SystemService/SetAppearanceDefaults",
@@ -486,15 +488,19 @@ mod tests {
             role: Role::Owner,
             super_admin: false,
         };
-        assert!(
-            paths.iter().all(|path| !permitted(path, &principal)),
-            "tenant owner"
-        );
-        principal.role = Role::Admin;
-        assert!(
-            paths.iter().all(|path| !permitted(path, &principal)),
-            "tenant admin"
-        );
+        for role in [
+            Role::Viewer,
+            Role::Operator,
+            Role::Editor,
+            Role::Owner,
+            Role::Admin,
+        ] {
+            principal.role = role;
+            assert!(
+                paths.iter().all(|path| !permitted(path, &principal)),
+                "tenant {role:?}"
+            );
+        }
         principal.super_admin = true;
         assert!(
             paths.iter().all(|path| permitted(path, &principal)),

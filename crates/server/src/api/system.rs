@@ -32,6 +32,18 @@ impl SystemApi {
 
 #[tonic::async_trait]
 impl SystemService for SystemApi {
+    async fn get_changelog(
+        &self,
+        req: Request<pb::GetChangelogRequest>,
+    ) -> Result<Response<pb::GetChangelogResponse>, Status> {
+        if !auth::installation_admin(auth::principal(&req)?) {
+            return Err(Status::permission_denied(
+                "installation administrator required",
+            ));
+        }
+        Ok(Response::new(crate::changelog::response().clone()))
+    }
+
     async fn list_workers(
         &self,
         req: Request<pb::ListWorkersRequest>,

@@ -662,7 +662,7 @@ Preview accepts up to ten rows, 1 MiB input and 1 MiB output. It does not execut
 MCP `preview_mapping` accepts `config` and `rows`; pass an empty list for validation.
 `suggest_mapping` requires a user-bound token with `flows:write`, a `flow_id` and explicit
 `fields` containing `sources` and `targets` arrays of `path` and `type` only.
-For the example, configure PostgreSQL Upsert with `{{ $json }}` as column values and
+For the example, configure PostgreSQL Upsert with *JSON* column values in *Expression* mode set to `{{ $json }}` and
 `customerId` as its unique key. Use separate batches for large migrations.
 
 == Document conversion

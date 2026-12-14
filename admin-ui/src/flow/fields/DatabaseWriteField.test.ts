@@ -1,0 +1,109 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, expect, test, vi } from 'vitest'
+import { ref } from 'vue'
+import { DATA_FIELD } from '../dataMapping'
+import type { Config } from '../schema'
+import DatabaseWriteField from './DatabaseWriteField.vue'
+import { switchWriteMode } from './databaseWrite'
+import { tableFields, type Field } from './mapping'
+
+vi.mock('./mapping', async importOriginal => ({
+  ...await importOriginal<typeof import('./mapping')>(),
+  tableFields: vi.fn(),
+}))
+enableAutoUnmount(afterEach)
+afterEach(() => vi.clearAllMocks())
+
+const target = { credential: 'test', namespace: 'shop', relation: 'customers' }
+const columns: Field[] = [
+  { path: ['id'], type: 'integer', required: true, nullable: false },
+  { path: ['code'], type: 'text', nullable: true },
+  { path: ['created'], type: 'timestamp', hasDefault: true },
+  { path: ['derived'], type: 'text', generated: true },
+]
+
+function editor(initial: Config, driver = 'integration.postgres') {
+  const config = ref(initial)
+  const wrapper = mount(DatabaseWriteField, {
+    props: { nodeId: 'write', driver, config: initial, onChange: (next: Config) => {
+      config.value = next
+      void wrapper.setProps({ config: next })
+    } },
+    global: { stubs: { ExpressionEditor: true } },
+  })
+  return { wrapper, config }
+}
+
+test.each(['integration.postgres', 'integration.mysql', 'integration.mariadb'])('%s maps typed values and composite keys without writing omitted columns', async driver => {
+  vi.mocked(tableFields).mockResolvedValue(columns)
+  const { wrapper, config } = editor({ ...target, operation: 'insert' }, driver)
+  await flushPromises()
+  expect(wrapper.text()).toContain('DB default')
+  expect(wrapper.find('[aria-label="derived"]').exists()).toBe(false)
+  expect(wrapper.emitted('change')).toBeUndefined()
+  await wrapper.get('[aria-label="id"]').trigger('drop', { dataTransfer: { getData: (key: string) => key === DATA_FIELD ? '{{ $json.id }}' : '' } })
+  await wrapper.get('[aria-label="code"]').setValue('007')
+  expect(config.value.writeFields).toEqual([{ column: 'id', expression: '{{ $json.id }}' }, { column: 'code', literal: '007' }])
+  await wrapper.setProps({ config: { ...config.value, operation: 'upsert' } })
+  await wrapper.get('[aria-label="Conflict key id"]').setValue(true)
+  await wrapper.get('[aria-label="Conflict key code"]').setValue(true)
+  expect(config.value.keys).toBe('id, code')
+  await wrapper.get('[aria-label="Value type for code"]').setValue('null')
+  expect(config.value.writeFields).toContainEqual({ column: 'code', literal: null })
+  await wrapper.get('[aria-label="Value type for code"]').setValue('omit')
+  expect(config.value.keys).toBe('id')
+  expect(config.value.writeFields).toEqual([{ column: 'id', expression: '{{ $json.id }}' }])
+  await wrapper.get('[aria-label="Value type for id"]').setValue('number')
+  await wrapper.get('[aria-label="id"]').setValue('42')
+  await wrapper.get('[aria-label="Value type for code"]').setValue('false')
+  expect(config.value.writeFields).toEqual([{ column: 'id', literal: 42 }, { column: 'code', literal: false }])
+  await wrapper.setProps({ config: { ...config.value, $expressions: { keys: '{{ $json.keys }}' } } })
+  expect(wrapper.find('[aria-label="Conflict key id"]').exists()).toBe(false)
+  expect(tableFields).toHaveBeenCalledTimes(1)
+})
+
+test('manual fields survive failed discovery and a stale response cannot retarget them', async () => {
+  let resolveColumns: (fields: Field[]) => void = () => { throw new Error('Missing catalog request') }
+  const pending = new Promise<Field[]>(resolve => { resolveColumns = resolve })
+  vi.mocked(tableFields).mockReturnValueOnce(pending).mockRejectedValueOnce(new Error('Offline'))
+  const { wrapper, config } = editor({ ...target, operation: 'insert' })
+  await wrapper.get('[aria-label="Column name"]').setValue('customer')
+  await wrapper.get('[aria-label="Column name"]').trigger('keydown.enter')
+  await wrapper.get('[aria-label="customer"]').setValue('Sam')
+  await wrapper.setProps({ config: { ...config.value, relation: 'another' } })
+  resolveColumns(columns)
+  await flushPromises()
+  expect(wrapper.text()).toContain('Offline')
+  expect(wrapper.text()).not.toContain('Generated')
+  expect(config.value.writeFields).toEqual([{ column: 'customer', literal: 'Sam' }])
+})
+
+test('converts static JSON in one edit, reopens and restores the original config on undo', async () => {
+  const initial = { operation: 'insert', values: '{ "a": false, "b": 0, "c": null, "d": "007" }' }
+  const { wrapper, config } = editor(initial)
+  await wrapper.get('button[aria-pressed="false"]').trigger('click')
+  expect(wrapper.emitted('change')).toHaveLength(1)
+  expect(config.value).not.toHaveProperty('values')
+  const reopened = editor(JSON.parse(JSON.stringify(config.value)))
+  expect(reopened.wrapper.get<HTMLInputElement>('[aria-label="d"]').element.value).toBe('007')
+  expect(JSON.parse(String(switchWriteMode(config.value)?.values))).toEqual(JSON.parse(initial.values))
+  await wrapper.setProps({ config: initial })
+  expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe(initial.values)
+})
+
+test('whole-object JSON requires explicit reset and cancel preserves the original', async () => {
+  const original = { operation: 'upsert', keys: 'id', values: '{{ $json }}' }
+  const { wrapper, config } = editor(original)
+  const click = async (label: string) => wrapper.findAll('button').find(button => button.text() === label)?.trigger('click')
+  await click('Fields')
+  await click('Cancel')
+  expect(wrapper.emitted('change')).toBeUndefined()
+  await click('Fields')
+  await click('Reset and switch')
+  expect(config.value).toEqual({ operation: 'upsert', writeFields: [] })
+  for (const values of ['{', '{"a":1,"a":2}', '{"a":9007199254740993}', '{"a":[]}', '{"a":"{{ $json.a }}"}']) {
+    expect(switchWriteMode({ values })).toBeUndefined()
+  }
+  expect(switchWriteMode({ writeFields: [{ column: 'a', literal: '{{ untouched }}' }] })).toBeUndefined()
+  expect(switchWriteMode({ writeFields: [{ column: 'a', expression: '{{ $json.a }}' }] })).toBeUndefined()
+})

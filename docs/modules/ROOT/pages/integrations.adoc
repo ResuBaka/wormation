@@ -450,7 +450,36 @@ To read a table without writing SQL, choose *Select Rows*:
   including empty pages.
   Changes to the table between invocations can shift offsets.
 
-*Insert row* and *Upsert row* take a table and a JSON object keyed by column name.
+For *Insert row* and *Upsert row*, choose a table and set *Column values*:
+
+* *Fields* (new writes): drop an input field onto a column or enter a typed value.
+  Use *Add column* if the catalog is unavailable. *Omit* leaves a column out of
+  the statement, allowing insert defaults and preserving existing values on update.
+  *NULL* and empty text are explicit values. Omit generated columns.
+* *JSON* (existing configurations): supply `values` as a JSON object template
+  string, for example `{{ $json }}` in Expression mode after Map Fields.
+  Switching modes converts simple static objects. Cancel a reset prompt to keep
+  dynamic expressions or other values that cannot be converted safely.
+
+For example, this configuration binds two values per item without inserting
+expression results into JSON text. Supply the credential separately:
+
+[source,json]
+----
+{
+  "operation": "upsert", "namespace": "public", "relation": "customers",
+  "writeFields": [
+    {"column": "customer_id", "expression": "{{ $json.id }}"},
+    {"column": "status", "literal": "new"}
+  ],
+  "keys": "customer_id"
+}
+----
+
+Use either `writeFields` or `values` for 1 to 128 columns. Each field takes one
+scalar literal (including null) or an expression evaluated per item.
+Select mapped conflict keys or enter comma-separated names in `keys`.
+PostgreSQL uses these as the conflict target.
 MySQL and MariaDB upserts use the database's unique constraints. All operations use
 the selected database account's grants. A SQL statement that returns rows can still
 write, and database changes can repeat if a flow retries. Some statements require

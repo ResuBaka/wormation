@@ -366,7 +366,11 @@ fn mysql_values(row: MySqlRow, modern: bool) -> Result<Value, String> {
                     row.try_get::<chrono::NaiveDate, _>(index)
                         .map_err(db_error)?
                 ),
-                "DATETIME" | "TIMESTAMP" => json!(
+                "TIMESTAMP" => json!(
+                    row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)
+                        .map_err(db_error)?
+                ),
+                "DATETIME" => json!(
                     row.try_get::<chrono::NaiveDateTime, _>(index)
                         .map_err(db_error)?
                 ),
@@ -448,6 +452,78 @@ struct Statement {
     page_limit: Option<usize>,
 }
 
+// Validate the shape at save time, but only evaluate expressions in the item's scope.
+fn write_fields(
+    db: Database,
+    config: &Value,
+    scope: Option<&Scope<'_>>,
+) -> Result<Map<String, Value>, String> {
+    if config.get("values").is_some() {
+        return Err("choose either writeFields or JSON values".into());
+    }
+    let fields = config["writeFields"]
+        .as_array()
+        .filter(|v| (1..=128).contains(&v.len()))
+        .ok_or("provide values for 1 to 128 columns")?;
+    let mut data = Map::new();
+    for field in fields {
+        let column = field["column"].as_str().ok_or("provide a column name")?;
+        if scope.is_none() {
+            if config["table"].is_string() && config["relation"].as_str().is_none_or(str::is_empty)
+            {
+                db.ident(column)?;
+            } else {
+                db.quote(column)?;
+            }
+        }
+        if data.contains_key(column) {
+            return Err(format!("duplicate column `{column}`"));
+        }
+        let invalid = || format!("provide one literal or expression for column `{column}`");
+        let value = match (field.get("literal"), field.get("expression")) {
+            (Some(value), None) if !value.is_array() && !value.is_object() => value.clone(),
+            (None, Some(Value::String(source))) if wormation_expr::is_template(source) => {
+                let error = || format!("invalid expression for column `{column}`");
+                if let Some(scope) = scope {
+                    wormation_expr::render(source, scope).map_err(|_| error())?
+                } else {
+                    let mut valid = true;
+                    wormation_expr::map_templates(source, |expr| {
+                        valid &= wormation_expr::check_syntax(expr.trim()).is_ok();
+                        String::new()
+                    })
+                    .map_err(|_| error())?;
+                    if !valid {
+                        return Err(error());
+                    }
+                    Value::Null
+                }
+            }
+            _ => return Err(invalid()),
+        };
+        if matches!(db, Database::Postgres) && value.is_u64() && !value.is_i64() {
+            return Err(format!("column `{column}` exceeds the signed 64-bit range"));
+        }
+        data.insert(column.to_owned(), value);
+    }
+    if operation(config) == "upsert"
+        && (scope.is_some() || config["$expressions"].get("keys").is_none())
+    {
+        let mut seen = std::collections::BTreeSet::new();
+        for key in config["keys"]
+            .as_str()
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+        {
+            if !data.contains_key(key) || !seen.insert(key) {
+                return Err("choose distinct conflict keys from the mapped columns".into());
+            }
+        }
+    }
+    Ok(data)
+}
+
 impl Statement {
     fn new(db: Database, config: &Value, scope: &Scope<'_>) -> Result<Self, String> {
         let operation = operation(config);
@@ -526,7 +602,11 @@ impl Statement {
                 db.ident(value)
             }
         };
-        let Value::Object(data) = render_json("values", "{}")? else {
+        let data = if config.get("writeFields").is_some() {
+            write_fields(db, config, Some(scope))?
+        } else if let Value::Object(data) = render_json("values", "{}")? {
+            data
+        } else {
             return Err("values must be an object".into());
         };
         if data.is_empty() || data.len() > 128 {
@@ -536,7 +616,6 @@ impl Statement {
             .keys()
             .map(|name| identifier(name.as_str()))
             .collect::<Result<Vec<_>, _>>()?;
-        let params: Vec<_> = data.values().cloned().collect();
         let markers: Vec<_> = (1..=columns.len()).map(|index| db.marker(index)).collect();
         let mut sql = format!(
             "INSERT INTO {table} ({}) VALUES ({})",
@@ -586,7 +665,7 @@ impl Statement {
         }
         Ok(Self {
             sql,
-            params,
+            params: data.into_iter().map(|(_, value)| value).collect(),
             rows: false,
             legacy_pg_rows: false,
             modern: false,
@@ -634,6 +713,9 @@ impl Node for Database {
             trigger: false,
             config_schema: json!({
                 "examples":[
+                    {"operation":"upsert","relation":"customers","keys":"id","writeFields":[
+                        {"column":"id","expression":"{{ $json.id }}"},{"column":"status","literal":"new"}]},
+                    {"operation":"insert","relation":"customers","values":"{{ $json }}"},
                     {"operation":"query","sqlVersion":1,"sqlMode":"once","sql":example,"parameters":["{{ $json.value }}"]},
                     {"operation":"select","namespace":if matches!(self, Self::Postgres) {"public"} else {"shop"},
                      "relation":"orders","columns":["id","status"],
@@ -663,7 +745,8 @@ impl Node for Database {
                  "showIf":{"operation":["query","execute"]}},
                 {"name":"databaseTarget","label":"Table","type":"databaseTarget","namespaceLabel":namespace,"showIf":{"operation":["select","insert","upsert"]}},
                 {"name":"databaseSelect","label":"Rows","type":"databaseSelect","showIf":{"operation":["select"]}},
-                {"name":"values","label":"Column values (JSON object)","type":"code","expression":true,"default":"{}",
+                {"name":"writeFields","label":"Column values","type":"databaseWrite","expression":true,
+                 "description":"Map 1–128 columns to a scalar literal or per-item expression, or supply values as a JSON object template string instead.",
                  "showIf":{"operation":["insert","upsert"]}},
                 {"name":"keys","label":"Conflict key columns (comma-separated)","type":"string","required":true,
                  "showIf":{"operation":["upsert"]}}
@@ -678,6 +761,10 @@ impl Node for Database {
     fn check_config(&self, config: &Value) -> Result<(), String> {
         if operation(config) == "select" {
             select::Selection::new(*self, config)?;
+        } else if matches!(operation(config), "insert" | "upsert")
+            && config.get("writeFields").is_some()
+        {
+            write_fields(*self, config, None)?;
         } else if modern_sql(config) && matches!(operation(config), "query" | "execute") {
             if config["sql"]
                 .as_str()
@@ -702,6 +789,10 @@ impl Node for Database {
     ) -> Result<(), String> {
         if operation(config) == "select" {
             select::Selection::check_bound_filters(*self, config, bindings)?;
+        } else if matches!(operation(config), "insert" | "upsert")
+            && config.get("writeFields").is_some()
+        {
+            write_fields(*self, config, None)?;
         }
         Ok(())
     }

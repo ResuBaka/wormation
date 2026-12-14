@@ -678,6 +678,117 @@ async fn live(db: Database, port_var: &str) {
             .is_err()
     );
     fixture.sql("execute", &format!("DROP TABLE {table}")).await;
+    fixture.sql("execute", &format!("CREATE TABLE {table} (id INTEGER PRIMARY KEY, name VARCHAR(64), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")).await;
+    for fields in [true, false] {
+        let mut config = json!({"operation":"insert","namespace":namespace,"relation":relation});
+        if fields {
+            config["writeFields"] = json!([
+                {"column":"id","expression":"{{ $json.id }}"},
+                {"column":"name","expression":"{{ $json.name }}"}
+            ]);
+        } else {
+            config["values"] = json!("{{ $json }}");
+        }
+        let inserted = fixture
+            .execute(
+                config.clone(),
+                vec![json!({"id":1,"name":"one"}), json!({"id":2,"name":"two"})],
+            )
+            .await
+            .unwrap();
+        assert_eq!(inserted["main"], vec![json!({"rowsAffected":1}); 2]);
+        let sql = format!("SELECT id, name, created_at FROM {table} ORDER BY id");
+        let before = fixture.sql("query", &sql).await;
+        assert!(!before["main"][0]["created_at"].is_null());
+        config["operation"] = json!("upsert");
+        config["keys"] = json!("id");
+        for name in ["changed", "O'Reilly \"test\"\nnext"] {
+            let result = fixture
+                .execute(config.clone(), vec![json!({"id":1,"name":name})])
+                .await
+                .unwrap();
+            let affected = if matches!(db, Database::Postgres) {
+                1
+            } else {
+                2
+            };
+            assert_eq!(result["main"][0]["rowsAffected"], affected);
+            let after = fixture.sql("query", &sql).await;
+            assert_eq!(after["main"].len(), 2);
+            assert_eq!(after["main"][0]["name"], name);
+            assert_eq!(
+                after["main"][0]["created_at"],
+                before["main"][0]["created_at"]
+            );
+            assert_eq!(after["main"][1], before["main"][1]);
+        }
+        fixture
+            .sql("execute", &format!("DELETE FROM {table}"))
+            .await;
+    }
+    fixture.sql("execute", &format!("DROP TABLE {table}")).await;
+}
+
+#[test]
+fn typed_writes_share_json_sql_and_keep_literals() {
+    let items = [json!({"id":1}), json!({"id":2})];
+    for db in [Database::Postgres, Database::Mysql, Database::Mariadb] {
+        for (index, item) in items.iter().enumerate() {
+            let scope = Scope::bare("test", &Value::Null).item(item, &items, index);
+            let mut config = json!({"operation":"upsert","relation":"customers","keys":"id,code","writeFields":[
+                {"column":"id","expression":"{{ $json.id }}"},{"column":"code","literal":"007"},
+                {"column":"empty","literal":null},{"column":"active","literal":false},{"column":"total","literal":0}
+            ]});
+            db.check_config(&config).unwrap();
+            let typed = Statement::new(db, &config, &scope).unwrap();
+            config.as_object_mut().unwrap().remove("writeFields");
+            config["values"] = json!(
+                json!({"id":item["id"],"code":"007","empty":null,"active":false,"total":0})
+                    .to_string()
+            );
+            let legacy = Statement::new(db, &config, &scope).unwrap();
+            assert_eq!(typed.sql, legacy.sql);
+            assert_eq!(typed.params, legacy.params);
+            let literal = json!({"operation":"insert","relation":"t","writeFields":[{"column":"name","literal":"{{ $json.id }}"}]});
+            assert_eq!(
+                Statement::new(db, &literal, &scope).unwrap().params,
+                [json!("{{ $json.id }}")]
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_write_fields_fail_before_sql() {
+    let db = Database::Postgres;
+    let scope = Scope::bare("test", &Value::Null);
+    let mut config = json!({"operation":"insert","relation":"t"});
+    for fields in [
+        json!([]),
+        json!([{"column":"a","literal":null},{"column":"a","literal":1}]),
+        json!([{"column":"a","expression":"{{ }}"}]),
+        json!([{"column":"a","expression":"{{ $json. }}"}]),
+        json!([{"column":"a","expression":"{{ $json }}","literal":false}]),
+        json!([{"column":"","literal":0}]),
+    ] {
+        config["writeFields"] = fields;
+        assert!(db.check_config(&config).is_err());
+        assert!(Statement::new(db, &config, &scope).is_err());
+    }
+    for count in [128, 129] {
+        config["writeFields"] = Value::Array(
+            (0..count)
+                .map(|i| json!({"column":format!("c{i}"),"literal":i}))
+                .collect(),
+        );
+        assert_eq!(db.check_config(&config).is_ok(), count == 128);
+    }
+    config["writeFields"] = json!([{"column":"a","literal":1}]);
+    config["operation"] = json!("upsert");
+    assert!(db.check_config(&config).is_err());
+    config["keys"] = json!("a");
+    config["values"] = json!("{}");
+    assert!(db.check_config(&config).is_err());
 }
 
 #[test]

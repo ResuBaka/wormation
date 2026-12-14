@@ -18,6 +18,7 @@ import SubflowInputSchemaField from './fields/SubflowInputSchemaField.vue'
 import AiModelField from './fields/AiModelField.vue'
 import DatabaseCatalogPicker from './fields/DatabaseCatalogPicker.vue'
 import DatabaseSelectField from './fields/DatabaseSelectField.vue'
+import DatabaseWriteField from './fields/DatabaseWriteField.vue'
 import CredentialPicker from '@/components/CredentialPicker.vue'
 import { type Config, type Field, fields, inputPorts, isVisible, parameterExpression, setParameterExpression } from './schema'
 import { conversationSessionKey } from './workflowChat'
@@ -206,7 +207,7 @@ function applyJson() {
           :class="{ inline: field.type === 'boolean' && !field.runtimeType }"
         >
           <label
-            v-if="field.type !== 'databaseTarget' && field.type !== 'databaseSelect' && !isSubflowInputSchema(field)"
+            v-if="!field.type.startsWith('database') && !isSubflowInputSchema(field)"
             :for="`${nodeId}-${field.name}`"
           >{{ field.label }}</label>
           <AgentLibrary
@@ -311,6 +312,16 @@ function applyJson() {
               />
             </ExpressionModeField>
           </template>
+          <DatabaseWriteField
+            v-else-if="field.type === 'databaseWrite'"
+            :key="nodeId"
+            :node-id="nodeId"
+            :driver="nodeType?.type"
+            :run-id="runId"
+            :readonly="readonly"
+            :config="config"
+            @change="emit('update:config', $event)"
+          />
           <DatabaseSelectField
             v-else-if="field.type === 'databaseSelect'"
             :node-id="nodeId"

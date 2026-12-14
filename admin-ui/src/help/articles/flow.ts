@@ -143,7 +143,7 @@ export default {
         'Choose Auto-map to match names locally. Review types and tick the connections to keep. To connect a field manually, drag it to its target or select the source and then the target with Enter.',
         'To join two names, connect the first name, select the second source field and choose Join with selected field on the rule. Use Missing and null values to omit missing columns that have database defaults.',
         'With the flow assistant enabled, Suggest with AI shows the names and types first. Send schema contacts the provider. Select suggestions and apply them to the draft, or discard them.',
-        'Preview up to ten rows without writing. Apply mapping, then set the Upsert column values to {{ $json }} and enter the conflict key. Running the flow writes the mapped rows.',
+        'Preview up to ten rows without writing. Apply mapping, then choose JSON under Upsert column values, switch to Expression, enter {{ $json }} and enter the conflict key. Running the flow writes the mapped rows.',
       ],
     },
     {
@@ -184,6 +184,17 @@ export default {
         'In If or Filter, open Conditions. In Switch, add a routing rule first. Use Add condition to compare a left value and, where needed, a right value. Switch either value to Expression to read from the current item.',
         'Choose All (AND) to require every condition or Any (OR) to require at least one. Use Add group when part of the rule needs different logic. For example, put Status is equal to open and Status is equal to review in an Any group inside an All group that also requires Priority > 2.',
         'Test the node and check its outputs. If routes to true or false. Filter keeps matching items. Switch applies its First matching rule or All matching rules setting and can send unmatched items to Fallback.',
+      ],
+    },
+    {
+      title: 'Insert or upsert rows in PostgreSQL, MariaDB, or MySQL',
+      id: 'database-writes',
+      steps: [
+        'Choose Insert row or Upsert row. Select a credential, schema or database, and table. Fields lists the columns. If browsing is unavailable, type a column name and choose Add column.',
+        'Drop id from Input onto customer_id, or choose Expression and enter {{ $json.id }}. Type new into status. Choose Number, True or False for typed values. Text keeps leading zeros such as 007.',
+        'Leave created_at on Omit to use its database default on insert. NULL writes an explicit null; Text with no characters writes an empty string. Omit generated columns.',
+        'For Upsert row, check Conflict key beside each mapped key column or enter the names separated by commas. PostgreSQL uses those columns for conflict detection. MySQL and MariaDB detect conflicts using their unique indexes.',
+        'Choose JSON for a whole object, including {{ $json }} in Expression mode. Existing JSON stays in this mode. If switching requires a reset, choose Cancel to keep your work. Running the node writes once per incoming item.',
       ],
     },
     {

@@ -28,6 +28,7 @@ export type FieldType =
   | 'hidden'
   | 'databaseTarget'
   | 'databaseSelect'
+  | 'databaseWrite'
 
 export type Field = {
   name: string

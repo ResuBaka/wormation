@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Configure Insert row and Upsert row by column in PostgreSQL, MySQL and MariaDB, with typed values, expressions and conflict key selection. Existing JSON configurations still work.
+
 ### Fixed
 
+- Read MySQL and MariaDB TIMESTAMP columns with the driver's timestamp decoder.
 - Close failed execution and live update error banners above the canvas without losing access to node errors.
 
 ## [0.15.0] - 2026-12-14

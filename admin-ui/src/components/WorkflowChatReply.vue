@@ -1,43 +1,9 @@
-<script lang="ts">
-import DOMPurify from 'dompurify'
-import { Marked } from 'marked'
-
-const markdown = new Marked({
-  breaks: true,
-  renderer: {
-    html({ text }) {
-      return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    },
-    image({ text }) {
-      // Keep the description without loading an external image.
-      return this.text({ type: 'text', raw: text, text: text || 'Image' })
-    },
-  },
-})
-
-const allowedTags = [
-  'a', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
-  'input', 'li', 'ol', 'p', 'pre', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul',
-]
-const allowedAttributes = ['align', 'checked', 'disabled', 'href', 'start', 'title', 'type']
-</script>
-
 <script setup lang="ts">
 import { computed } from 'vue'
+import { renderMarkdown } from '@/lib/markdown'
 
 const props = defineProps<{ text: string }>()
-const html = computed(() => {
-  if (!DOMPurify.isSupported) return null
-  try {
-    return DOMPurify.sanitize(markdown.parse(props.text, { async: false }), {
-      ALLOWED_TAGS: allowedTags,
-      ALLOWED_ATTR: allowedAttributes,
-    })
-  } catch {
-    // Keep the reply readable if unusually deep Markdown exceeds the parser's stack.
-    return null
-  }
-})
+const html = computed(() => renderMarkdown(props.text))
 </script>
 
 <template>

@@ -553,7 +553,7 @@ xref:integrations.adoc[] for setup and xref:credentials.adoc[] for authenticatio
 |*Sticky Note* +
 `core.note`
 |Explain a branch, assumption, or TODO on the canvas.
-|Editable text annotation; has no ports and does not run.
+|Resizable Markdown annotation with six callout types, preset or custom colors and a rich text editor. Has no ports and does not run.
 |===
 
 == Advanced

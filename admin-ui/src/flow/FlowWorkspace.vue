@@ -41,6 +41,8 @@ import FlowBreadcrumbs from './FlowBreadcrumbs.vue'
 import FlowEdge from './FlowEdge.vue'
 import FlowIcon from './FlowIcon.vue'
 import FlowNode from './FlowNode.vue'
+import { NOTE_INITIAL_WIDTH, noteSize } from './stickyNote'
+import type { ResizeParams } from '@xyflow/vue'
 import { useNodeDiagnostics } from './nodeDiagnostics'
 import FolderPicker from './FolderPicker.vue'
 import NodeActions from './NodeActions.vue'
@@ -171,6 +173,10 @@ const minimap = ref(true)
 const history = reactive(new EditorHistory())
 let applyingHistory = false
 let dragging = false
+const resizing = shallowRef<ResizeParams>()
+const multi = computed(() => nodes.value.filter(n => n.selected).length > 1)
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+onUnmounted(() => clearTimeout(noteTimer))
 /** Set while one edit spans several ticks (node, then its edge) so it records one history entry. */
 let batching = false
 const AssistantPanel = defineAsyncComponent(() => import('./AssistantPanel.vue'))
@@ -389,11 +395,44 @@ const unsaved = computed(() => stash.value
   ? auth.editor && !packageSnapshot.value && snapshot(stash.value) !== savedSnapshot.value
   : dirty.value)
 watch(snapshot, () => {
-  if (loaded.value && !readonly.value && !applyingHistory && !dragging && !batching) recordHistory()
+  if (loaded.value && !readonly.value && !applyingHistory && !dragging && !resizing.value && !batching && !noteTimer) recordHistory()
 }, { flush: 'post' })
 
 function recordHistory() {
+  clearTimeout(noteTimer)
+  noteTimer = undefined
   history.record(toJsonString(FlowSchema, draft()))
+}
+
+function flushNote() {
+  if (noteTimer) recordHistory()
+}
+
+function editNote(id: string, config: Config, resize?: ResizeParams) {
+  if (readonly.value) return
+  const previous = nodes.value.find(n => n.id === id)?.data
+  if (previous?.type !== 'core.note') return
+  if (!resize && previous.config.text !== config.text) {
+    clearTimeout(noteTimer)
+    noteTimer = setTimeout(recordHistory, 500)
+  } else flushNote()
+  const size = noteSize(config)
+  const position = resize && { x: Math.round(resize.x), y: Math.round(resize.y) }
+  nodes.value = nodes.value.map(n => n.id !== id ? n : {
+    ...n, ...size, position: position ?? n.position,
+    data: { ...previous, config: resize ? { ...config, ...size } : config },
+  })
+}
+
+async function finishResize(id: string, params: ResizeParams) {
+  // Vue Flow emits a final measured-dimensions update after resizeEnd.
+  // Apply the persisted config to that result, not the preceding drag frame.
+  await nextTick()
+  const start = resizing.value
+  resizing.value = undefined
+  if (!start || (start.width === params.width && start.height === params.height && start.x === params.x && start.y === params.y)) return
+  const data = nodes.value.find(n => n.id === id)?.data
+  if (data) editNote(id, { ...data.config, width: params.width, height: params.height }, params)
 }
 
 // Selection-box drags also emit the node drag events.
@@ -407,7 +446,8 @@ function dragStop() {
 // D3 ends mouse drags on mouseup. A cancelled pointer or lost window can
 // otherwise leave its animation frame panning indefinitely at the last edge.
 function finishCancelledDrag() {
-  if (dragging) canvas.value?.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, view: window }))
+  if (dragging || resizing.value) canvas.value?.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, view: window }))
+  void nextTick(() => { resizing.value = undefined })
 }
 useEventListener(window, 'blur', finishCancelledDrag)
 useEventListener(window, 'pointercancel', finishCancelledDrag)
@@ -466,6 +506,7 @@ function onUnload(e: BeforeUnloadEvent) {
 }
 
 function onKey(e: KeyboardEvent) {
+  if (resizing.value) return
   if (dragging && e.key === 'Escape') finishCancelledDrag()
   if (e.defaultPrevented || auth.tenantContextStale || nodeMenu.value || canvasMenuPoint.value || quickAdd.value) return
   const inField = e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]')
@@ -665,6 +706,7 @@ const canvasResults = computed(() => {
 })
 
 async function save() {
+  flushNote()
   if (readonly.value || saving.value || archivingFlow.value) return
   saving.value = true
   try {
@@ -751,11 +793,12 @@ async function insertNode(type: string, position: XY, link?: QuickAddLink) {
   if (readonly.value) return
   const nodeType = store.typeMap.get(type)
   const config = defaultConfig(nodeType)
+  if (type === 'core.note') config.width = NOTE_INITIAL_WIDTH
   const id = nextNodeId(type, nodes.value.map((n) => n.id))
   const connection = link ? quickAddConnection(nodeType, config, id, link) : undefined
   batching = true
   try {
-    nodes.value = [...nodes.value, { id, type: NODE_COMPONENT, position, data: { type, config, disabled: false } }]
+    nodes.value = [...nodes.value, { id, type: NODE_COMPONENT, position, ...(type === 'core.note' ? noteSize(config) : {}), data: { type, config, disabled: false } }]
     showDetails(id)
     if (connection) {
       // The edge waits a tick until Vue Flow knows the new node.
@@ -804,8 +847,8 @@ function onDrop(event: DragEvent) {
   const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
   const isNote = type === 'core.note'
   void addNode(type, {
-    x: position.x - (isNote ? 100 : 54),
-    y: position.y - (isNote ? 32 : 44),
+    x: position.x - (isNote ? NOTE_INITIAL_WIDTH / 2 : 54),
+    y: position.y - 44,
   })
 }
 
@@ -1041,6 +1084,7 @@ function onNodeDoubleClick({ node, event }: NodeMouseEvent<Node<NodeData>>) {
 }
 
 function onCanvasKeyCapture(event: KeyboardEvent) {
+  if (resizing.value) return
   if (event.defaultPrevented || event.isComposing || !loaded.value || auth.tenantContextStale ||
     dragging || flowState.userSelectionActive || connection.value.inProgress ||
     quickAdd.value || nodeMenu.value || canvasMenuPoint.value || event.altKey || event.ctrlKey || event.metaKey) return
@@ -1087,6 +1131,7 @@ function selectToSide(event: KeyboardEvent) {
 }
 
 function onCanvasKey(event: KeyboardEvent) {
+  if (resizing.value) return
   if (event.defaultPrevented || !loaded.value || auth.tenantContextStale ||
     quickAdd.value || nodeMenu.value || canvasMenuPoint.value || event.altKey || event.ctrlKey || event.metaKey) return
   const target = event.target
@@ -1214,6 +1259,7 @@ function updateConfig(config: Config) {
   const id = selectedId.value
   if (!id || readonly.value) return
   const type = typeOf(id)
+  if (type?.type === 'core.note') return editNote(id, config)
   if (hasRuntimePorts(type)) {
     nodes.value = nodes.value.map((node) => node.id === id && node.data
       ? { ...node, data: { ...node.data, config } } : node)
@@ -1245,6 +1291,7 @@ function pinsOnPorts(pinData: string | undefined, ports: string[]) {
 }
 
 function openCanvasContextMenu(event: MouseEvent) {
+  if (resizing.value) return
   if (readonly.value || !(event.target instanceof Element)
     || !event.target.matches('.vue-flow__pane, .vue-flow__nodesselection-rect')) return
   event.preventDefault()
@@ -1269,6 +1316,7 @@ function addStickyNote() {
 }
 
 function openNodeContextMenu({ event, node }: NodeMouseEvent<Node<NodeData>>) {
+  if (resizing.value) return
   event.preventDefault()
   event.stopPropagation()
   // Shift-click selection does not always have a selection rectangle.
@@ -2506,10 +2554,17 @@ registerQuickActions('Flow editor actions', [
           <template #node-wormation="node">
             <FlowNode
               v-bind="node"
+              :readonly="readonly"
+              :multi="multi"
+              :resizing-note="!!resizing"
               class="nokey"
               :warning="nodeWarnings.get(node.id)"
               :breakpoint="!readonly && breakpoints.has(node.id)"
               :paused="paused?.nodeId === node.id"
+              @resize-start="flushNote(); resizing = $event"
+              @resize-end="finishResize(node.id, $event)"
+              @style-note="editNote(node.id, $event)"
+              @edit="openNodeDetails(node.id)"
             >
               <template #actions>
                 <NodeActions
@@ -2649,6 +2704,7 @@ registerQuickActions('Flow editor actions', [
       :recorded-wiring-matches="recordedWiringMatches"
       :paused="paused?.nodeId === selected.id"
       @update:config="updateConfig"
+      @flush-note="flushNote"
       @update:settings="updateNodeSettings"
       @update:name="updateNodePresentation({ name: $event })"
       @run="nodeAction(selected.id, $event)"

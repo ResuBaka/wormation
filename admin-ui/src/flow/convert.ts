@@ -5,6 +5,7 @@ import type { Edge, Node } from '@xyflow/vue'
 import { type Flow, FlowEdgeSchema, FlowNodeSchema, type NodeSettings } from '@/gen/wormation/v1/flow_pb'
 
 import { type Config, ERROR, MAIN } from './schema'
+import { noteSize } from './stickyNote'
 
 // Type aliases (not interfaces) so they satisfy xyflow's Record<string, unknown>.
 export type NodeData = {
@@ -64,15 +65,19 @@ export function graphEdge(
 
 export function toGraph(flow: Pick<Flow, 'nodes' | 'edges'>): { nodes: Node<NodeData>[]; edges: Edge<EdgeData>[] } {
   return {
-    nodes: flow.nodes.map((n) => ({
-      id: n.id,
-      type: NODE_COMPONENT,
-      position: { x: n.x, y: n.y },
-      data: {
-        type: n.type, config: parseConfig(n.configJson), disabled: n.disabled, name: n.name, pinData: n.pinDataJson,
-        ...(n.settings ? { settings: n.settings } : {}),
-      },
-    })),
+    nodes: flow.nodes.map((n) => {
+      const config = parseConfig(n.configJson)
+      return {
+        id: n.id,
+        type: NODE_COMPONENT,
+        ...(n.type === 'core.note' ? noteSize(config) : {}),
+        position: { x: n.x, y: n.y },
+        data: {
+          type: n.type, config, disabled: n.disabled, name: n.name, pinData: n.pinDataJson,
+          ...(n.settings ? { settings: n.settings } : {}),
+        },
+      }
+    }),
     edges: flow.edges.map((e) => graphEdge(e.from, e.fromPort, e.to, e.toPort)),
   }
 }

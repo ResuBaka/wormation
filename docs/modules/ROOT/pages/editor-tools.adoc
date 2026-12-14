@@ -273,6 +273,16 @@ the node's stable ID. To annotate the canvas, right-click an empty spot and choo
 With the canvas focused, press Shift+F10 or the Context Menu key to open *Canvas actions*
 at the center of the visible canvas. You can also add a *Sticky Note* from the palette.
 
+Select a note to choose *Note*, *Info*, *Tip*, *Warning*, *Danger* or *Todo*.
+Each type supplies an icon and default color. Choose a swatch or open *Edit* for
+a custom `#RRGGBB` background, font size and title visibility.
+Switch between *Rich text* and *Markdown* to format the same content (32 KiB maximum).
+Tick checklist items in Rich text. Images do not load and raw HTML is displayed literally.
+
+Drag any edge or corner, or enter a width (160–1600 px) and height (88–1200 px).
+Select a fixed-height note to scroll its contents. *Reset size* restores 200 px width
+and automatic height. New notes start at 260 px wide. Save the draft to keep changes.
+
 Choose *Align nodes* in the footer, the empty canvas menu or canvas search.
 *Left to right* places successive steps in columns; *Top to bottom* places them in rows.
 Both arrange the whole draft, regardless of selection, and leave notes in place.

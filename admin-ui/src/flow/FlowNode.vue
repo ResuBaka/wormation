@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Handle, type Node, type NodeProps, Position, useVueFlow } from '@xyflow/vue'
+import { Handle, type Node, type NodeProps, NodeResizer, NodeToolbar, type ResizeParams, Position, useVueFlow } from '@xyflow/vue'
 import { computed, inject, nextTick, watch } from 'vue'
 import { CircleDot, Pin, Plus, TriangleAlert } from '@lucide/vue'
 
@@ -14,7 +14,13 @@ import { outputKey, quickAddKey } from './quickAdd'
 import { totalItems } from './runview'
 import { ERROR, bypassPort, inputPorts, outputPorts, portLabel } from './schema'
 
-const props = defineProps<NodeProps<Node<NodeData>> & { breakpoint?: boolean; paused?: boolean; warning?: string }>()
+import NoteBody from './NoteBody.vue'
+import NotePalette from './NotePalette.vue'
+import { stickyNote, NOTE_MIN_WIDTH, NOTE_MIN_HEIGHT, NOTE_MAX_WIDTH, NOTE_MAX_HEIGHT } from './stickyNote'
+
+const props = defineProps<NodeProps<Node<NodeData>> & { breakpoint?: boolean; paused?: boolean; warning?: string; readonly?: boolean; multi?: boolean; resizingNote?: boolean }>()
+const emit = defineEmits<{ 'resize-start': [ResizeParams]; 'resize-end': [ResizeParams]; 'style-note': [NodeData['config']]; edit: [] }>()
+const note = computed(() => stickyNote(props.data.config))
 const flows = useFlowStore()
 const run = useRunStore()
 const { updateNodeInternals } = useVueFlow()
@@ -58,9 +64,45 @@ watch(
 <template>
   <div
     class="rm-node canvas-node-colors group/canvas-node"
-    :style="{ '--node-accent': accent }"
+    :style="isNote ? note.style : { '--node-accent': accent }"
+    :title="isNote ? id : undefined"
     :class="[status && `is-${status}`, { selected, trigger: type?.trigger, unknown: !type, note: isNote, 'is-disabled': data.disabled, 'connect-target': target?.valid, 'connect-invalid': target && !target.valid }]"
   >
+    <template v-if="isNote && !readonly">
+      <NodeResizer
+        :is-visible="selected"
+        :min-width="NOTE_MIN_WIDTH"
+        :min-height="NOTE_MIN_HEIGHT"
+        :max-width="NOTE_MAX_WIDTH"
+        :max-height="NOTE_MAX_HEIGHT"
+        auto-scale
+        color="var(--canvas-node-highlight, var(--primary))"
+        @resize-start="emit('resize-start', $event.params)"
+        @resize-end="emit('resize-end', $event.params)"
+      />
+      <NodeToolbar
+        v-if="selected && !multi && !dragging && !resizingNote"
+        :is-visible="true"
+      >
+        <div
+          class="nodrag nopan flex max-w-[90vw] items-center gap-2 rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-md"
+          @click.stop
+        >
+          <NotePalette
+            :config="data.config"
+            @change="emit('style-note', $event)"
+          />
+          <button
+            type="button"
+            class="rounded px-2 py-1 text-sm hover:bg-accent"
+            aria-label="Edit note"
+            @click="emit('edit')"
+          >
+            Edit
+          </button>
+        </div>
+      </NodeToolbar>
+    </template>
     <div
       class="node-tile"
       :style="{ '--port-height': portHeight }"
@@ -84,26 +126,29 @@ watch(
       </template>
 
       <NodeIcon
+        v-if="!isNote"
         :name="type?.icon"
         class="icon"
       />
-      <div
-        v-if="isNote"
-        class="note-content"
-      >
-        <div class="name">
-          {{ name }}
-        </div>
-        <p
-          v-if="typeof data.config.text === 'string'"
-          class="my-1 whitespace-pre-wrap text-xs"
+      <template v-if="isNote">
+        <div
+          v-if="note.showTitle"
+          class="flex w-full shrink-0 items-center gap-1.5 text-sm font-semibold"
         >
-          {{ data.config.text }}
-        </p>
-        <div class="node-id">
-          {{ id }}
+          <component
+            :is="note.type.icon"
+            class="size-4 shrink-0 text-[var(--note-accent)]"
+            role="img"
+            :aria-label="note.type.label"
+          />
+          <span class="truncate">{{ data.name?.trim() || note.type.title }}</span>
         </div>
-      </div>
+        <NoteBody
+          :text="note.text"
+          :selected="selected"
+          :font-size="note.fontSize"
+        />
+      </template>
 
       <span
         v-if="warning"
@@ -343,26 +388,31 @@ watch(
   outline-offset: 1px;
 }
 .note {
-  width: 200px;
+  width: 100%;
+  height: 100%;
+  --note-bg: color-mix(in srgb, var(--note-tint) 20%, var(--card));
+  --note-fg: var(--foreground);
+  --note-border: color-mix(in srgb, var(--note-fg) 36%, var(--note-bg));
+  --note-muted: color-mix(in srgb, var(--note-fg) 85%, var(--note-bg));
+  --note-accent: color-mix(in srgb, var(--note-tint) 32%, var(--note-fg));
+  --note-code-bg: color-mix(in srgb, var(--note-fg) 8%, transparent);
+  color: var(--note-fg);
+}
+.dark .canvas-node-colors.note {
+  --note-bg: color-mix(in srgb, var(--note-tint) 15%, var(--card));
 }
 .note .node-tile {
-  grid-template-columns: auto minmax(0, 1fr);
-  place-items: start;
-  gap: 8px;
-  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 6px;
+  min-height: 88px;
+  height: 100%;
   padding: 10px 36px 10px 12px;
-  border-color: var(--node-status, var(--canvas-node-border, var(--node-warning)));
-  background: color-mix(in srgb, var(--warning) 14%, var(--card));
+  border-color: var(--note-border);
+  background: var(--note-bg);
 }
-.note .icon {
-  width: 16px;
-  height: 16px;
-  color: var(--node-warning);
-}
-.note-content {
-  width: 100%;
-  overflow-wrap: anywhere;
-}
+.note :deep(.vue-flow__resize-control) { z-index: 4; }
 .pin {
   position: absolute;
   top: 6px;

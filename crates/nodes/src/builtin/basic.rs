@@ -64,6 +64,19 @@ impl Node for NoOp {
 /// Canvas annotation, with no executable ports.
 pub struct Note;
 
+const NOTE_KINDS: &[(&str, &str)] = &[
+    ("note", "Note"),
+    ("info", "Info"),
+    ("tip", "Tip"),
+    ("warning", "Warning"),
+    ("danger", "Danger"),
+    ("todo", "Todo"),
+];
+const NOTE_FONTS: &[(&str, &str)] = &[("sm", "Small"), ("md", "Medium"), ("lg", "Large")];
+const NOTE_COLORS: &[&str] = &[
+    "amber", "blue", "green", "rose", "purple", "orange", "teal", "slate",
+];
+
 #[async_trait]
 impl Node for Note {
     fn descriptor(&self) -> NodeDescriptor {
@@ -76,13 +89,145 @@ impl Node for Note {
                 "Utility",
                 "Leave a note on the flow canvas.",
                 "sticky-note",
-                schema::form(vec![schema::field("text", "Note", "text")]),
+                schema::form(vec![
+                    serde_json::json!({"name":"text","label":"Markdown","type":"text","maxBytes":32768}),
+                    schema::select("kind", "Note type", NOTE_KINDS, "note"),
+                    serde_json::json!({"name":"color","label":"Background preset or #RRGGBB","type":"string","presets":NOTE_COLORS}),
+                    schema::select("fontSize", "Font size", NOTE_FONTS, "sm"),
+                    serde_json::json!({"name":"showTitle","label":"Show title","type":"boolean","default":true}),
+                    serde_json::json!({"name":"width","label":"Width","type":"number","min":160,"max":1600}),
+                    serde_json::json!({"name":"height","label":"Height","type":"number","min":88,"max":1200}),
+                ]),
             )
         }
     }
 
+    fn check_config(&self, value: &serde_json::Value) -> Result<(), String> {
+        if value.is_null() {
+            return Ok(());
+        }
+        let fields = value
+            .as_object()
+            .ok_or("Note configuration must be an object")?;
+        if fields
+            .get("text")
+            .is_some_and(|v| v.as_str().is_none_or(|s| s.len() > 32768))
+        {
+            return Err("Note text must be a string of at most 32768 UTF-8 bytes".into());
+        }
+        for (key, choices) in [("kind", NOTE_KINDS), ("fontSize", NOTE_FONTS)] {
+            if let Some(v) = fields.get(key)
+                && !choices.iter().any(|(s, _)| v.as_str() == Some(*s))
+            {
+                return Err(format!("Invalid note {key}"));
+            }
+        }
+        if let Some(v) = fields.get("color")
+            && !v.as_str().is_some_and(|s| {
+                s.is_empty()
+                    || NOTE_COLORS.contains(&s)
+                    || s.strip_prefix('#').is_some_and(|hex| {
+                        hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+            })
+        {
+            return Err("Expected a note color preset or #RRGGBB".into());
+        }
+        if fields.get("showTitle").is_some_and(|v| !v.is_boolean()) {
+            return Err("Note showTitle must be a boolean".into());
+        }
+        for (key, range) in [("width", 160.0..=1600.0), ("height", 88.0..=1200.0)] {
+            if fields
+                .get(key)
+                .is_some_and(|v| v.as_f64().is_none_or(|n| !range.contains(&n)))
+            {
+                return Err(format!(
+                    "Invalid note {key}: expected {}–{} px",
+                    range.start(),
+                    range.end()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     async fn execute(&self, _: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         Ok(NodeResult::Output(crate::PortItems::new()))
+    }
+}
+
+#[test]
+fn sticky_note_smoke_fixtures() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/node-smoke-tests");
+    let mut notes = 0;
+    for file in std::fs::read_dir(dir).unwrap() {
+        let path = file.unwrap().path();
+        if !path.extension().is_some_and(|ext| ext == "json") {
+            continue;
+        }
+        let bundle: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for flow in bundle["flows"].as_array().into_iter().flatten() {
+            for step in flow["definition"]["nodes"].as_array().into_iter().flatten() {
+                if step["type"] == "core.note" {
+                    Note.check_config(&step["config"])
+                        .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                    notes += 1;
+                }
+            }
+        }
+    }
+    assert!(notes > 0);
+}
+
+#[test]
+fn sticky_note_contract() {
+    use serde_json::json;
+    let schema = Note.descriptor().config_schema;
+    let fields = schema["fields"].as_array().unwrap();
+    for key in [
+        "text",
+        "kind",
+        "color",
+        "fontSize",
+        "showTitle",
+        "width",
+        "height",
+    ] {
+        assert!(fields.iter().any(|f| f["name"] == key));
+    }
+    for value in [
+        json!(null),
+        json!({}),
+        json!({"text":"hello"}),
+        json!({"width":160,"height":1200,"extra":1}),
+        json!({"width":1600,"height":88,"showTitle":false,"fontSize":"lg","text":"é".repeat(16384)}),
+    ] {
+        Note.check_config(&value).unwrap();
+    }
+    for (kind, _) in NOTE_KINDS {
+        for color in NOTE_COLORS.iter().chain(["#aabbcc", "#AABBCC"].iter()) {
+            Note.check_config(&json!({"kind":kind,"color":color}))
+                .unwrap();
+        }
+    }
+    for value in [
+        json!({"kind":"bad"}),
+        json!({"color":"neon"}),
+        json!({"color":"#123"}),
+        json!({"color":"red;"}),
+        json!({"fontSize":"xl"}),
+        json!({"showTitle":1}),
+        json!({"width":159}),
+        json!({"width":1601}),
+        json!({"height":87}),
+        json!({"height":1201}),
+        json!({"width":f64::NAN}),
+        json!({"text":true}),
+        json!({"text":"é".repeat(16385)}),
+    ] {
+        assert!(Note.check_config(&value).is_err());
     }
 }
 

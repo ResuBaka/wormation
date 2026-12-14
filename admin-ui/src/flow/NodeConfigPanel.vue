@@ -26,9 +26,10 @@ const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptFi
 const AgentLibrary = defineAsyncComponent(() => import('./fields/AgentLibrary.vue'))
 const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vue'))
 const MappingEditor = defineAsyncComponent(() => import('./fields/MappingEditor.vue'))
+const StickyNoteEditor = defineAsyncComponent(() => import('./fields/StickyNoteEditor.vue'))
 const documentOpen = ref(false)
 const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean }>()
-const emit = defineEmits<{ 'update:config': [Config] }>()
+const emit = defineEmits<{ 'update:config': [Config]; 'flush-note': [] }>()
 
 const all = computed(() => fields(props.nodeType))
 const isMerge = computed(() => props.nodeType?.type === 'core.merge')
@@ -140,7 +141,7 @@ function applyJson() {
 <template>
   <div class="config">
     <p
-      v-if="nodeType?.description"
+      v-if="nodeType?.description && nodeType.type !== 'core.note'"
       class="description"
     >
       {{ nodeType.description }}
@@ -149,7 +150,16 @@ function applyJson() {
       <TriangleAlert />
       <AlertDescription>Unknown or disabled node type.</AlertDescription>
     </Alert>
+    <StickyNoteEditor
+      v-if="!showJson && nodeType?.type === 'core.note'"
+      :key="nodeId"
+      :config="config"
+      :readonly="readonly"
+      @change="emit('update:config', $event)"
+      @flush="emit('flush-note')"
+    />
     <fieldset
+      v-else
       :disabled="readonly"
       class="fields"
     >
@@ -437,7 +447,10 @@ function applyJson() {
     >
       {{ showJson ? 'Back to form' : 'Edit as JSON' }}
     </button>
-    <p class="hint">
+    <p
+      v-if="nodeType?.type !== 'core.note'"
+      class="hint"
+    >
       Use Expression mode to enter values such as <code v-pre>{{ $json.field }}</code>, <code v-pre>{{ $run.input }}</code>
       or <code v-pre>{{ $itemIndex }}</code>.
     </p>

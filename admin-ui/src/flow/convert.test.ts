@@ -7,6 +7,13 @@ import { fromGraph, nextNodeId, toGraph } from './convert'
 import { bypassPort, defaultConfig, fields, isVisible, outputPorts, portLabel } from './schema'
 
 describe('flow conversion', () => {
+  it('keeps auto height implicit and preserves all note overrides', () => {
+    const configs = [{ text: 'old' }, { kind: 'todo', color: '#AABBCC', width: 423, height: 190, fontSize: 'lg', showTitle: false, text: '- [x] Done' }]
+    const flow = create(FlowSchema, { nodes: configs.map((config, i) => ({ id: String(i), type: 'core.note', configJson: JSON.stringify(config) })) })
+    const { nodes } = toGraph(flow)
+    expect(nodes.map(n => [n.width, n.height])).toEqual([[200, undefined], [423, 190]])
+    expect(fromGraph(nodes, []).nodes).toEqual(flow.nodes)
+  })
   it('round-trips nodes, config and ports', () => {
     const flow = create(FlowSchema, {
       name: 'demo',

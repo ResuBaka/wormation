@@ -51,6 +51,28 @@ shadcn-vue vendored | MIT | admin-ui | text-69f84f4ad77be299
 @lezer/lr 1.4.13 | MIT | admin-ui | text-568902fb66eaf1f1
 @lucide/vue 1.89.0 | ISC | admin-ui | text-b495047bd93a9b06
 @marijn/find-cluster-break 1.0.4 | MIT | admin-ui | text-9360b00fdd091f05
+@tiptap/core 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-blockquote 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-bold 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-code-block 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-code 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-document 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-hard-break 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-heading 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-horizontal-rule 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-italic 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-link 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-list 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-paragraph 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-strike 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-task-item 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-task-list 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-text 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extension-underline 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/extensions 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/markdown 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/starter-kit 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
+@tiptap/vue-3 3.35.2 | MIT | admin-ui | text-c96e5ecb55ac5931
 @vue/reactivity 3.5.47 | MIT | admin-ui | text-1bb85cc9b13b81ef
 @vue/runtime-core 3.5.47 | MIT | admin-ui | text-1bb85cc9b13b81ef
 @vue/runtime-dom 3.5.47 | MIT | admin-ui | text-1bb85cc9b13b81ef
@@ -75,10 +97,24 @@ d3-transition 3.0.2 | ISC | admin-ui | text-2a6d2d5f32ba0b75
 d3-zoom 3.0.1 | ISC | admin-ui | text-2a6d2d5f32ba0b75
 defu 6.1.7 | MIT | admin-ui | text-46231df5a7733c3f
 dompurify 3.5.1 | (MPL-2.0 OR Apache-2.0) | admin-ui | text-39d187efaa1d625d
+linkifyjs 4.4.0 | MIT | admin-ui | text-58e6f3677452cca0
+marked 17.0.6 | MIT | admin-ui | text-8e3a3f82f59a6095
 marked 18.4.1 | MIT | admin-ui | text-8e3a3f82f59a6095
 ohash 2.0.12 | MIT | admin-ui | text-46231df5a7733c3f
+orderedmap 2.1.1 | MIT | admin-ui | text-869c30f368eb0873
 pinia 4.1.0 | MIT | admin-ui | text-91a2845c4db44e74
+prosemirror-commands 1.7.2 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-dropcursor 1.8.4 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-gapcursor 1.4.1 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-history 1.5.3 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-keymap 1.2.3 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-model 1.25.13 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-schema-list 1.6.1 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-state 1.4.4 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-transform 1.13.0 | MIT | admin-ui | text-ef0b452ced6304db
+prosemirror-view 1.44.3 | MIT | admin-ui | text-ef0b452ced6304db
 reka-ui 2.12.0 | MIT | admin-ui | text-120a7305524d383f
+rope-sequence 1.3.4 | MIT | admin-ui | text-530424aebdd0e73f
 style-mod 4.1.5 | MIT | admin-ui | text-cb4474e265473971
 tailwind-merge 3.7.3 | MIT | admin-ui | text-d4c70c7ce38cea87
 tailwindcss 4.3.5 | MIT | admin-ui | text-60e0b68c0f35c078
@@ -756,6 +792,94 @@ npm:@marijn/find-cluster-break@1.0.4
 Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
 https://code.haverbeke.berlin/marijn/find-cluster-break
 
+npm:@tiptap/core@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-blockquote@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-bold@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-code-block@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-code@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-document@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-hard-break@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-heading@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-horizontal-rule@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-italic@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-link@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-list@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-paragraph@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-strike@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-task-item@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-task-list@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-text@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extension-underline@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/extensions@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/markdown@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/starter-kit@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
+npm:@tiptap/vue-3@3.35.2
+Copyright (c) 2025, Tiptap GmbH
+https://github.com/ueberdosis/tiptap
+
 npm:@vue/reactivity@3.5.47
 Copyright (c) 2018-present, Yuxi (Evan) You
 https://github.com/vuejs/core
@@ -852,6 +976,14 @@ npm:dompurify@3.5.1
 copyright license to reproduce, prepare Derivative Works of,
 git://github.com/cure53/DOMPurify
 
+npm:linkifyjs@4.4.0
+Copyright (c) 2024 Nick Frasser
+https://github.com/nfrasser/linkifyjs
+
+npm:marked@17.0.6
+Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)
+git://github.com/markedjs/marked
+
 npm:marked@18.4.1
 Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)
 https://github.com/markedjs/marked
@@ -860,9 +992,53 @@ npm:ohash@2.0.12
 Copyright (c) Pooya Parsa <pooya@pi0.io>
 unjs/ohash
 
+npm:orderedmap@2.1.1
+Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://github.com/marijnh/orderedmap
+
 npm:pinia@4.1.0
 Copyright (c) 2019-present Eduardo San Martin Morote
 https://github.com/vuejs/pinia
+
+npm:prosemirror-commands@1.7.2
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://code.haverbeke.berlin/prosemirror/prosemirror-commands
+
+npm:prosemirror-dropcursor@1.8.4
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://code.haverbeke.berlin/prosemirror/prosemirror-dropcursor
+
+npm:prosemirror-gapcursor@1.4.1
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+git://github.com/prosemirror/prosemirror-gapcursor
+
+npm:prosemirror-history@1.5.3
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://code.haverbeke.berlin/prosemirror/prosemirror-history
+
+npm:prosemirror-keymap@1.2.3
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+git://github.com/prosemirror/prosemirror-keymap
+
+npm:prosemirror-model@1.25.13
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://code.haverbeke.berlin/prosemirror/prosemirror-model
+
+npm:prosemirror-schema-list@1.6.1
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://code.haverbeke.berlin/prosemirror/prosemirror-schema-list
+
+npm:prosemirror-state@1.4.4
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+git://github.com/prosemirror/prosemirror-state
+
+npm:prosemirror-transform@1.13.0
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://code.haverbeke.berlin/prosemirror/prosemirror-transform
+
+npm:prosemirror-view@1.44.3
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://code.haverbeke.berlin/prosemirror/prosemirror-view
 
 npm:reka-ui@2.12.0
 Copyright (c) 2023 UnoVue <https://github.com/unovue>
@@ -882,6 +1058,10 @@ Licensed under the Apache License, Version 2.0
 The agent bridge's wire format (snapshot, query and act) follows the same
 project's design; the rest of src/agent is an independent implementation.
 
+
+npm:rope-sequence@1.3.4
+Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin>
+https://github.com/marijnh/rope-sequence
 
 npm:style-mod@4.1.5
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -23530,6 +23710,28 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
+text-530424aebdd0e73f
+Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
 text-5314380b4aa1b6b8
                                  Apache License
                            Version 2.0, January 2004
@@ -24503,6 +24705,28 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+text-58e6f3677452cca0
+Copyright (c) 2024 Nick Frasser
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 
 text-59033153d7f67e7b
@@ -46545,6 +46769,30 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+text-c96e5ecb55ac5931
+MIT License
+
+Copyright (c) 2025, Tiptap GmbH
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
 text-c9bff75738922193
 Boost Software License - Version 1.0 - August 17th, 2003
 
@@ -53068,6 +53316,28 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+
+
+text-ef0b452ced6304db
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 
 text-ef23138686056d97

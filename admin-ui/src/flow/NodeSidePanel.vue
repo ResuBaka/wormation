@@ -16,6 +16,7 @@ import { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
 import { notifyError } from '@/lib/errorNotifications'
 
 import NodeConfigPanel from './NodeConfigPanel.vue'
+import { stickyNote } from './stickyNote'
 import NodeSettingsPanel from './NodeSettingsPanel.vue'
 import PanelResizeHandle from './PanelResizeHandle.vue'
 import RunDataPanel from './RunDataPanel.vue'
@@ -63,6 +64,7 @@ const props = defineProps<{
   paused?: boolean
 }>()
 const emit = defineEmits<{
+  'flush-note': []
   'update:config': [Config]; 'update:settings': [NodeSettings]; 'update:name': [string]
   run: [action: 'input' | 'test']; pin: [port: string, items: unknown[]]; unpin: []
   'update:input-trigger': [id?: string]
@@ -70,6 +72,7 @@ const emit = defineEmits<{
 }>()
 
 const tab = ref('params')
+const note = computed(() => props.nodeType?.type === 'core.note' ? stickyNote(props.config) : undefined)
 const errorPanel = useTemplateRef<InstanceType<typeof ExecutionError>>('errorPanel')
 const nodeError = computed(() => props.nodeState?.error.trim() ? props.nodeState.error : props.runError ?? '')
 const errorTitle = computed(() => {
@@ -117,7 +120,7 @@ provide(expressionRunFields, computed(() => props.triggerFields))
 const mappingPaneId = useId()
 const mappingHeading = useTemplateRef<HTMLHeadingElement>('mappingHeading')
 const editorId = useId()
-const canMap = computed(() => !props.readonly && !props.nodeType?.trigger && !!props.inputSources.length)
+const canMap = computed(() => !note.value && !props.readonly && !props.nodeType?.trigger && !!props.inputSources.length)
 const paneVisible = computed(() => tab.value === 'params' && showMapping.value && canMap.value)
 const mappedHistory = computed(() => props.recordedWiringMatches ? props.recordedRunId : undefined)
 const mappingRunId = computed(() => paneVisible.value ? mappedHistory.value ?? props.runId : undefined)
@@ -314,21 +317,28 @@ const usage = computed(() => {
       class="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto border-l bg-card"
     >
       <header class="flex items-center gap-2 px-4 pt-3 pb-1">
+        <component
+          :is="note.type.icon"
+          v-if="note"
+          class="size-5"
+          :aria-label="note.type.label"
+        />
         <NodeIcon
+          v-else
           :name="nodeType?.icon"
           class="size-5"
           :style="{ color: nodeType ? categoryStyle(nodeType.category).accent : 'var(--primary)' }"
         />
         <div class="flex min-w-0 flex-1 flex-col">
-          <strong>{{ name || nodeType?.displayName || 'Unknown node' }}</strong>
+          <strong>{{ name || note?.type.title || nodeType?.displayName || 'Unknown node' }}</strong>
           <small class="text-xs text-muted-foreground">{{ nodeId }}</small>
         </div>
         <StatusBadge
-          v-if="nodeState"
+          v-if="!note && nodeState"
           :status="nodeState.status === 'succeeded' && nodeState.errorCount ? 'succeeded_with_errors' : nodeState.status"
         />
         <span
-          v-else-if="inputRun && runFinished"
+          v-else-if="!note && inputRun && runFinished"
           class="text-xs text-muted-foreground"
         >Not run</span>
         <Button
@@ -411,7 +421,7 @@ const usage = computed(() => {
         {{ usage }}
       </p>
       <div
-        v-if="!readonly && (canMap || nodeType?.trigger || pinned)"
+        v-if="!note && !readonly && (canMap || nodeType?.trigger || pinned)"
         class="mx-4 mt-2 flex flex-wrap gap-1"
       >
         <Button
@@ -438,7 +448,7 @@ const usage = computed(() => {
         {{ runDataDiscarded ? 'The last run discarded its data.' : 'No reusable input is available.' }} Use Load input to get items for this node.
       </p>
       <p
-        v-if="recordedRunId && !paused"
+        v-if="!note && recordedRunId && !paused"
         class="mx-4 mt-2 text-xs text-muted-foreground"
       >
         <template v-if="!recordedWiringMatches">
@@ -452,7 +462,7 @@ const usage = computed(() => {
         </template>
       </p>
       <div
-        v-if="canAttachRecorded"
+        v-if="!note && canAttachRecorded"
         class="mx-4 mt-2"
       >
         <Button
@@ -467,7 +477,10 @@ const usage = computed(() => {
         v-model="tab"
         class="px-4 py-3"
       >
-        <TabsList class="h-auto w-full flex-wrap">
+        <TabsList
+          v-if="!note"
+          class="h-auto w-full flex-wrap"
+        >
           <TabsTrigger value="params">
             Parameters
           </TabsTrigger>
@@ -518,7 +531,7 @@ const usage = computed(() => {
             <Input
               :id="`display-name-${nodeId}`"
               :model-value="name ?? ''"
-              :placeholder="nodeType?.displayName"
+              :placeholder="note?.type.title ?? nodeType?.displayName"
               maxlength="120"
               @update:model-value="emit('update:name', String($event))"
             />
@@ -548,6 +561,7 @@ const usage = computed(() => {
             :readonly="readonly"
             :run-id="mappedHistory ?? runId"
             :workflow-chat-input="workflowChatInput"
+            @flush-note="emit('flush-note')"
             @update:config="emit('update:config', $event)"
           />
           <slot

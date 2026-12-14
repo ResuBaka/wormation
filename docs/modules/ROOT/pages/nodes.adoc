@@ -1,5 +1,8 @@
 = Nodes
 
+For a list of available nodes and when to use them, see the
+xref:node-overview.adoc[Node overview].
+
 Nodes exchange lists of *items*; an item is a JSON object.
 A node has named input and output *ports*.
 Most nodes have one input and one output called `main`; If, Switch and Merge have more.

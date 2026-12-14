@@ -1,0 +1,569 @@
+= Node overview
+
+Use this catalog to choose a node for your flow. It follows the categories and
+order of the Admin UI's xref:editor-tools.adoc#_add_nodes[node palette].
+Search the palette by the display name or the type ID shown in each row.
+Some nodes require installation settings or credentials. Installed
+xref:plugins.adoc[WASM plugins] can add their own nodes and categories.
+
+For port behavior, configuration details, and examples, see the
+xref:nodes.adoc[node reference].
+
+== Triggers
+
+Triggers decide when a flow starts and supply its first items. See
+xref:triggers.adoc[] and xref:integrations.adoc#_event_sources[Event sources].
+
+[cols="2,3,5",options="header"]
+|===
+|Node |Use it to |Key features
+
+|*Conversation Trigger* +
+`trigger.conversation`
+|Run a workflow in response to a Workflow Chat message.
+|One run per accepted message; emits the message and conversation ID; pair with *Reply to Conversation* to return a reply.
+
+|*Error Trigger* +
+`trigger.error`
+|Notify someone or record an incident when another flow fails.
+|Receives terminal failures from flows configured to use this error flow; emits the source run, flow, error, and failed node when available.
+
+|*File Trigger* +
+`trigger.file`
+|Process new or changed files from a watched directory.
+|Polls a tenant directory on the worker; detects new files and changes in size or modification time; emits file metadata.
+
+|*GitHub Issues Trigger* +
+`trigger.githubIssues`
+|Run issue triage when selected GitHub issues change.
+|Verifies signed Issues deliveries; filters by repository and issue action; suppresses repeated delivery IDs. See xref:integrations.adoc#_github_issues_trigger[GitHub setup].
+
+|*IMAP Trigger* +
+`trigger.imap`
+|Start a workflow when new email arrives.
+|Polls an IMAP mailbox over TLS; tracks message UIDs from the first poll; emits metadata without marking mail as read. Use *IMAP Email* to fetch the message.
+
+|*Kafka Trigger* +
+`trigger.kafka`
+|Start runs from a Kafka event stream.
+|Reads one configured topic partition from the earliest retained offset; stores the offset in PostgreSQL as runs are queued.
+
+|*MQTT Trigger* +
+`trigger.mqtt`
+|React to messages from devices or other MQTT publishers.
+|Subscribes with QoS 1; expects a JSON object with a stable string `id`; deduplicates messages by topic and ID within the trigger registration.
+
+|*RSS Feed* +
+`trigger.rss`
+|React to newly discovered feed entries.
+|Polls a public feed and starts one run per new entry ID; supports RSS, Atom, and JSON Feed; a manual run can fetch the latest entry for testing.
+
+|*Schedule* +
+`trigger.cron`
+|Run a workflow at fixed times, such as a daily report.
+|Five- or six-field cron expressions; IANA time zones; after downtime, skip missed runs or catch up once.
+
+|*Start* +
+`trigger.start`
+|Run a flow on demand from the editor or API.
+|Emits one item per array element or one item for a single value; wraps scalar values in `value`; emits an empty item when run input is `null`.
+
+|*Strava Activity Trigger* +
+`trigger.stravaActivity`
+|React to activity changes for a connected Strava athlete.
+|Filters by application, athlete, and change type; deduplicates repeated notifications; emits event hints that can be used to look up current activity data.
+
+|*Sub-flow* +
+`trigger.subflow`
+|Make a workflow callable by another workflow.
+|Receives items from the caller; optional typed top-level input fields with required-field validation. See xref:subflows.adoc[].
+
+|*Webhook* +
+`trigger.webhook`
+|Accept HTTP requests from external systems.
+|Configurable path and methods; optional authentication and rate limit; exposes request body, query, and headers; supports immediate, completion-based, and explicit replies.
+|===
+
+== AI
+
+Use these nodes to work with models, prepare text for them, or retrieve relevant
+documents. See xref:ai-nodes.adoc[] for provider options and setup.
+
+[cols="2,3,5",options="header"]
+|===
+|Node |Use it to |Key features
+
+|*AI Agent* +
+`ai.agent`
+|Answer a question or complete a task that needs approved tools.
+|Uses configured sub-flow, HTTP, or MCP tools; supports reusable skills, optional conversation memory, and schema-validated final results; records a tool-call trace.
+
+|*AI Chat* +
+`ai.chat`
+|Summarize, draft, or rewrite text for each input item.
+|Configurable instructions, model, temperature, and maximum output tokens; returns generated text and model usage.
+
+|*AI Classify* +
+`ai.classify`
+|Route an item by meaning, such as assigning a support category.
+|Configurable category names and descriptions; one output per category plus `other` for unrecognized results.
+
+|*AI Extract* +
+`ai.extract`
+|Turn unstructured text into typed fields.
+|Requests a JSON object matching a schema; validates the result locally; retries an invalid object once.
+
+|*Call External Agent* +
+`ai.callExternalAgent`
+|Invoke an existing agent service from a workflow.
+|Uses a fixed endpoint and bearer credential; validates mapped arguments and results against JSON schemas; correlates each reply with its request.
+
+|*Document Chunks* +
+`ai.documentChunks`
+|Split documents into passages for embedding or retrieval.
+|Configurable token count and overlap; stable chunk IDs; carries source metadata and an excerpt with each chunk.
+
+|*Embeddings* +
+`ai.embed`
+|Turn text into vectors for similarity search.
+|Batches provider requests; returns one vector per input in order; can keep input fields alongside the vector.
+
+|*Screen Text* +
+`core.screenText`
+|Check or redact text before passing it to a model.
+|Local pattern and length rules on selected fields; separate `pass`, `redacted`, and `blocked` outputs.
+
+|*Vector Store* +
+`ai.vectorStore`
+|Index embeddings and retrieve similar records or passages.
+|Upsert vectors, replace all chunks for a document, or search by cosine distance with an optional metadata filter. Requires pgvector and an enabled Vector Store.
+|===
+
+== Flow
+
+These nodes route items, join branches, or control when a run continues.
+See xref:nodes.adoc#_conditions[Conditions] for the shared rule editor.
+
+[cols="2,3,5",options="header"]
+|===
+|Node |Use it to |Key features
+
+|*Approval* +
+`core.approval`
+|Wait for a person to review a batch before taking an action.
+|Assigned tenant reviewer, prompt, and deadline; releases the worker while waiting; routes the original items to `approved`, `rejected`, or `timeout`. See xref:nodes.adoc#approval[Approval details].
+
+|*Filter* +
+`core.filter`
+|Keep only items that meet a rule.
+|Evaluates conditions per item; supports nested AND/OR groups; forwards matching items unchanged.
+
+|*If* +
+`core.if`
+|Send matching and nonmatching items down separate branches.
+|Evaluates conditions per item; supports nested AND/OR groups; emits on `true` or `false`.
+
+|*Merge* +
+`core.merge`
+|Join items from multiple branches.
+|Waits for connected inputs; appends, chooses one branch, or combines items by position or matching fields. See xref:nodes.adoc#merge-inputs[Merge modes].
+
+|*Switch* +
+`core.switch`
+|Route items among several rules, such as one branch per order type.
+|One output per rule; route to the first match or every match; optional fallback for unmatched items.
+
+|*Wait* +
+`core.wait`
+|Delay the rest of a run.
+|Pauses the whole run for up to 30 days; releases the worker for waits longer than two seconds; then passes the original items on.
+|===
+
+== Data
+
+Use these nodes to shape, compare, generate, or convert data and to work with
+files in the current run.
+
+[cols="2,3,5",options="header"]
+|===
+|Node |Use it to |Key features
+
+|*Aggregate* +
+`core.aggregate`
+|Package many items into one payload.
+|Collects items in input order into one array; configurable destination field, including nested paths.
+
+|*Compare Datasets* +
+`core.compareDatasets`
+|Find added, removed, unchanged, and changed records across two sources.
+|Matches records using one or more typed keys; can ignore fields during comparison; emits matched differences with both versions. See xref:nodes.adoc#compare-datasets[output ports and matching rules].
+
+|*Compute Metrics* +
+`core.computeMetrics`
+|Summarize a dataset for a report or alert.
+|Counts items; computes sum, average, minimum, and maximum for a numeric field; optional grouping and advanced statistics such as median and percentiles.
+
+|*Date & Time* +
+`core.dateTime`
+|Normalize dates or calculate a date offset.
+|Parses ISO dates or custom formats; formats values, shifts by calendar days, or extracts parts; supports IANA time zones.
+
+|*Edit Fields* +
+`core.set`
+|Add or change a few fields on each item.
+|Uses literals or expressions; supports nested field paths and type conversion; can keep only the edited fields.
+
+|*Extract HTML* +
+`core.extractHtml`
+|Pick specific content from an HTML page or fragment.
+|CSS selectors; returns matched text, outer HTML, or an attribute in document order; can resolve relative link and image URLs against a source URL.
+
+|*Faker* +
+`core.faker`
+|Make sample data for a test or demo.
+|Generates new records or enriches incoming items; generators include names, IDs, dates, and commerce values; optional seed for repeatability.
+
+|*Format Parser* +
+`core.parseDocument`
+|Read structured document text or convert it to another format.
+|Parses JSON, YAML, XML, HTML, and CSS; emits a structured value or converts to supported output text; offers an editor preview. See xref:nodes.adoc#_document_conversion[Document conversion].
+
+|*HTML to Markdown* +
+`core.htmlToMarkdown`
+|Turn page content into Markdown for notes, reports, or model input.
+|Converts HTML documents or fragments; optionally resolves relative links and images against a source URL.
+
+|*Internal Table* +
+`core.internal_table`
+|Store or look up workflow records inside Wormation.
+|Lists, gets, creates, updates, or deletes tenant-owned rows; supports filters and cursor pagination; needs no external database credential. See xref:internal-tables.adoc[].
+
+|*JSON and Base64 File* +
+`core.fileConvert`
+|Exchange JSON documents or encode files for a text-only interface.
+|Reads and writes JSON objects or arrays of objects; encodes and decodes Base64 for arbitrary bytes; uses run-scoped binary references for files.
+
+|*Limit* +
+`core.limit`
+|Cap a batch or take the top results after sorting.
+|Keeps the first or last N items; preserves the order of the retained items.
+
+|*Lorem Ipsum* +
+`core.loremIpsum`
+|Generate placeholder text for a document or test.
+|Plain text or Markdown; 1–20 paragraphs per input item; same settings produce the same text.
+
+|*Map Fields* +
+`core.mapFields`
+|Reshape records to match a destination schema.
+|Visual rules for copying fields, setting literals, or evaluating expressions; type conversions and missing or null handling; schema discovery and optional AI mapping suggestions.
+
+|*Math* +
+`core.math`
+|Calculate a per-item value, such as a discount or percentage change.
+|Arithmetic, powers, roots, rounding, absolute value, and percentages; supports a constant or a second field as the operand.
+
+|*Parse iCalendar* +
+`core.parseICalendar`
+|Import events from iCalendar text or an `.ics` file.
+|One item per event; preserves all-day dates, timed values, and recurrence rules; does not expand recurring instances.
+
+|*Read CSV* +
+`core.readCsv`
+|Turn CSV text or a file into workflow records.
+|One item per row; reads headers or accepts column names; configurable delimiter; preserves cell values as strings.
+
+|*Regex* +
+`core.regex`
+|Recognize a pattern or extract part of a string.
+|Tests, replaces, or extracts the first or all matches; supports named and numbered capture groups.
+
+|*Remove Duplicates* +
+`core.deduplicate`
+|Suppress repeated records within a run or repeated events across runs.
+|Keeps the first occurrence; compares a field or whole item in the current run; across-run mode uses a mapped key with an expiry.
+
+|*Sort* +
+`core.sort`
+|Order items before selecting, combining, or exporting them.
+|Ascending or descending by a field path or the whole item; preserves input order for ties.
+
+|*Split Out* +
+`core.splitOut`
+|Process each element of an array separately.
+|Expands a selected array field into individual items; configurable output field; can carry over other fields from the original item.
+
+|*Transform Text* +
+`core.transformText`
+|Clean up or standardize strings.
+|Trims or normalizes whitespace; changes case, replaces literals, reverses or truncates text; creates names in camel, Pascal, snake, or slug form.
+
+|*UTF-8 Text File* +
+`core.textFile`
+|Read a text file into a flow or write text for another file node.
+|Converts between UTF-8 strings and run-scoped binary references; strips an optional byte order mark on reads; rejects invalid UTF-8.
+
+|*Workflow Git* +
+`core.workflowGit`
+|Publish files generated by a workflow to a Git repository.
+|Clones, pulls, commits, and pushes a configured HTTPS branch through the run workspace; pulls require a clean workspace and a fast-forward update.
+
+|*Workspace Files* +
+`core.workspaceFiles`
+|Share files by path between nodes in the same run.
+|Writes or reads binary references by relative path; finds files with a glob; keeps files available across worker handoffs.
+
+|*Write CSV* +
+`core.writeCsv`
+|Export workflow items as a CSV file.
+|Writes ordered columns and a header with a configurable delimiter; emits a binary reference for upload or storage.
+
+|*Write Document* +
+`core.writeDocument`
+|Serialize structured data into document text.
+|Writes JSON, YAML, XML, HTML, or CSS from compatible data shapes; checks that the result parses back to the supplied structure.
+|===
+
+For existing workflows with the older format-specific parser nodes, see
+xref:nodes.adoc#_format_parser[Format Parser compatibility].
+
+== Network
+
+[cols="2,3,5",options="header"]
+|===
+|Node |Use it to |Key features
+
+|*HTTP Request* +
+`core.http`
+|Call an HTTP API or transfer a file.
+|Configurable method, URL, query, headers, body, and timeout; optional saved credential; JSON, text, or binary responses; supports following next-page links in JSON APIs.
+
+|*Respond to Webhook* +
+`core.respond`
+|Return a custom response to a waiting webhook caller.
+|Configurable status, headers, and body; builds the response from the first input item; the flow can continue after replying. See xref:triggers.adoc#_webhook[Webhook response modes].
+|===
+
+== Integrations
+
+Use these nodes for operations specific to an external service. See
+xref:integrations.adoc[] for setup and xref:credentials.adoc[] for authentication.
+
+[cols="2,3,5",options="header"]
+|===
+|Node |Use it to |Key features
+
+|*Airtable* +
+`integration.airtable`
+|Read or add records in an Airtable base.
+|List and create records in a selected base and table; supports query parameters and a mapped JSON payload.
+
+|*Capacities* +
+`integration.capacities`
+|Capture notes or links in a Capacities space.
+|Append to a daily note, create an object from Markdown, or save a web link; optional idempotency key.
+
+|*Discord* +
+`integration.discord`
+|Send updates or alerts to a Discord channel.
+|Sends a mapped message payload to the selected channel using bot authentication.
+
+|*Discord Approval Request* +
+`integration.discordApproval`
+|Let an assigned reviewer decide from a Discord message.
+|Posts Approve and Reject buttons for a downstream *Approval* node; passes items through. Requires a configured Discord application and a linked reviewer account.
+
+|*Forgejo* +
+`integration.forgejo`
+|Work with issues, pull requests, or files on a Forgejo instance.
+|List or create issues; list or get pull requests; get repository details; read a file, optionally at a selected ref.
+
+|*GitHub* +
+`integration.github`
+|Read repository activity or file issues on GitHub.
+|List and create issues; list pull requests; accepts mapped repository parameters and request fields.
+
+|*GitLab* +
+`integration.gitlab`
+|Read project activity or file issues on GitLab.
+|List and create issues; list merge requests; supports a configured API base URL.
+
+|*Gmail* +
+`integration.gmail`
+|Read or send messages through a Gmail account.
+|List, get, and send messages using OAuth 2; supports query parameters for listing.
+
+|*Google Calendar* +
+`integration.googleCalendar`
+|Check availability or maintain calendar events.
+|List events within a time window with pagination and recurring instances; create and update all-day or timed events using OAuth 2.
+
+|*Google Drive* +
+`integration.googleDrive`
+|Upload a workflow file to Google Drive.
+|Uploads a run-scoped binary reference using OAuth 2; optional parent folder and media type; returns file metadata.
+
+|*Google Sheets* +
+`integration.sheets`
+|Read spreadsheet data or append workflow results.
+|Reads cells in a specified range or appends rows; uses OAuth 2.
+
+|*GraphQL* +
+`integration.graphql`
+|Call a GraphQL API.
+|Sends a JSON operation with a query or mutation and optional variables to a configured endpoint; supports an optional credential.
+
+|*Home Assistant* +
+`integration.homeAssistant`
+|Look up a sensor or other entity before deciding what to do.
+|Read-only entity lookup; returns the state, attributes, and available timestamps; accepts a mapped entity ID.
+
+|*IMAP Email* +
+`integration.imap`
+|Fetch or organize mail, or save a draft for review.
+|Fetches decoded headers, body, and attachments by UID without marking mail as read; can keep the original EML, move a message, or save a draft.
+
+|*Kafka Produce* +
+`integration.kafka`
+|Send workflow events to a Kafka topic.
+|Publishes one message per item to a configured partition; supports a mapped key and payload; waits for broker acknowledgement.
+
+|*MariaDB* +
+`integration.mariadb`
+|Read and write data in MariaDB.
+|Parameterized SQL, filtered and paginated row selection, inserts, and upserts; uses a MySQL credential.
+
+|*MQTT Publish* +
+`integration.mqtt`
+|Send a message to devices or other MQTT subscribers.
+|Publishes a mapped topic and payload per item with QoS 1; waits for broker acknowledgement; protocol version comes from the credential.
+
+|*MySQL* +
+`integration.mysql`
+|Read and write data in MySQL.
+|Parameterized SQL, filtered and paginated row selection, inserts, and upserts using database unique keys.
+
+|*NocoDB* +
+`integration.nocoDb`
+|Read or maintain records in a configured NocoDB table.
+|Get, list, create, and update records through the v3 data API; bounded pagination and filtering; writes are limited to configured fields.
+
+|*Notion* +
+`integration.notion`
+|Find or create pages in Notion.
+|Get a page by ID, search pages, or create one from a mapped JSON payload.
+
+|*PostgreSQL* +
+`integration.postgres`
+|Read and write data in PostgreSQL.
+|Parameterized SQL, filtered and paginated row selection, inserts, and upserts with configured conflict columns.
+
+|*Postiz* +
+`integration.postiz`
+|Schedule a text post to a connected social channel.
+|Schedules one post at a future time; accepts provider-specific settings; can follow the `approved` output of an *Approval* node.
+
+|*Redis / Valkey* +
+`integration.redis`
+|Store small values, such as temporary flags or cache entries.
+|Get, set, or delete string keys; optional time to live for writes.
+
+|*RSS Feed Read* +
+`integration.rss`
+|Read the current entries of a feed inside an existing run.
+|Supports RSS, Atom, and JSON Feed; emits one item per entry in feed order; includes entries returned by earlier runs.
+
+|*S3 Storage* +
+`integration.s3`
+|Exchange files with an S3-compatible bucket.
+|Download, upload, or delete objects; list with a prefix, delimiter, and pagination; create folder markers; transfers use binary references.
+
+|*Send Email* +
+`integration.smtp`
+|Deliver a plain-text email notification.
+|Maps recipient, subject, and body; sends over SMTP with verified STARTTLS or implicit TLS.
+
+|*SFTP* +
+`integration.sftp`
+|Move files between a run and an SSH server.
+|Download, upload, or delete by remote path; verifies the pinned host key; transfers use binary references; uploads use a temporary name before renaming.
+
+|*Slack* +
+`integration.slack`
+|Send team notifications or look up Slack channels.
+|Send a message or list channels; supports mapped message payloads and list query parameters.
+
+|*SSH Command* +
+`integration.sshCommand`
+|Run an operation preapproved by an installation administrator.
+|Selects an approved operation and matching SFTP credential; runs once per node execution; returns exit code, stdout, and stderr. Requires an installation approval file.
+
+|*Telegram* +
+`integration.telegram`
+|Send notifications to a Telegram chat.
+|Sends a mapped message with a Telegram Bot credential.
+
+|*Todoist* +
+`integration.todoist`
+|Create or look up tasks in Todoist.
+|Create tasks with optional project and due date; get a task by ID; list active project tasks with cursor pagination.
+
+|*WordPress* +
+`integration.wordpress`
+|Find or retrieve posts for a read-only workflow.
+|Search posts with pagination or get a post by ID; returns titles and content as plain text; supports public or authenticated reads.
+
+|*YouTube* +
+`integration.youtube`
+|Read the authorized account's liked videos.
+|Read-only OAuth 2; paginated liked-video listing; returns video IDs and available metadata.
+|===
+
+== Utility
+
+[cols="2,3,5",options="header"]
+|===
+|Node |Use it to |Key features
+
+|*Call Package Entry* +
+`core.callPackageEntry`
+|Reuse an entry in an installed flow package.
+|Pins an exact package release and named entry; accepts optional input mapping; waits for the result. See xref:flow-packages.adoc[].
+
+|*Execute Flow* +
+`core.executeFlow`
+|Delegate work to another flow in the same tenant.
+|Supports fixed targets or allowed aliases, input mapping, and serial batches; can wait for results or return child run IDs in nonwaiting mode. See xref:subflows.adoc[].
+
+|*Log* +
+`core.log`
+|Inspect the items that reach a step while debugging.
+|Passes items through; logs the item count, with item payloads at debug log level; appears in the editor's *Debug* panel.
+
+|*No Operation* +
+`core.noop`
+|Add a placeholder without changing the data.
+|Passes items through unchanged and in order.
+
+|*Reply to Conversation* +
+`core.conversationReply`
+|Return the workflow's answer to Workflow Chat.
+|Takes one item and produces a text reply from a literal or expression; Workflow Chat displays it as Markdown after a successful run.
+
+|*Sticky Note* +
+`core.note`
+|Explain a branch, assumption, or TODO on the canvas.
+|Editable text annotation; has no ports and does not run.
+|===
+
+== Advanced
+
+[cols="2,3,5",options="header"]
+|===
+|Node |Use it to |Key features
+
+|*Shell Execute* +
+`core.shell`
+|Run a local command on the worker.
+|Runs once or once per item; returns exit code, stdout, and stderr; can continue on a nonzero exit code. This node is unsandboxed and xref:security.adoc[disabled by default].
+|===

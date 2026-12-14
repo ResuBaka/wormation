@@ -71,11 +71,20 @@ const fixedFields = new Set([
   'host', 'port', 'database', 'tls', 'bucket', 'fingerprint',
 ])
 const mqttVersions = ['3.1', '3.1.1', '5.0'].map((version) => ({ value: version, label: version }))
-const postgresTlsModes = [
-  { value: 'verify-full', label: 'Verify certificate and hostname (default)' },
-  { value: 'require', label: 'Encrypt without verification' },
-  { value: 'disable', label: 'Disable TLS (unencrypted)' },
-]
+const defaultTlsMode = computed(() => typeId.value === 'smtp' ? 'starttls' : 'verify-full')
+const tlsModes = computed(() => {
+  if (typeId.value === 'smtp') {
+    return [
+      { value: 'starttls', label: 'STARTTLS (default)' },
+      { value: 'implicit', label: 'Implicit TLS' },
+    ]
+  }
+  const verify = { value: 'verify-full', label: 'Verify certificate and hostname (default)' }
+  const disable = { value: 'disable', label: 'Disable TLS (unencrypted)' }
+  return typeId.value === 'postgres'
+    ? [verify, { value: 'require', label: 'Encrypt without verification' }, disable]
+    : [verify, disable]
+})
 const postgresTlsChanged = computed(() => typeId.value === 'postgres' && !!activeCredential.value
   && (values.value.tls || 'verify-full') !== (activeCredential.value.publicMeta.tls || 'verify-full'))
 const tokenAuthMethods = [
@@ -866,11 +875,12 @@ async function submit() {
             />
           </template>
           <SimpleSelect
-            v-else-if="field.name === 'tls' && typeId === 'postgres'"
+            v-else-if="field.name === 'tls'"
             :id="`credential-${field.name}`"
-            :model-value="values.tls || 'verify-full'"
-            :options="postgresTlsModes"
-            @update:model-value="setFieldValue(field.name, $event || 'verify-full')"
+            :model-value="values.tls || defaultTlsMode"
+            :options="tlsModes"
+            :disabled="!!activeCredential && typeId !== 'postgres'"
+            @update:model-value="setFieldValue(field.name, $event || defaultTlsMode)"
           />
           <SimpleSelect
             v-else-if="field.name === 'protocolVersion'"
@@ -920,7 +930,7 @@ async function submit() {
             v-else-if="field.name === 'tls' && typeId === 'mqtt'"
             class="text-xs font-normal text-muted-foreground"
           >
-            A blank value uses verified TLS, even on port 1883. For a plain TCP listener, set this to <code>disable</code> when creating the credential.
+            Verified TLS is the default even on port 1883. For a plain TCP listener, choose Disable TLS when creating the credential.
           </span>
         </div>
 

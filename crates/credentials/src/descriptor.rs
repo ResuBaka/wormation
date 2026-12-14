@@ -52,6 +52,7 @@ pub const OPPER_API: &str = "opperApi";
 pub const OPENROUTER_API: &str = "openRouterApi";
 const HOST: Field = field("host", "Host", false, true);
 const PORT: Field = field("port", "Port", false, false);
+const TLS: Field = field("tls", "TLS mode", false, false);
 const USERNAME: Field = field("username", "Username", false, true);
 const PASSWORD: Field = field("password", "Password", true, true);
 
@@ -229,13 +230,7 @@ pub const TYPES: &[CredentialType] = &[
     CredentialType {
         id: "smtp",
         label: "SMTP",
-        fields: &[
-            HOST,
-            PORT,
-            USERNAME,
-            PASSWORD,
-            field("tls", "TLS (starttls or implicit)", false, false),
-        ],
+        fields: &[HOST, PORT, USERNAME, PASSWORD, TLS],
     },
     CredentialType {
         id: "postgres",
@@ -246,7 +241,7 @@ pub const TYPES: &[CredentialType] = &[
             USERNAME,
             PASSWORD,
             field("database", "Database", false, true),
-            field("tls", "TLS mode", false, false),
+            TLS,
         ],
     },
     CredentialType {
@@ -258,7 +253,7 @@ pub const TYPES: &[CredentialType] = &[
             USERNAME,
             PASSWORD,
             field("database", "Database", false, true),
-            field("tls", "TLS (verify-full or disable)", false, false),
+            TLS,
         ],
     },
     CredentialType {
@@ -270,7 +265,7 @@ pub const TYPES: &[CredentialType] = &[
             field("username", "Username", false, false),
             field("password", "Password", true, false),
             field("database", "Database index", false, false),
-            field("tls", "TLS (verify-full or disable)", false, false),
+            TLS,
         ],
     },
     CredentialType {
@@ -319,7 +314,7 @@ pub const TYPES: &[CredentialType] = &[
             PORT,
             field("username", "Username", false, false),
             field("password", "Password", true, false),
-            field("tls", "TLS (verify-full or disable)", false, false),
+            TLS,
         ],
     },
     CredentialType {
@@ -331,7 +326,7 @@ pub const TYPES: &[CredentialType] = &[
             field(MQTT_PROTOCOL_VERSION, "Protocol version", false, false),
             field("username", "Username", false, false),
             field("password", "Password", true, false),
-            field("tls", "TLS (verify-full or disable)", false, false),
+            TLS,
         ],
     },
 ];

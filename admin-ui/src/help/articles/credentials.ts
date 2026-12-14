@@ -4,10 +4,11 @@ export default {
   intro: 'Store connection details a workflow can use without putting passwords or tokens into its definition.',
   sections: [
     {
-      title: 'Choose a PostgreSQL TLS mode',
+      title: 'Choose a TLS mode',
       paragraphs: [
-        'The default (verify-full) encrypts the connection and verifies the server certificate and hostname. Encrypt without verification (require) still requires TLS but does not check the server’s identity. Disable TLS (disable) uses an unencrypted connection.',
-        'To change the mode on a saved credential, re-enter the password in Wormation before testing or saving. To keep an external or managed password source, create a new credential with that source and the desired mode.',
+        'PostgreSQL, MySQL, Redis/Valkey, Kafka and MQTT default to verifying the server certificate and hostname (verify-full). Disable TLS (disable) uses an unencrypted connection. Only PostgreSQL offers Encrypt without verification (require), which requires TLS but does not check the server’s identity.',
+        'SMTP uses STARTTLS by default (port 587). Choose Implicit TLS if your server expects encryption from the start of the connection (port 465). An explicit port overrides these defaults.',
+        'To change the mode on a saved PostgreSQL credential, re-enter the password in Wormation before testing or saving. For other integrations or to keep an external or managed password source, create a new credential with the desired mode.',
       ],
     },
     {

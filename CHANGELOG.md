@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- Choose the TLS mode from a dropdown when creating MySQL, Redis/Valkey, Kafka, MQTT and SMTP credentials.
+
 ## [0.13.0] - 2026-12-14
 
 ### Added

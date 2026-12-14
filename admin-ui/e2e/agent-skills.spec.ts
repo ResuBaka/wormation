@@ -35,7 +35,7 @@ test('discover an MCP tool, pin a skill and execute the agent', async ({ page, b
   await page.getByLabel('Email', { exact: true }).fill(account.email)
   await page.getByLabel('Password', { exact: true }).fill(account.password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await page.locator('.rm-node').filter({ hasText: 'Support agent' }).locator('.node-tile').click()
+  await page.locator('.rm-node').filter({ hasText: 'Support agent' }).locator('.node-tile').dblclick()
   await page.getByText('Browse MCP tools', { exact: true }).click()
   await page.locator('#agent-mcp').click()
   await page.getByRole('option', { name: 'Fixture order service' }).click()

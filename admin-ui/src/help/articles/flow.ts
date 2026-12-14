@@ -34,7 +34,7 @@ export default {
       title: 'Fix configuration warnings',
       id: 'configuration-warnings',
       steps: [
-        'Hover over a warning triangle or select the node to read the issue in Parameters. Fix the setting and the editor checks it again automatically.',
+        'Hover over a warning triangle or double-click the node to read the issue in Parameters. Fix the setting and the editor checks it again automatically.',
         'For a missing credential, choose a compatible credential or use the plus button to create one. Save the repaired draft before publishing. These checks do not test provider access.',
       ],
     },
@@ -67,9 +67,12 @@ export default {
       title: 'Arrange and edit groups of nodes',
       id: 'canvas-actions',
       paragraphs: [
+        'Click once to select a node without opening its details. Double-click a node or select it and press Enter to open the side panel. While the panel is open, click another node once to inspect it.',
+        'Press Escape to close the panel and keep the node selected. Press Escape again to clear the selection, or click empty canvas to close the panel and clear the selection together.',
         'Right-click empty canvas or anywhere inside a multi-selection to open Canvas actions. Choose Add sticky note to write a note there. With the canvas focused, Shift+F10 or the Context Menu key opens Canvas actions at the center of the view.',
         'Choose Align nodes in the footer, Canvas actions or Search canvas. Left to right arranges steps in columns; Top to bottom arranges them in rows. Both arrange the whole draft and leave notes in place. You need at least two nodes other than notes.',
         'Drag empty space to pan. Shift+drag selects only nodes fully inside the rectangle. Shift+click adds or removes a node. Click empty space to clear the selection.',
+        'Click a node and press Shift+Right Arrow or Shift+Left Arrow to select it and all nodes farther in that direction across every row. Press the opposite shortcut to switch sides from the same node.',
         'Drag a selected node or the selection box to move the group. Hold it near an edge or corner to keep panning. Release to drop the group.',
         'With the canvas focused, press D to disable selected steps, or enable them if all are disabled. Triggers, notes and steps without a bypass stay unchanged. Delete or Backspace removes selected nodes and their connections unless that would remove every trigger. Ctrl+Z (⌘+Z on macOS) undoes a group edit in one step.',
       ],
@@ -86,7 +89,7 @@ export default {
       id: 'configure',
       steps: [
         'Use the plus after an existing node to insert a connected step, or add a node from the palette and connect the handles yourself.',
-        'Select a node on the canvas. Use Parameters to set its inputs. Where a field offers an Expression mode, switch to it to use incoming data or values from earlier nodes.',
+        'Double-click a node on the canvas or select it and press Enter. Use Parameters to set its inputs. Where a field offers an Expression mode, switch to it to use incoming data or values from earlier nodes.',
       ],
       figures: [{
         file: 'flow-parameters.png',
@@ -100,7 +103,7 @@ export default {
       title: 'Create a field from input data',
       id: 'edit-fields',
       steps: [
-        'Select Edit Fields. If you need sample data, choose Load input. Open Input → Fields.',
+        'Double-click Edit Fields. If you need sample data, choose Load input. Open Input → Fields.',
         'Drag a field to “Drop an input field here” beside Add field. For example, dragging customer.email creates email with the expression {{ $json.customer.email }}. The auto type keeps the value’s original type for each item.',
         'Rename the field if needed. A second email becomes email_2. Dots in a key become underscores in the suggested name because dots in output names create nested fields.',
         'To edit an existing field instead, drop onto its value. To enter a name and value manually, choose Add field.',
@@ -447,7 +450,7 @@ export default {
       steps: [
         'For your first test, connect Start to a Limit node and set Maximum items to 1.',
         'Use Run input to enter a sample JSON item such as {"order":"A-104","status":"ready"}, then choose Execute. This runs the current canvas, including unsaved edits.',
-        'When execution finishes, select Limit on the canvas and open Output. Use the Input pane or tab to see what reached the node.',
+        'When execution finishes, double-click Limit on the canvas and open Output. Use the Input pane or tab to see what reached the node.',
         'In Output, choose JSON for a syntax-highlighted view of the current page, including large items. Search this page finds matches even in values you have not scrolled to. Copy current page copies the matching items in full.',
       ],
       figures: [{
@@ -471,7 +474,7 @@ export default {
       id: 'publish',
       paragraphs: [
         'Save draft stores your edits. Publish creates a production version from the saved draft. Turn on Active when published triggers should accept production events.',
-        'Select a trigger node to edit its settings and see any available test controls. Automatic triggers use the published configuration until you publish again.',
+        'Double-click a trigger node to edit its settings and see any available test controls. Automatic triggers use the published configuration until you publish again.',
       ],
     },
   ],

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Click a node and press Shift+Right Arrow or Shift+Left Arrow to select it and all nodes on that side of the canvas.
+
+### Changed
+
+- Click once to select a node. Double-click or press Enter to open details, then click once to inspect another node. Escape closes details before clearing the selection.
+
 ### Fixed
 
 - Right-click inside a multi-node selection to open Canvas actions without clearing the selection.

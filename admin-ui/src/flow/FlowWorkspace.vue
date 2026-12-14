@@ -72,7 +72,7 @@ const route = useRoute()
 const router = useRouter()
 const store = useFlowStore()
 const run = useRunStore()
-const { screenToFlowPosition, flowToScreenPosition, fitView, getViewport, setViewport, setCenter, getInternalNode, addSelectedNodes, addSelectedEdges, deleteElements } = useVueFlow<Node<NodeData>, Edge<EdgeData>>()
+const { screenToFlowPosition, flowToScreenPosition, fitView, getViewport, setViewport, setCenter, getInternalNode, addSelectedNodes, addSelectedEdges, resetSelectedElements, deleteElements } = useVueFlow<Node<NodeData>, Edge<EdgeData>>()
 const auth = useAuthStore()
 const confirm = useConfirm()
 const flowState = useVueFlowStore()
@@ -131,6 +131,7 @@ watch(() => props.id, () => {
   honorBreakpoints.value = false
 })
 const selectedId = ref<string>()
+const detailsOpen = ref(false)
 const selectedEdgeId = ref<string>()
 const canvas = ref<HTMLElement>()
 const palette = ref<InstanceType<typeof NodePalette>>()
@@ -311,6 +312,9 @@ const activeEdge = computed(() =>
 )
 
 const selected = computed(() => nodes.value.find((n) => n.id === selectedId.value))
+watch(selectedId, id => {
+  if (!id) detailsOpen.value = false
+})
 const eventTriggerKinds = new Set(['trigger.rss', 'trigger.file', 'trigger.imap', 'trigger.kafka', 'trigger.mqtt'])
 const selectedTriggerPanel = computed(() => {
   const kind = selected.value?.data?.type
@@ -652,7 +656,7 @@ const canvasResults = computed(() => {
   const matches = nodes.value.map((node) => ({
     label: `${node.data?.name || typeOf(node.id)?.displayName || 'Node'} (${node.id})`,
     invoke: () => {
-      selectedId.value = node.id
+      openNodeDetails(node.id)
       const { x, y } = nodeCenter(node)
       void setCenter(x, y)
     },
@@ -752,7 +756,7 @@ async function insertNode(type: string, position: XY, link?: QuickAddLink) {
   batching = true
   try {
     nodes.value = [...nodes.value, { id, type: NODE_COMPONENT, position, data: { type, config, disabled: false } }]
-    selectedId.value = id
+    showDetails(id)
     if (connection) {
       // The edge waits a tick until Vue Flow knows the new node.
       await nextTick()
@@ -1028,7 +1032,58 @@ function onEdgeClick({ edge }: EdgeMouseEvent<Edge<EdgeData>>) {
 function onNodeClick({ node, event }: NodeMouseEvent<Node<NodeData>>) {
   clearConnectionActions()
   canvas.value?.focus({ preventScroll: true })
-  if (!event.shiftKey) selectedId.value = node.id
+  if (event.shiftKey || event.ctrlKey || event.metaKey) return
+  selectedId.value = node.id
+}
+
+function onNodeDoubleClick({ node, event }: NodeMouseEvent<Node<NodeData>>) {
+  if (!event.shiftKey && !event.ctrlKey && !event.metaKey) openNodeDetails(node.id)
+}
+
+function onCanvasKeyCapture(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || !loaded.value || auth.tenantContextStale ||
+    dragging || flowState.userSelectionActive || connection.value.inProgress ||
+    quickAdd.value || nodeMenu.value || canvasMenuPoint.value || event.altKey || event.ctrlKey || event.metaKey) return
+  const target = event.target
+  if (!(target instanceof Element) || !(isCanvasFocus(target) ||
+    target.matches('.vue-flow__node, .vue-flow__nodesselection-rect'))) return
+  if (!event.shiftKey && (event.key === 'Enter' || event.key === 'Escape')) {
+    // Handle focused nodes before Vue Flow's own selection shortcuts.
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.repeat) return
+    if (event.key === 'Enter') {
+      const id = target.matches('.vue-flow__node') ? target.getAttribute('data-id') : selectedId.value
+      if (id) openNodeDetails(id)
+    } else if (detailsOpen.value && selected.value) {
+      closeDetails()
+    } else {
+      resetSelectedElements()
+      flowState.nodesSelectionActive = false
+      selectedId.value = undefined
+      selectedEdgeId.value = undefined
+    }
+    return
+  }
+  selectToSide(event)
+}
+
+function selectToSide(event: KeyboardEvent) {
+  if (readonly.value || !event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+  const anchor = selected.value
+  if (!anchor?.selected) return
+
+  // Capture before Vue Flow moves focused nodes with Shift+Arrow.
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.repeat) return
+  const right = event.key === 'ArrowRight'
+  nodes.value = nodes.value.map(node => {
+    const select = node.id === anchor.id || (right
+      ? node.position.x > anchor.position.x
+      : node.position.x < anchor.position.x)
+    return !!node.selected === select ? node : { ...node, selected: select }
+  })
 }
 
 function onCanvasKey(event: KeyboardEvent) {
@@ -1151,7 +1206,7 @@ async function insertOnEdge(type: string, state: EdgeQuickAdd) {
     { id, type: NODE_COMPONENT, position, data: { type, config, runtimePorts, disabled: false }, selected: true },
   ]
   edges.value = nextEdges.map((edge) => edge.selected ? { ...edge, selected: false } : edge)
-  selectedId.value = id
+  showDetails(id)
   rememberNodeType(type)
 }
 
@@ -1248,11 +1303,21 @@ function setDisabled(selection: Node<NodeData>[], disabled: boolean) {
     ? { ...node, data: { ...node.data, disabled } } : node)
 }
 
+function showDetails(id: string) {
+  selectedId.value = id
+  detailsOpen.value = true
+}
+
+function closeDetails() {
+  detailsOpen.value = false
+  canvas.value?.focus({ preventScroll: true })
+}
+
 function openNodeDetails(id: string) {
   const node = nodes.value.find((node) => node.id === id)
   if (!node) return
   addSelectedNodes([node])
-  selectedId.value = id
+  showDetails(id)
 }
 
 const beforeDelete: OnBeforeDelete<Node<NodeData>, Edge<EdgeData>> = async ({ nodes: removed }) => {
@@ -1519,7 +1584,7 @@ function canTest(id: string) {
 }
 
 async function nodeAction(nodeId: string, action: 'input' | 'test') {
-  const changed = selectedId.value !== nodeId
+  const changed = !detailsOpen.value || selectedId.value !== nodeId
   if (changed) {
     openNodeDetails(nodeId)
     await nextTick()
@@ -2344,6 +2409,7 @@ registerQuickActions('Flow editor actions', [
         @drop="onDrop"
         @pointermove="trackPointer"
         @pointerleave="lastPointer = undefined"
+        @keydown.capture="onCanvasKeyCapture"
         @keydown="onCanvasKey"
         @contextmenu="openCanvasContextMenu"
       >
@@ -2417,6 +2483,7 @@ registerQuickActions('Flow editor actions', [
           @viewport-change-start="closeQuickAdd(); canvasMenuPoint = undefined"
           @edge-click="onEdgeClick"
           @node-click="onNodeClick"
+          @node-double-click="onNodeDoubleClick"
           @node-context-menu="openNodeContextMenu"
           @nodes-delete="onNodesDeleted"
           @node-drag-start="dragging = true"
@@ -2546,7 +2613,7 @@ registerQuickActions('Flow editor actions', [
     />
 
     <NodeSidePanel
-      v-if="selected?.data"
+      v-if="detailsOpen && selected?.data"
       :key="selected.id"
       ref="nodePanel"
       :node-id="selected.id"
@@ -2590,7 +2657,8 @@ registerQuickActions('Flow editor actions', [
       @unpin="updateNodePresentation({ pinData: '' })"
       @attach-recorded="useRecordedData"
       @delete="deleteNode(selected.id)"
-      @close="selectedId = undefined"
+      @close="closeDetails"
+      @keydown.esc="!$event.defaultPrevented && closeDetails()"
     >
       <template #trigger-input="{ insert }">
         <EnvironmentSelect

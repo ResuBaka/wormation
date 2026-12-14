@@ -46,7 +46,7 @@ test('capture and map one webhook request before explicitly loading the selected
   await page.getByLabel('Email', { exact: true }).fill(account.email)
   await page.getByLabel('Password', { exact: true }).fill(account.password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await page.locator('.rm-node').filter({ hasText: 'Order details' }).locator('.node-tile').click()
+  await page.locator('.rm-node').filter({ hasText: 'Order details' }).locator('.node-tile').dblclick()
   const source = page.getByRole('combobox', { name: 'Trigger to load input from' })
   await source.click()
   await page.getByRole('option', { name: /Order webhook/ }).click()

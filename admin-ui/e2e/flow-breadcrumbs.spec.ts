@@ -48,16 +48,16 @@ test('follow sub-flow breadcrumbs and protect unsaved changes', async ({ baseURL
   const openSubflow = page.getByRole('link', { name: 'Open sub-flow' })
 
   await expect(current).toHaveText('Breadcrumb root caller')
-  await executeFlow.click()
+  await executeFlow.dblclick()
   await openSubflow.click()
   await expect(current).toHaveText('Breadcrumb middle caller')
   await expect(breadcrumbs.getByRole('link', { name: 'Breadcrumb root caller' })).toBeVisible()
-  await executeFlow.click()
+  await executeFlow.dblclick()
   await openSubflow.click()
   await expect(current).toHaveText('Breadcrumb shared flow')
   await expect(breadcrumbs.getByRole('link', { name: 'Breadcrumb middle caller' })).toBeVisible()
 
-  await executeFlow.click()
+  await executeFlow.dblclick()
   await openSubflow.click()
   await expect(current).toHaveText('Breadcrumb middle caller')
   await expect(breadcrumbs.getByRole('link')).toHaveCount(2)
@@ -81,7 +81,7 @@ test('follow sub-flow breadcrumbs and protect unsaved changes', async ({ baseURL
   await expect(breadcrumbs.getByRole('link')).toHaveCount(1)
 
   await page.setViewportSize({ width: 1440, height: 900 })
-  await executeFlow.click()
+  await executeFlow.dblclick()
   await flowName.fill('Unsaved breadcrumb draft')
   page.once('dialog', (dialog) => dialog.dismiss())
   await openSubflow.click()

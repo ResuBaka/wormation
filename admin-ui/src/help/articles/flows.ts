@@ -8,7 +8,7 @@ export default {
       steps: [
         'Select New flow to open an editor with a Start node. Open an existing flow by selecting its name.',
         'Use Import JSON for a flow or flow bundle file. Imported flows are drafts; review them in the editor before you publish or activate them.',
-        'If a bundle credential has no unique match by name and type, the draft opens with a warning on the affected node. Select the node and choose or create a credential, then save the draft.',
+        'If a bundle credential has no unique match by name and type, the draft opens with a warning on the affected node. Double-click the node and choose or create a credential, then save the draft.',
       ],
     },
     {

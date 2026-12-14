@@ -128,7 +128,7 @@ test('guide contents follow the signed-in menu while standalone articles preserv
       if (role !== 'viewer') primary.push('Workflow Chat', 'Executions', 'Approvals')
       if (role === 'editor' || role === 'admin') primary.push('Credentials', 'Environments')
       const settings = role === 'admin'
-        ? ['Admin settings', 'Team', 'Plugins', 'Environment variables', 'Git sync', 'MCP workflow endpoints', 'Flow assistant']
+        ? ['Admin settings', 'Team', 'Plugins', 'Environment variables', 'Git sync', 'MCP workflow endpoints', 'Flow assistant', 'OAuth apps', 'Secret managers']
         : []
       await expect(contents.getByRole('link')).toHaveText([
         'Guide contents', ...primary, ...settings, 'API tokens', 'Account controls', 'Sign in', 'Invitation',
@@ -198,7 +198,7 @@ test('illustrated guide tasks preserve editor, library, and table context', asyn
   await runInput.getByRole('button', { name: 'Execute', exact: true }).click()
   const limitTile = page.locator('.rm-node').filter({ has: page.getByText('Limit', { exact: true }) })
   await expect(limitTile.getByRole('img', { name: 'succeeded' })).toBeVisible()
-  await limitTile.locator('.node-tile').click()
+  await limitTile.locator('.node-tile').dblclick()
   await page.getByRole('tab', { name: 'Output', exact: true }).click()
   await expect(page.getByRole('cell', { name: 'A-104' })).toBeVisible()
   await screenshot(page, 'flow-output.png', nodePanel, 500, 350)

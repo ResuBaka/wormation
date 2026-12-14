@@ -29,7 +29,7 @@ test('repair imported credentials and inspect other node configuration errors', 
   await createClient(CredentialService, transport).createCredential({
     name: 'Local repair model', type: 'openAiApi', fields: { apiKey: 'fixture-only' },
   }, caller)
-  await warnings.click()
+  await warnings.dblclick()
   await expect(page.getByText(/Check configuration:.*Order support model/)).toBeVisible()
   await page.locator('#agent-credential').click()
   await page.getByRole('option', { name: 'Local repair model' }).click()
@@ -53,7 +53,7 @@ test('repair imported credentials and inspect other node configuration errors', 
     })),
   })
   await expect(warnings).toHaveCount(2)
-  await page.getByRole('img', { name: /Configuration warning:.*URL/ }).click()
+  await page.getByRole('img', { name: /Configuration warning:.*URL/ }).dblclick()
   await page.locator('#request-url').fill('https://example.test')
   await expect(warnings).toHaveCount(1)
   await expect(warnings).toHaveAccessibleName(/credential/)

@@ -6,6 +6,7 @@ use tracing::Span;
 use wormation_db::{RunStatus, queue, subflows};
 use wormation_engine::{Edge, Node};
 use wormation_nodes::{MAIN, PortItems};
+use wormation_queue::ExecutionPayloadStore;
 use wormation_triggers::subflow::{BatchConfig, BatchFailure, MAX_BATCH_ITEMS, MAX_CALLS};
 
 use super::{Execution, Outcome, RUN_TIMEOUT, Step, expired, trace};
@@ -72,18 +73,18 @@ impl Execution<'_> {
         }
         let offset = i64::from(progress.enqueued) * config.batch_size as i64;
         let read_start = trace.begin();
-        let input = queue::input_batch(
-            self.pool,
-            self.tenant,
-            self.claim.id,
-            edges,
-            queue::BatchWindow {
-                offset,
-                limit: config.batch_size as i64,
-                byte_limit: byte_limit as i64,
-            },
-        )
-        .await?;
+        let input = wormation_queue::PostgresExecutionStore(self.pool)
+            .read_input_batch(
+                self.tenant,
+                self.claim.id,
+                edges,
+                queue::BatchWindow {
+                    offset,
+                    limit: config.batch_size as i64,
+                    byte_limit: byte_limit as i64,
+                },
+            )
+            .await?;
         trace.end("read_inputs", read_start);
         if input.total as usize > MAX_BATCH_ITEMS
             || (input.total as usize).div_ceil(config.batch_size) > MAX_CALLS

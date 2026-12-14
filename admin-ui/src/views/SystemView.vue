@@ -21,6 +21,7 @@ const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
 
 const configuration = computed(() => snapshot.value?.configuration)
+const queue = computed(() => snapshot.value?.queue)
 const configurationReady = computed(() => {
   const status = configuration.value
   return status?.serverCredentialKeyConfigured && status.onlineWorkers > 0n
@@ -139,6 +140,54 @@ onUnmounted(() => {
         Loading system metrics…
       </p>
       <template v-else>
+        <section
+          v-if="queue"
+          aria-labelledby="queue-title"
+          class="overflow-hidden rounded-lg border"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 p-4">
+            <h2
+              id="queue-title"
+              class="font-semibold"
+            >
+              Queue &amp; execution
+            </h2>
+            <span
+              class="text-sm"
+              :class="{ 'text-destructive': !queue.healthy }"
+            >{{ queue.healthy ? 'Connected' : queue.healthError ?? 'Unavailable' }}</span>
+          </div>
+          <dl class="grid grid-cols-2 gap-4 p-4 text-sm sm:grid-cols-5">
+            <div
+              v-for="(value, label) in {
+                Queue: queue.queueBackend,
+                'Event bus': queue.eventBus,
+                'Execution store': queue.executionStore,
+                'Ready runs': number.format(queue.queueDepth),
+                'Pending dispatches': number.format(queue.outboxPending),
+              }"
+              :key="label"
+            >
+              <dt class="text-muted-foreground">
+                {{ label }}
+              </dt>
+              <dd class="font-medium tabular-nums">
+                {{ value }}
+              </dd>
+            </div>
+          </dl>
+          <p
+            v-if="queue.workersMismatchedBackend > 0n"
+            role="alert"
+            class="border-t bg-destructive/5 p-4 text-sm font-medium text-destructive"
+          >
+            Online workers with a different queue or execution store: {{ number.format(queue.workersMismatchedBackend) }}.
+            <RouterLink
+              to="/admin/settings/workers"
+              class="underline"
+            >Review workers</RouterLink>
+          </p>
+        </section>
         <section
           aria-labelledby="configuration-title"
           class="overflow-hidden rounded-lg border"

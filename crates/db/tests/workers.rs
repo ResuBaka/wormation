@@ -5,12 +5,20 @@ use wormation_db::{PgPool, Uuid, workers};
 async fn worker_directory_tracks_processes_until_their_heartbeats_expire(pool: PgPool) {
     let first = Uuid::new_v4();
     let second = Uuid::new_v4();
-    workers::heartbeat(&pool, first, "runner", "0.4.0", Some("build-1"), "")
+    workers::heartbeat(&pool, first, "runner", "0.4.0", Some("build-1"), "", None)
         .await
         .unwrap();
-    workers::heartbeat(&pool, second, "runner", "0.5.0", None, "matching-key")
-        .await
-        .unwrap();
+    workers::heartbeat(
+        &pool,
+        second,
+        "runner",
+        "0.5.0",
+        None,
+        "matching-key",
+        Some(("postgres", "postgres")),
+    )
+    .await
+    .unwrap();
     let rows = workers::list(&pool).await.unwrap();
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|worker| worker.online));
@@ -61,11 +69,15 @@ async fn worker_directory_tracks_processes_until_their_heartbeats_expire(pool: P
         "0.4.0",
         Some("build-1"),
         "different-key",
+        Some(("redis:test", "postgres")),
     )
     .await
     .unwrap();
     assert!(workers::list(&pool).await.unwrap().iter().all(|w| w.online));
     assert_counts(2, 0, 1, 0).await;
+    let status = workers::backend_status(&pool).await.unwrap();
+    assert_eq!(status.queue_backend, "postgres");
+    assert_eq!(status.mismatched, 1);
     assert_eq!(
         workers::online_credential_keys(&pool, None)
             .await
@@ -100,4 +112,6 @@ async fn worker_directory_tracks_processes_until_their_heartbeats_expire(pool: P
         .await
         .unwrap();
     assert_eq!(count, 1);
+    workers::stop(&pool, first).await.unwrap();
+    assert_eq!(workers::backend_status(&pool).await.unwrap().mismatched, 0);
 }

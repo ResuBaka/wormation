@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { WorkerCredentialKeyStatus, type WorkerRegistration } from '@/gen/wormation/v1/system_pb'
+import { WorkerBackendStatus, WorkerCredentialKeyStatus, type WorkerRegistration } from '@/gen/wormation/v1/system_pb'
 
 const controller = new AbortController()
 const workers = ref<WorkerRegistration[]>()
@@ -139,6 +139,12 @@ onUnmounted(() => controller.abort())
                 scope="col"
                 class="whitespace-normal"
               >
+                Queue / execution store
+              </TableHead>
+              <TableHead
+                scope="col"
+                class="whitespace-normal"
+              >
                 Last seen
               </TableHead>
             </TableRow>
@@ -188,6 +194,15 @@ onUnmounted(() => controller.abort())
                   v-else
                   class="text-muted-foreground"
                 >—</span>
+              </TableCell>
+              <TableCell class="text-xs text-muted-foreground wrap-anywhere whitespace-normal">
+                <span class="block break-all whitespace-normal">{{ worker.queueBackend ?? 'Not reported' }} / {{ worker.executionStore ?? 'Not reported' }}</span>
+                <Badge
+                  v-if="worker.online && worker.backendStatus === WorkerBackendStatus.DIFFERS_FROM_SERVER"
+                  variant="destructive"
+                >
+                  Backend mismatch
+                </Badge>
               </TableCell>
               <TableCell class="text-xs text-muted-foreground wrap-anywhere whitespace-normal">
                 <time :datetime="worker.lastSeenAt">

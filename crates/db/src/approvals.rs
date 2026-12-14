@@ -350,10 +350,6 @@ async fn record(
         .bind(run)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("SELECT pg_notify('runs_queued', $1::uuid::text)")
-        .bind(run)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     Ok(DecisionResult::Recorded)
 }

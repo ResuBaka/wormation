@@ -75,6 +75,7 @@ pub async fn legacy(
     .await
     .map_err(internal)?
     .ok_or(StatusCode::NOT_FOUND)?;
+    state.events.wake_relay();
     Ok(accepted(run))
 }
 
@@ -109,6 +110,7 @@ pub async fn webhook(
             error => internal(error),
         })?
         .ok_or(StatusCode::NOT_FOUND)?;
+    state.events.wake_relay();
     respond(&state, route.tenant_id, run, &route.config, events).await
 }
 
@@ -167,6 +169,7 @@ pub async fn test(
     .await
     .map_err(internal)?
     .ok_or(StatusCode::NOT_FOUND)?;
+    state.events.wake_relay();
     respond(&state, tenant, run, &config, events).await
 }
 

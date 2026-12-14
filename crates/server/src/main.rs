@@ -134,6 +134,8 @@ enum UserCommand {
 
 #[derive(Debug, clap::Args)]
 struct ServeArgs {
+    #[command(flatten)]
+    queue: wormation_queue::Config,
     #[arg(long,env="WORMATION_UPDATE_CHECK_ENABLED",default_value_t=true,action=clap::ArgAction::Set)]
     update_check_enabled: bool,
     #[arg(
@@ -255,6 +257,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             });
             let worker = wormation_worker::embedded(
                 database_url,
+                Some(cli.serve.queue.clone()),
                 cli.serve.enable_shell_node,
                 cli.serve.enable_vector_store,
                 cli.serve.ssh_commands_file.clone(),
@@ -431,7 +434,9 @@ async fn serve(
     let state = AppState {
         registry,
         plugins: wormation_plugin_host::tenant::Catalog::default(),
-        events: wormation_app::events::RunEvents::start(pool.clone()),
+        events: wormation_app::events::RunEvents::configured(
+            wormation_queue::Runtime::start(pool.clone(), config.queue, true).await?,
+        ),
         login_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(300))),
         credential_key: non_empty(&config.credential_public_key)
             .map(SealKey::from_hex)
@@ -515,6 +520,7 @@ async fn serve(
             state.pool.clone(),
             state.credential_key.as_deref(),
             checker,
+            state.events.clone(),
         )))
         .add_service(api::TeamServiceServer::new(api::TeamApi(state.clone())))
         .add_service(api::TableServiceServer::new(api::TableApi(state.clone())))
@@ -596,9 +602,9 @@ async fn serve(
 }
 
 async fn ready(State(state): State<AppState>) -> StatusCode {
-    let check = sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&state.pool);
+    let check = state.events.healthy(&state.pool);
     match tokio::time::timeout(Duration::from_secs(1), check).await {
-        Ok(Ok(1)) => StatusCode::OK,
+        Ok(true) => StatusCode::OK,
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -647,6 +653,12 @@ async fn prune_execution_history(pool: PgPool) {
 }
 
 async fn metrics(State(state): State<AppState>) -> Response {
+    if let Ok(pending) = sqlx::query_scalar("SELECT count(*) FROM run_dispatch_outbox")
+        .fetch_one(&state.pool)
+        .await
+    {
+        observability::metrics::OUTBOX_PENDING.set(pending);
+    }
     match wormation_db::queue::depth(&state.pool).await {
         Ok(depth) => observability::metrics::render(&state.pool, Some(depth), false),
         Err(err) => {

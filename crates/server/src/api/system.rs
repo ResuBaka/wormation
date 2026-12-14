@@ -15,6 +15,7 @@ use super::{
 use crate::auth;
 
 pub struct SystemApi {
+    events: wormation_app::events::RunEvents,
     checker: Option<crate::updates::Checker>,
     pool: PgPool,
     credential_key_id: Option<String>,
@@ -26,8 +27,10 @@ impl SystemApi {
         pool: PgPool,
         credential_key: Option<&wormation_credentials::SealKey>,
         checker: Option<crate::updates::Checker>,
+        events: wormation_app::events::RunEvents,
     ) -> Self {
         Self {
+            events,
             checker,
             pool,
             credential_key_id: credential_key.map(wormation_credentials::SealKey::id),
@@ -97,11 +100,24 @@ impl SystemService for SystemApi {
                 "installation administrator required",
             ));
         }
+        let expected: String = sqlx::query_scalar("SELECT queue_backend FROM queue_runtime_config")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| db_err(e.into()))?;
         let workers = workers::list(&self.pool)
             .await
             .map_err(db_err)?
             .into_iter()
             .map(|worker| pb::WorkerRegistration {
+                backend_status: match (&worker.queue_backend, &worker.execution_store) {
+                    (Some(q), Some(s)) if q == &expected && s == "postgres" => {
+                        pb::WorkerBackendStatus::MatchesServer
+                    }
+                    (Some(_), Some(_)) => pb::WorkerBackendStatus::DiffersFromServer,
+                    _ => pb::WorkerBackendStatus::Unreported,
+                } as i32,
+                queue_backend: worker.queue_backend,
+                execution_store: worker.execution_store,
                 instance_id: worker.instance_id.to_string(),
                 worker_id: worker.worker_id,
                 version: worker.version,
@@ -274,7 +290,27 @@ impl SystemService for SystemApi {
             idle_connections: self.pool.num_idle() as u32,
             max_connections: self.pool.options().get_max_connections(),
         };
+        let deadline = Duration::from_secs(1);
+        let (backend, probe) = tokio::join!(
+            timeout(deadline, workers::backend_status(&self.pool)),
+            timeout(deadline, self.events.healthy(&self.pool))
+        );
+        let healthy = probe.unwrap_or(false);
+        let queue = backend
+            .ok()
+            .and_then(Result::ok)
+            .map(|backend| pb::QueueBackendStatus {
+                queue_backend: backend.queue_backend,
+                event_bus: backend.event_bus,
+                execution_store: backend.execution_store,
+                healthy,
+                health_error: (!healthy).then(|| "Backend unavailable".into()),
+                queue_depth: backend.depth,
+                outbox_pending: backend.pending,
+                workers_mismatched_backend: backend.mismatched,
+            });
         Ok(Response::new(pb::GetSystemStatusResponse {
+            queue,
             server,
             database,
             pool: Some(pool),

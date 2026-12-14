@@ -107,6 +107,8 @@ jobs:
       # Includes the Postgres-backed tests that `just test` skips (#[ignore]).
       - name: Tests (with Postgres)
         run: cargo test --workspace --locked -- --include-ignored
+      - name: Queue conformance and outage recovery
+        run: bash bench/test-brokers.sh
 
   ui:
     name: Admin UI (proto, lint, types, tests, build)

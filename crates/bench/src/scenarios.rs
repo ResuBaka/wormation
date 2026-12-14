@@ -7,6 +7,9 @@ pub enum Scenario {
     #[default]
     LatencySmall,
     Throughput,
+    QueueFairness,
+    KeyedAdmission,
+    SyncWebhook,
     FanoutItems,
     ForkJoin,
     AsymmetricFork,
@@ -28,6 +31,9 @@ impl Scenario {
         match self {
             Self::LatencySmall => "latency-small",
             Self::Throughput => "throughput",
+            Self::QueueFairness => "queue-fairness",
+            Self::KeyedAdmission => "keyed-admission",
+            Self::SyncWebhook => "sync-webhook",
             Self::FanoutItems => "fanout-items",
             Self::ForkJoin => "fork-join",
             Self::AsymmetricFork => "asymmetric-fork",
@@ -48,7 +54,7 @@ impl Scenario {
     pub fn runs(self) -> usize {
         match self {
             Self::LatencySmall | Self::WaitHeavy => 1_000,
-            Self::Throughput => 0,
+            Self::Throughput | Self::QueueFairness | Self::KeyedAdmission | Self::SyncWebhook => 0,
             Self::FanoutItems => 20,
             Self::ForkJoin | Self::AsymmetricFork => 100,
             Self::WideFork => 20,
@@ -79,7 +85,14 @@ impl Scenario {
     }
 
     pub fn webhook(self) -> bool {
-        matches!(self, Self::LatencySmall | Self::Throughput)
+        matches!(
+            self,
+            Self::LatencySmall
+                | Self::Throughput
+                | Self::QueueFairness
+                | Self::KeyedAdmission
+                | Self::SyncWebhook
+        )
     }
 
     pub fn compares_datasets(self) -> bool {
@@ -109,7 +122,11 @@ impl Scenario {
             ..Default::default()
         };
         match self {
-            Self::LatencySmall | Self::Throughput => {
+            Self::LatencySmall
+            | Self::Throughput
+            | Self::QueueFairness
+            | Self::KeyedAdmission
+            | Self::SyncWebhook => {
                 flow.nodes.extend([
                     node("set", "core.set", assignment()),
                     node(

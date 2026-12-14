@@ -6,6 +6,8 @@ pub enum Task {
     ExecutionRetention = 1,
     CronScheduler = 2,
     WorkerRecovery = 3,
+    QueueOutboxRelay = 4,
+    EventOutboxRelay = 5,
 }
 
 /// The transaction owns the lock, so it cannot leak into a pooled session.

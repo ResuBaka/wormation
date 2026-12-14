@@ -18,6 +18,7 @@ use wormation_nodes::{
     PortParents, Registry, RunInfo,
 };
 use wormation_observability::metrics;
+use wormation_queue::ExecutionPayloadStore;
 
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
 const CANCEL_CHECK: Duration = Duration::from_millis(500);
@@ -127,22 +128,6 @@ pub async fn run(
         }
     }
     let claim = run.claim();
-    let _heartbeat = {
-        let pool = pool.clone();
-        tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-            // Claiming the run already wrote the initial heartbeat.
-            let mut tick = tokio::time::interval_at(
-                tokio::time::Instant::now() + HEARTBEAT_EVERY,
-                HEARTBEAT_EVERY,
-            );
-            loop {
-                tick.tick().await;
-                if let Err(err) = queue::heartbeat(&pool, claim).await {
-                    tracing::warn!(run_id = %claim.id, %err, "heartbeat failed");
-                }
-            }
-        }))
-    };
     let run_id = run.id.to_string();
     let mut execution = Execution {
         pool,
@@ -175,14 +160,14 @@ pub async fn run(
         let entry = wormation_db::packages::test_entry(pool, run.tenant_id, run.flow_id, key)
             .await?
             .ok_or_else(|| anyhow!("package draft test entry was not captured"))?;
-        let items = queue::port_items(
-            pool,
-            run.tenant_id,
-            run.id,
-            &entry.result_node,
-            &entry.result_port,
-        )
-        .await?;
+        let items = wormation_queue::PostgresExecutionStore(pool)
+            .read_port(
+                run.tenant_id,
+                run.id,
+                &entry.result_node,
+                &entry.result_port,
+            )
+            .await?;
         if let Err(error) = subflows::validate_package_items(&entry, &items) {
             return Ok(Outcome::Failed(error.to_string()));
         }
@@ -990,7 +975,9 @@ impl Execution<'_> {
             } else if node.disabled {
                 queue::node_bypassed(self.pool, self.claim, &node.id, completion).await
             } else {
-                queue::node_succeeded(self.pool, self.claim, &node.id, completion).await
+                wormation_queue::PostgresExecutionStore(self.pool)
+                    .put_node_outputs(self.claim, &node.id, completion)
+                    .await
             }
         }
         .instrument(tracing::info_span!(target: "wormation", "store_output"))
@@ -1043,7 +1030,9 @@ impl Execution<'_> {
     }
 
     async fn load_inputs(&self, edges: &[&Edge]) -> wormation_db::Result<PortItems> {
-        queue::input_items(self.pool, self.tenant, self.claim.id, edges).await
+        wormation_queue::PostgresExecutionStore(self.pool)
+            .read_inputs(self.tenant, self.claim.id, edges)
+            .await
     }
 
     async fn wait_for_cancel(&self) -> wormation_db::Result<()> {

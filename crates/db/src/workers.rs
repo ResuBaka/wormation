@@ -5,6 +5,29 @@ use crate::{PgPool, Result, Uuid};
 const ONLINE_SECONDS: i32 = 30;
 
 #[derive(sqlx::FromRow)]
+pub struct BackendStatus {
+    pub queue_backend: String,
+    pub event_bus: String,
+    pub execution_store: String,
+    pub depth: i64,
+    pub pending: i64,
+    pub mismatched: i64,
+}
+
+pub async fn backend_status(pool: &PgPool) -> Result<BackendStatus> {
+    Ok(sqlx::query_as(
+        "SELECT split_part(queue_backend,':',1) AS queue_backend,
+                split_part(event_bus,':',1) AS event_bus, execution_store,
+                (SELECT count(*) FROM dispatchable_runs) AS depth,
+                (SELECT count(*) FROM run_dispatch_outbox) AS pending,
+                (SELECT count(*) FROM worker_registrations w
+                  WHERE NOT stopped AND last_seen_at>=now()-make_interval(secs=>$1)
+                    AND (w.queue_backend<>c.queue_backend OR w.execution_store<>c.execution_store)) AS mismatched
+           FROM queue_runtime_config c")
+        .bind(ONLINE_SECONDS).fetch_one(pool).await?)
+}
+
+#[derive(sqlx::FromRow)]
 pub struct Registration {
     pub instance_id: Uuid,
     pub worker_id: String,
@@ -14,6 +37,8 @@ pub struct Registration {
     pub online: bool,
     /// None means an older worker; an empty ID means the worker loaded no key.
     pub credential_key_id: Option<String>,
+    pub queue_backend: Option<String>,
+    pub execution_store: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
@@ -32,12 +57,14 @@ pub async fn heartbeat(
     version: &str,
     build_commit: Option<&str>,
     credential_key_id: &str,
+    backends: Option<(&str, &str)>,
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO worker_registrations
-             (instance_id, worker_id, version, build_commit, last_seen_at, credential_key_id)
-         VALUES ($1, $2, $3, $4, now(), $5)
+             (instance_id, worker_id, version, build_commit, last_seen_at, credential_key_id,queue_backend,execution_store)
+         VALUES ($1, $2, $3, $4, now(), $5,$6,$7)
          ON CONFLICT (instance_id) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at,
+                                                queue_backend=EXCLUDED.queue_backend,execution_store=EXCLUDED.execution_store,
                                                 credential_key_id = EXCLUDED.credential_key_id",
     )
     .bind(instance_id)
@@ -45,6 +72,8 @@ pub async fn heartbeat(
     .bind(version)
     .bind(build_commit)
     .bind(credential_key_id)
+    .bind(backends.map(|b|b.0))
+    .bind(backends.map(|b|b.1))
     .execute(pool)
     .await?;
     Ok(())
@@ -62,7 +91,7 @@ pub async fn stop(pool: &PgPool, instance_id: Uuid) -> Result<()> {
 /// used to record heartbeats.
 pub async fn list(pool: &PgPool) -> Result<Vec<Registration>> {
     Ok(sqlx::query_as(
-        "SELECT instance_id, worker_id, version, build_commit, last_seen_at, credential_key_id,
+        "SELECT instance_id, worker_id, version, build_commit, last_seen_at, credential_key_id,queue_backend,execution_store,
                 NOT stopped AND last_seen_at >= now() - make_interval(secs => $1) AS online
          FROM worker_registrations
          WHERE last_seen_at >= now() - interval '24 hours'

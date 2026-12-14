@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 wormation-auth.workspace = true
 wormation-db.workspace = true
+wormation-queue.workspace = true
 wormation-credentials.workspace = true
 wormation-triggers.workspace = true
 wormation-engine.workspace = true

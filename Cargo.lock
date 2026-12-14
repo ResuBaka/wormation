@@ -761,6 +761,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "backon"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa51bf3329e243b4ceebb25fddaa797b3e2d225c733b215548ffd1fa99294d5d"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5355,11 +5364,14 @@ version = "1.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ece4ecb6aedca8e106b6c9adde031be35d31e0e8573cc90c4370e4709a2e715f"
 dependencies = [
+ "arc-swap",
  "arcstr",
  "async-lock",
+ "backon",
  "bytes",
  "cfg-if",
  "combine",
+ "futures-channel",
  "futures-util",
  "itoa",
  "percent-encoding",
@@ -5367,6 +5379,7 @@ dependencies = [
  "rustls 0.23.48",
  "rustls-native-certs",
  "ryu",
+ "sha1_smol",
  "socket2 0.6.5",
  "tokio",
  "tokio-rustls 0.26.6",
@@ -6378,6 +6391,12 @@ dependencies = [
  "cpufeatures 0.3.2",
  "digest 0.11.3",
 ]
+
+[[package]]
+name = "sha1_smol"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
 
 [[package]]
 name = "sha2"
@@ -8710,6 +8729,7 @@ dependencies = [
  "wormation-db",
  "wormation-engine",
  "wormation-nodes",
+ "wormation-queue",
  "wormation-triggers",
  "zeroize",
 ]
@@ -9070,6 +9090,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "wormation-queue"
+version = "0.14.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "clap",
+ "futures-util",
+ "redis",
+ "rskafka",
+ "rustls 0.23.48",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "url",
+ "wormation-db",
+ "wormation-engine",
+ "wormation-observability",
+ "wormation-triggers",
+]
+
+[[package]]
 name = "wormation-server"
 version = "0.14.0"
 dependencies = [
@@ -9115,6 +9161,7 @@ dependencies = [
  "wormation-nodes",
  "wormation-observability",
  "wormation-plugin-host",
+ "wormation-queue",
  "wormation-triggers",
  "wormation-worker",
  "zeroize",
@@ -9167,6 +9214,7 @@ dependencies = [
  "wormation-nodes",
  "wormation-observability",
  "wormation-plugin-host",
+ "wormation-queue",
  "wormation-triggers",
  "zeroize",
 ]

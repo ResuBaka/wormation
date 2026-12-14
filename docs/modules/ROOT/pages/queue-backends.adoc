@@ -1,0 +1,129 @@
+= Queue and execution backends
+
+Leave `WORMATION_QUEUE_BACKEND=postgres` for the built-in scheduler.
+The server stores runs in PostgreSQL and workers claim them using the database
+dispatcher. There is no broker, and the dispatch outbox stays empty.
+Use `redis` for Valkey 8 or Redis 7, or `kafka` for Kafka.
+Use one namespace per installation. All replicas must share a database and
+the same broker settings, including the namespace and partition count.
+
+== What moves to the broker
+
+PostgreSQL commits a dispatch record in the same transaction that queues or
+resumes a run. One server at a time publishes a batch, deleting records only
+after acknowledgement. An interrupted publish may deliver duplicates.
+Workers check the tenant, due time, concurrency limits and key order before
+claiming a run in PostgreSQL. Each new claim increments its attempt number;
+old attempts cannot commit checkpoints. Make external side effects idempotent:
+worker recovery can repeat work after the last checkpoint.
+
+`WORMATION_EVENT_BUS=auto` follows the queue. Set it independently to
+`postgres`, `redis` or `kafka` to change how replicas receive status updates.
+Only run IDs are broadcast. Consumers read authorized data from PostgreSQL.
+`WORMATION_EXECUTION_STORE=postgres` keeps node outputs, manual runs,
+debugging, retries and paged inspection in PostgreSQL. Other execution stores
+are rejected. Changing the queue does not change data retention.
+
+== Valkey or Redis
+
+For a local stack:
+
+[source,shell]
+----
+WORMATION_QUEUE_BACKEND=redis docker compose -f docker/compose.yml \
+  --profile stack --profile valkey up -d --build
+----
+
+Set `WORMATION_REDIS_URL` in a secret, for example
+`rediss://user:password@cache.example.org:6379/0`. Use TLS outside an isolated
+test network. Point at a writable primary or a stable primary endpoint managed
+by your failover service. Direct Sentinel discovery and cross-shard scripting
+are not supported. Keys use the hash tag of `WORMATION_REDIS_PREFIX`
+(default `wormation`). Allow Lua scripts, lists, hashes, sorted sets, expiring
+keys and Pub/Sub. Use persistence and `noeviction`. Budget memory for ready
+and delayed envelopes, in-flight leases and five minutes of deduplication keys.
+The lease lasts `WORMATION_REDIS_LEASE_SECS` (default 30, range 10–300)
+and renews every third of that interval. If a replacement primary has an empty
+namespace, workers republish queued and delayed work from PostgreSQL.
+For partial data loss, drain the fleet and switch to a fresh prefix to force a
+full replay. Never share a prefix across installations.
+
+== Kafka
+
+[source,shell]
+----
+docker compose -f docker/compose.yml --profile kafka up -d --wait kafka
+WORMATION_QUEUE_BACKEND=kafka docker compose -f docker/compose.yml \
+  --profile stack --profile kafka up -d --build
+----
+
+Set `WORMATION_KAFKA_BROKERS` to comma-separated `host:port` endpoints.
+Choose `WORMATION_KAFKA_SECURITY_PROTOCOL=ssl` or `sasl_ssl` for TLS.
+`plaintext` and `sasl_plaintext` are unencrypted. Trust comes from the
+system certificate store or `WORMATION_KAFKA_CA_FILE` (mounted PEM bundle).
+For SASL set `WORMATION_KAFKA_SASL_USERNAME`, `WORMATION_KAFKA_SASL_PASSWORD`
+and `WORMATION_KAFKA_SASL_MECHANISM` (`plain`, `scram-sha-256` or `scram-sha-512`).
+
+Use `WORMATION_KAFKA_TOPIC_PREFIX` (default `wormation`) and pre-create
+`.runs.high`, `.runs.normal` and `.runs.low` with `WORMATION_KAFKA_PARTITIONS`
+partitions each (default 16). Use one partition each for `.runs.dlq` and
+`.run_events`; set `retention.ms=300000` on the event topic. Choose production
+replication and retention to cover broker outages. Automatic creation uses
+one replica and broker retention defaults. Mismatched counts prevent startup.
+The dead letter topic receives record locations, not arbitrary malformed data.
+
+`WORMATION_KAFKA_PARTITION_STRATEGY=tenant` groups a tenant's runs.
+Use `run` for greater parallelism with a single busy tenant. Admission keys
+override this choice. Short partition leases in `kafka_partition_leases` fence
+offset commits in the same transaction as the claim or deferral. No consumer
+group needs to remain assigned while a workflow runs. Delays remain in the
+PostgreSQL outbox until due.
+
+== Sizing and monitoring
+
+Set `WORMATION_QUEUE_OUTBOX_POLL_MS` (100, range 20–5000) and
+`WORMATION_QUEUE_OUTBOX_BATCH_SIZE` (500, range 10–5000) on servers.
+Smaller poll intervals reduce idle dispatch latency but increase SQL traffic.
+Budget PostgreSQL connections for every replica, monitoring and maintenance.
+Four-slot external workers use up to three connections each.
+In Helm use `queue.env` for shared values and `queue.secret` for the name of
+an existing Secret containing broker credentials. Supply brokers separately.
+
+Check *System overview → Queue & execution* and *Workers* as an installation
+administrator. Compare namespace, queue and execution store. A growing
+`wormation_queue_outbox_pending` can indicate failed publication or future
+Kafka work. KEDA still reads `wormation_queue_depth` for eligible runs.
+Check `wormation_queue_publish_errors_total`, `wormation_queue_reclaims_total`
+and `wormation_queue_claim_duration_seconds` for failures or delays.
+`/readyz` checks dependencies with a one-second deadline. `/healthz` is liveness.
+
+== Switch or roll back
+
+. Pause incoming requests, drain workers with SIGTERM and stop all replicas.
+  Keep the database and broker data intact. Avoid mixed-backend rolling updates.
+. Set the new backend and event bus consistently. Start the server first.
+  A backend change seeds the outbox from queued and waiting runs. Approvals
+  and breakpoints remain parked until resumed.
+. Start matching workers, check readiness and the Workers view, then resume
+  traffic. Verify a synchronous webhook and pending scheduled work.
+. To roll back, repeat the drain and stop steps. Set the queue to `postgres`
+  and events to `auto`. Restart servers, then workers. The PostgreSQL
+  dispatcher reads existing runs and recovers stale attempts. No payload
+  migration or broker replay is necessary.
+
+== Verify a development installation
+
+Run `just dev-deps`, export the development `DATABASE_URL`, then run
+`bash bench/test-brokers.sh`. This starts disposable Valkey and Kafka containers
+on loopback ports 16379 and 19092, exercises the same claim tests against
+all three backends, pauses each external broker during enqueue, and removes
+the test project. Override `TEST_VALKEY_PORT` and `TEST_KAFKA_PORT` if needed.
+
+To exercise actual process loss, build the benchmark images with
+`docker compose -f bench/compose.yml --profile bench build server worker`.
+Run `python3 bench/queue-recovery.py redis`, `python3 bench/queue-recovery.py postgres`
+or `python3 bench/queue-recovery.py kafka --long`. Each drill creates its own
+two-server, two-worker project, checks both synchronous webhook modes, then
+kills the worker holding a blocked HTTP request. Its peer must finish on
+attempt two. The long variant first keeps a claim active for over five minutes
+while serving other webhooks.

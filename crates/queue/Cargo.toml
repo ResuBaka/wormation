@@ -1,0 +1,30 @@
+[package]
+name = "wormation-queue"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+redis.workspace = true
+rskafka.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+wormation-db.workspace = true
+wormation-engine.workspace = true
+wormation-observability.workspace = true
+
+[dev-dependencies]
+wormation-triggers.workspace = true

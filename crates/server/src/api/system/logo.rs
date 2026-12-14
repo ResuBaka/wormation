@@ -69,7 +69,12 @@ mod tests {
     #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
     #[ignore = "needs Postgres (just test-db)"]
     async fn variant_access_validation_and_legacy_writes(pool: wormation_db::PgPool) {
-        let api = SystemApi::new(pool, None, None);
+        let api = SystemApi::new(
+            pool.clone(),
+            None,
+            None,
+            wormation_app::events::RunEvents::start(pool),
+        );
         let admin = Principal {
             user_id: Some(wormation_db::Uuid::new_v4()),
             tenant_id: wormation_db::DEFAULT_TENANT_ID,

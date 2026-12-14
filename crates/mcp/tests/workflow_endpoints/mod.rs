@@ -225,6 +225,7 @@ async fn workflow_endpoints_use_published_versions_and_only_return_the_selected_
     let shutdown = CancellationToken::new();
     let worker = tokio::spawn(wormation_worker::embedded(
         pool.connect_options().to_url_lossy().to_string(),
+        None,
         false,
         false,
         None,

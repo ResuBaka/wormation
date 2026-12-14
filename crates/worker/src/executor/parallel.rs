@@ -4,6 +4,7 @@ use std::time::Instant;
 use anyhow::{bail, ensure};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use wormation_engine::FlowDefinition;
+use wormation_queue::ExecutionPayloadStore;
 
 use super::{Edge, Execution, Node, Outcome, PortCounts, RUN_TIMEOUT, Step, queue, wait_until};
 use wormation_db::RunStatus;
@@ -238,9 +239,10 @@ impl Execution<'_> {
         order: &'a [&'a Node],
     ) -> anyhow::Result<End<'a>> {
         let (states, sizes) = if run.has_progress {
+            let store = wormation_queue::PostgresExecutionStore(self.pool);
             tokio::try_join!(
                 queue::node_states(self.pool, self.tenant, run.id),
-                queue::node_output_sizes(self.pool, self.tenant, run.id),
+                store.node_output_sizes(self.tenant, run.id),
             )?
         } else {
             Default::default()

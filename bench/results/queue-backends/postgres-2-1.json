@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "engine": "wormation",
+  "engine_version": "0.14.0",
+  "scenario": "latency-small",
+  "git_sha": "35312d9973fc2625a56ff89d2b81e1f5ba24c8fe",
+  "git_dirty": true,
+  "machine": "Darwin Apple M4 Pro; OrbStack; aarch64; 14 CPUs; 16818343936 bytes RAM",
+  "recorded_at": "2026-12-14T14:59:01.736916+00:00",
+  "topology": "1 server replicas (2 CPUs each; driver uses replica 1); 2 workers (2 CPUs, 4 run slots and 1 extra node slots each); Postgres 18 (2 CPUs); mock servers (1 CPU each); Postgres max_connections=100; queue=postgres; events=auto",
+  "data_policy": "full",
+  "parallel_nodes": false,
+  "clients": 1,
+  "load_seconds": null,
+  "attempted": 1000,
+  "errors": [],
+  "measurements": {
+    "client_completion_p50_ms": 18.928041999999998,
+    "client_completion_p95_ms": 25.724042,
+    "client_completion_p99_ms": 38.938292,
+    "db_payload_column_bytes": 1097000.0,
+    "db_payload_largest_column_bytes": 290.0,
+    "db_payload_serialized_bytes": 892000.0,
+    "db_wal_bytes": 13029568.0,
+    "engine_completion_p50_ms": 13.325,
+    "engine_completion_p95_ms": 21.415,
+    "engine_completion_p99_ms": 31.156,
+    "error_rate": 0.0,
+    "initial_queue_p95_ms": 2.2863999999999995,
+    "succeeded_in_db": 1000.0,
+    "wall_seconds": 19.321064208
+  }
+}

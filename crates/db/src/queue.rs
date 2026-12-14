@@ -173,24 +173,89 @@ pub async fn enqueue<'e>(
     .await?)
 }
 
-/// Claims the highest-priority runnable job of a tenant under its limits.
-pub async fn claim_next(pool: &PgPool, worker_id: &str) -> Result<Option<ClaimedRun>> {
-    let run: Option<ClaimedRun> = sqlx::query_as(
-        "UPDATE runs SET status = 'running', worker_id = $1, attempts = attempts + 1,
+macro_rules! claim_sql {
+    ($predicate:literal) => {
+        concat!("UPDATE runs SET status = 'running', worker_id = $1, attempts = attempts + 1,
                 started_at = coalesce(started_at, now()), heartbeat_at = now(),
                 run_after = least(run_after, now()),
                 awaiting_node = NULL, awaiting_attempt = NULL
-         WHERE id = (SELECT dispatch_next_run())
+         WHERE ", $predicate, "
            RETURNING id, tenant_id, flow_id, input, definition, attempts, trace_parent, trigger_node, stop_node, stop_before_target, mode,
                       settings, variables, started_at, heartbeat_at AS claimed_at, trace_detail, parallel_nodes, awaited_by_parent,
                        package_test_entry, history_test, breakpoint_nodes, internal_table_access,
                       response_mode IS NOT NULL AS response_expected,
                      EXISTS (SELECT 1 FROM node_runs n WHERE n.tenant_id = runs.tenant_id
                          AND n.run_id = runs.id) AS has_progress,
-                    greatest(0, extract(epoch FROM now() - run_after))::float8 AS queue_wait_seconds",
-    )
-    .bind(worker_id)
-    .fetch_optional(pool)
+                    greatest(0, extract(epoch FROM now() - run_after))::float8 AS queue_wait_seconds")
+    };
+}
+
+/// Claims the highest-priority runnable job of a tenant under its limits.
+pub async fn claim_next(pool: &PgPool, worker_id: &str) -> Result<Option<ClaimedRun>> {
+    let run: Option<ClaimedRun> = sqlx::query_as(claim_sql!("id = (SELECT dispatch_next_run())"))
+        .bind(worker_id)
+        .fetch_optional(pool)
+        .await?;
+    if let Some(run) = &run {
+        metrics::queue_wait(run.queue_wait_seconds);
+    }
+    Ok(run)
+}
+
+/// Broker records are hints, not authority. Serialize only capped tenants/flows
+/// and read counts in a fresh statement after taking the advisory lock.
+pub async fn claim_by_id(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    worker: &str,
+    tenant: Uuid,
+    id: Uuid,
+) -> Result<Option<ClaimedRun>> {
+    let caps: Option<(Uuid,Option<i32>,Option<i32>)> = sqlx::query_as(
+        "SELECT r.flow_id, t.max_concurrent_runs,
+                (coalesce(p.settings,f.settings)->>'max_concurrent_runs')::integer
+           FROM runs r JOIN flows f ON f.tenant_id=r.tenant_id AND f.id=r.flow_id
+           LEFT JOIN flow_versions p ON p.tenant_id=f.tenant_id AND p.flow_id=f.id AND p.version=f.published_version
+           LEFT JOIN tenant_settings t ON t.tenant_id=r.tenant_id
+          WHERE r.tenant_id=$1 AND r.id=$2 AND r.status IN ('queued','waiting')
+            AND (r.run_after<=now() OR r.awaiting_node IS NOT NULL) FOR UPDATE OF r")
+        .bind(tenant).bind(id).fetch_optional(&mut **tx).await?;
+    let Some((flow, tenant_cap, flow_cap)) = caps else {
+        return Ok(None);
+    };
+    if tenant_cap.is_some() || flow_cap.is_some() {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,164))")
+            .bind(if tenant_cap.is_some() { tenant } else { flow })
+            .execute(&mut **tx)
+            .await?;
+        let full: bool = sqlx::query_scalar(
+            "SELECT count(*) >= coalesce($3,2147483647)
+                 OR count(*) FILTER(WHERE flow_id=$2) >= coalesce($4,2147483647)
+               FROM runs WHERE tenant_id=$1 AND status='running'",
+        )
+        .bind(tenant)
+        .bind(flow)
+        .bind(tenant_cap)
+        .bind(flow_cap)
+        .fetch_one(&mut **tx)
+        .await?;
+        if full {
+            sqlx::query("INSERT INTO run_dispatch_outbox(tenant_id,run_id,flow_id,priority,run_after,admission_key,admission_order)
+                SELECT tenant_id,id,flow_id,priority,now()+make_interval(secs=>0.5+random()*1.5),admission_key,admission_order
+                FROM runs WHERE tenant_id=$1 AND id=$2")
+                .bind(tenant).bind(id).execute(&mut **tx).await?;
+            return Ok(None);
+        }
+    }
+    // Both predicates push down into the indexed runs lookup inside the view.
+    // A blocked key is woken by runs_wake_admission_waiters on owner completion.
+    let run: Option<ClaimedRun> = sqlx::query_as(claim_sql!(
+        "tenant_id=$2 AND id=$3 AND status IN ('queued','waiting') AND EXISTS
+         (SELECT 1 FROM dispatchable_runs WHERE tenant_id=$2 AND id=$3)"
+    ))
+    .bind(worker)
+    .bind(tenant)
+    .bind(id)
+    .fetch_optional(&mut **tx)
     .await?;
     if let Some(run) = &run {
         metrics::queue_wait(run.queue_wait_seconds);
@@ -263,6 +328,15 @@ pub async fn record_trigger(pool: &PgPool, tenant: Uuid, claim: Claim, node: &st
 /// Requeues runs whose worker stopped heart-beating (crash, kill), or fails
 /// them after `max_attempts`. Returns the number of runs touched.
 pub async fn requeue_stale(pool: &PgPool, stale_after_secs: i64, max_attempts: i32) -> Result<u64> {
+    requeue_unleased(pool, stale_after_secs, max_attempts, &[]).await
+}
+
+pub async fn requeue_unleased(
+    pool: &PgPool,
+    stale_after_secs: i64,
+    max_attempts: i32,
+    leased: &[Uuid],
+) -> Result<u64> {
     let mut tx = pool.begin().await?;
     if !crate::maintenance::try_lock(&mut tx, crate::maintenance::Task::WorkerRecovery).await? {
         return Ok(0);
@@ -276,6 +350,7 @@ pub async fn requeue_stale(pool: &PgPool, stale_after_secs: i64, max_attempts: i
                       AND c.flow_version IS NOT NULL AND c.package_release_id IS NULL
              ) AS batched
              FROM runs r WHERE r.status = 'running' AND r.heartbeat_at < now() - make_interval(secs => $1)
+               AND NOT (r.id=ANY($3))
              FOR UPDATE OF r SKIP LOCKED
          ), recovery AS (
              SELECT s.id, s.batched,
@@ -295,6 +370,7 @@ pub async fn requeue_stale(pool: &PgPool, stale_after_secs: i64, max_attempts: i
     )
     .bind(stale_after_secs as f64)
     .bind(max_attempts)
+    .bind(leased)
     .fetch_all(&mut *tx)
     .await?;
     for (run, status, _) in &done {
@@ -739,17 +815,13 @@ pub async fn continue_breakpoint(
     pause: Uuid,
 ) -> Result<bool> {
     let resumed: Option<Uuid> = sqlx::query_scalar(
-        "WITH resumed AS (
-            UPDATE runs SET status = 'queued', run_after = now(),
+        "UPDATE runs SET status = 'queued', run_after = now(),
                 breakpoint_nodes = array_remove(breakpoint_nodes, breakpoint_node),
                 breakpoint_continues = breakpoint_continues + 1,
                 breakpoint_pause_id = NULL, breakpoint_node = NULL, breakpoint_expires_at = NULL
             WHERE tenant_id = $1 AND id = $2 AND status = 'waiting' AND NOT cancel_requested
               AND breakpoint_pause_id = $3 AND breakpoint_expires_at > clock_timestamp()
-            RETURNING id
-         )
-         SELECT id FROM resumed CROSS JOIN LATERAL
-             (SELECT pg_notify('runs_queued', resumed.id::text)) AS notification",
+            RETURNING id",
     )
     .bind(tenant)
     .bind(run)

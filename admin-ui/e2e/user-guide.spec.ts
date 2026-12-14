@@ -94,6 +94,8 @@ test('guide contents follow the signed-in menu while standalone articles preserv
   await signIn(page)
 
   await page.goto('/admin/settings/workers')
+  await expect(page.getByRole('columnheader', { name: 'Queue / execution store' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'postgres / postgres' }).first()).toBeVisible()
   await showHelp(page, 'Workers')
   const nav = guide(page).getByRole('navigation', { name: 'User Guide topics' })
   await expect(nav.getByRole('link', { name: 'Workers' })).toHaveAttribute('aria-current', 'page')
@@ -102,6 +104,9 @@ test('guide contents follow the signed-in menu while standalone articles preserv
   await page.setViewportSize({ width: 1120, height: 430 })
   await page.goto('/admin/settings/system')
   const settings = page.getByRole('region', { name: 'System overview', exact: true })
+  const queue = settings.getByRole('region', { name: 'Queue & execution' })
+  await expect(queue.getByText('Connected', { exact: true })).toBeVisible()
+  await expect(queue.getByText('postgres', { exact: true })).toHaveCount(3)
   const scrollSettings = () => settings.evaluate((element) => {
     element.scrollTop = 80
     return element.scrollTop
@@ -132,10 +137,10 @@ test('guide contents follow the signed-in menu while standalone articles preserv
       if (role !== 'viewer') primary.push('Workflow Chat', 'Executions', 'Approvals')
       if (role === 'editor' || role === 'admin') primary.push('Credentials', 'Environments')
       const settings = role === 'admin'
-        ? ['Admin settings', 'Team', 'Plugins', 'Environment variables', 'Git sync', 'MCP workflow endpoints', 'Flow assistant', 'OAuth apps', 'Secret managers']
+        ? ['Admin settings', 'Team', 'Tenant profile', 'Plugins', 'Environment variables', 'Git sync', 'MCP workflow endpoints', 'Flow assistant', 'OAuth apps', 'Secret managers']
         : []
       await expect(contents.getByRole('link')).toHaveText([
-        'Guide contents', ...primary, ...settings, 'API tokens', 'Account controls', 'Sign in', 'Invitation',
+        'Guide contents', ...primary, ...settings, 'API tokens', 'Open-source licenses', 'Account controls', 'Sign in', 'Invitation',
       ])
       await signedIn.goto('/admin/settings/workers')
       await expect(signedIn).toHaveURL(/\/flows$/)

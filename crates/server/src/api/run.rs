@@ -412,6 +412,7 @@ impl RunService for RunApi {
         )
         .await
         .map_err(app_err)?;
+        self.state.events.wake_relay();
         Ok(Response::new(pb::StartRunResponse {
             run_id: run_id.to_string(),
         }))
@@ -466,6 +467,7 @@ impl RunService for RunApi {
         )
         .await
         .map_err(app_err)?;
+        self.state.events.wake_relay();
         Ok(Response::new(pb::RetryRunResponse {
             run_id: id.to_string(),
         }))
@@ -499,6 +501,7 @@ impl RunService for RunApi {
         )
         .await
         .map_err(app_err)?;
+        self.state.events.wake_relay();
         Ok(Response::new(pb::ContinueRunResponse {}))
     }
 

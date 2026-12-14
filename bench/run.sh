@@ -8,6 +8,7 @@ out_file=
 args=()
 workers=${BENCH_WORKER_REPLICAS:-2}
 servers=${BENCH_SERVER_REPLICAS:-1}
+if [[ $scenario == sync-webhook ]]; then servers=${BENCH_SERVER_REPLICAS:-3}; fi
 while (( $# > 0 )); do
   case "$1" in
     --engine | --engine=*) echo "The benchmark no longer accepts --engine" >&2; exit 2 ;;
@@ -16,9 +17,17 @@ while (( $# > 0 )); do
     *) args+=("$1"); shift ;;
   esac
 done
-if [[ "$scenario" == all && -n "$out_file" ]]; then
+if [[ ( "$scenario" == all || "$scenario" == queue-scale ) && -n "$out_file" ]]; then
   echo "Use --output-dir with the full benchmark suite" >&2
   exit 2
+fi
+if [[ $scenario == queue-scale ]]; then
+  for replicas in 5 10 20; do
+    BENCH_SERVER_REPLICAS=3 BENCH_WORKER_REPLICAS=$replicas \
+      bash bench/run.sh throughput --clients 100 --seconds "${BENCH_SECONDS:-30}" \
+        --output "$out_dir/throughput-$replicas.json" ${args[@]+"${args[@]}"}
+  done
+  exit
 fi
 
 if [[ ! "$workers" =~ ^[1-9][0-9]*$ || ! "$servers" =~ ^[1-9][0-9]*$ ]]; then
@@ -26,6 +35,12 @@ if [[ ! "$workers" =~ ^[1-9][0-9]*$ || ! "$servers" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 compose=(docker compose -p "wormation-bench-$$" -f bench/compose.yml --profile bench)
+for backend in "${BENCH_QUEUE_BACKEND:-postgres}" "${BENCH_EVENT_BUS:-auto}"; do
+  case "$backend" in
+    redis) compose+=(--profile valkey) ;;
+    kafka) compose+=(--profile kafka) ;;
+  esac
+done
 
 cargo build --locked --release -p wormation-bench >&2
 driver="${CARGO_TARGET_DIR:-target}/release/wormation-bench"
@@ -49,10 +64,23 @@ fi
 case "$scenario" in
   all | fork-join | asymmetric-fork | wide-fork) compose+=(--profile fork) ;;
 esac
-"${compose[@]}" up -d --wait --build --scale "server=$servers" --scale "worker=$workers" >&2
-export BENCH_TOPOLOGY="$servers server replicas (2 CPUs each; driver uses replica 1); $workers workers (2 CPUs, 4 run slots and ${BENCH_PARALLEL_NODE_SLOTS:-1} extra node slots each); Postgres 18 (2 CPUs); mock servers (1 CPU each); Postgres max_connections=${BENCH_PG_MAX_CONNECTIONS:-100}"
+build=--build
+if [[ ${BENCH_QUEUE_BACKEND:-} == kafka || ${BENCH_EVENT_BUS:-} == kafka ]]; then
+  "${compose[@]}" up -d --wait kafka >&2
+fi
+if [[ ${BENCH_REUSE_IMAGES:-0} == 1 ]]; then build=--no-build; fi
+"${compose[@]}" up -d --wait "$build" --scale "server=$servers" --scale "worker=$workers" >&2
+target="replica 1"
+if [[ $scenario == sync-webhook ]]; then target="all replicas"; fi
+export BENCH_TOPOLOGY="$servers server replicas (2 CPUs each; driver uses $target); $workers workers (2 CPUs, 4 run slots and ${BENCH_PARALLEL_NODE_SLOTS:-1} extra node slots each); Postgres 18 (2 CPUs); mock servers (1 CPU each); Postgres max_connections=${BENCH_PG_MAX_CONNECTIONS:-100}; queue=${BENCH_QUEUE_BACKEND:-postgres}; events=${BENCH_EVENT_BUS:-auto}"
 
 export BENCH_URL="http://$("${compose[@]}" port --index 1 server 8080)"
+export BENCH_REPLICA_URLS
+BENCH_REPLICA_URLS=$(
+  for (( index=1; index<=servers; index++ )); do
+    echo "http://$("${compose[@]}" port --index "$index" server 8080)"
+  done | paste -sd ',' -
+)
 export BENCH_DATABASE_URL="postgres://bench:bench@$("${compose[@]}" port postgres 5432)/bench"
 export BENCH_WORKER_CONTAINERS
 BENCH_WORKER_CONTAINERS=$("${compose[@]}" ps -q worker | paste -sd ',' -)

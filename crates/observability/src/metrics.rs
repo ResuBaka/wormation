@@ -10,6 +10,60 @@ use prometheus::{
 };
 use sqlx::PgPool;
 
+pub static OUTBOX_PENDING: LazyLock<IntGauge> = LazyLock::new(|| {
+    register_int_gauge!(
+        "wormation_queue_outbox_pending",
+        "Unacknowledged dispatches"
+    )
+    .unwrap()
+});
+pub static PUBLISH_ERRORS: LazyLock<IntCounterVec> = LazyLock::new(|| {
+    register_int_counter_vec!(
+        "wormation_queue_publish_errors_total",
+        "Unacknowledged batches",
+        &["backend"]
+    )
+    .unwrap()
+});
+pub static CLAIM_DURATION: LazyLock<HistogramVec> = LazyLock::new(|| {
+    register_histogram_vec!(
+        "wormation_queue_claim_duration_seconds",
+        "Dispatch claim time",
+        &["backend"],
+        exponential_buckets(0.0001, 2.0, 18).unwrap()
+    )
+    .unwrap()
+});
+pub static RECLAIMS: LazyLock<IntCounterVec> = LazyLock::new(|| {
+    register_int_counter_vec!(
+        "wormation_queue_reclaims_total",
+        "Stale runs recovered",
+        &["backend"]
+    )
+    .unwrap()
+});
+pub static STORE_BYTES: LazyLock<IntCounterVec> = LazyLock::new(|| {
+    register_int_counter_vec!(
+        "wormation_execution_store_bytes_total",
+        "Execution payload bytes",
+        &["store", "op"]
+    )
+    .unwrap()
+});
+pub fn backend_info(queue: &str, events: &str, store: &str) {
+    static INFO: LazyLock<prometheus::IntGaugeVec> = LazyLock::new(|| {
+        prometheus::register_int_gauge_vec!(
+            "wormation_queue_backend_info",
+            "Configured queue services",
+            &["queue", "event_bus", "execution_store"]
+        )
+        .unwrap()
+    });
+    INFO.with_label_values(&[queue, events, store]).set(1);
+    PUBLISH_ERRORS.with_label_values(&[queue]);
+    RECLAIMS.with_label_values(&[queue]);
+}
+
 static RUNS: LazyLock<IntCounterVec> = LazyLock::new(|| {
     register_int_counter_vec!(
         "wormation_runs_total",
@@ -86,6 +140,9 @@ pub fn node_timer(kind: &str) -> prometheus::HistogramTimer {
 }
 
 pub fn node_output(bytes: usize) {
+    STORE_BYTES
+        .with_label_values(&["postgres", "write"])
+        .inc_by(bytes as u64);
     NODE_BYTES.observe(bytes as f64);
 }
 

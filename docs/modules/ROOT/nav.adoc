@@ -31,6 +31,7 @@
 ** xref:team-access.adoc[Teams and sign-in]
 ** xref:security.adoc[Security]
 ** xref:deployment.adoc[Deployment and scaling]
+** xref:queue-backends.adoc[Queue and execution backends]
 ** xref:backup-restore.adoc[Backup and restore]
 ** xref:architecture.adoc[Architecture]
 ** xref:performance.adoc[Performance]

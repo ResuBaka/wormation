@@ -5,6 +5,7 @@ export default {
   sections: [
     { title: 'Review updates', paragraphs: ['Compare the running version with the latest release. Check now refreshes the shared update status. Select View changelog to review security fixes and other changes before upgrading. A warning with a previous result date means the last check failed.'] },
     { title: 'Review health and configuration', steps: ['Start with the configuration checks. Read the details of an unhealthy check for the affected component and any suggested next step.', 'Use Refresh after changing a setting or when you need an up-to-date view. Check Workers if executions remain queued, and Deployment environment if a server setting looks wrong.'] },
+    { title: 'Check queue delivery', paragraphs: ['Queue & execution shows the task queue, event bus and execution store. Ready runs can start now. Pending dispatches have not been acknowledged by the broker and can include scheduled work. If the count keeps growing, check connectivity and open Workers to compare backend settings.'] },
     { title: 'Interpret the figures', paragraphs: ['System overview is an installation-wide snapshot. Database statistics can reset, so consider the displayed reset time when comparing counters.'] },
   ],
 } satisfies GuideArticle

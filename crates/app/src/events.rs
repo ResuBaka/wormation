@@ -1,47 +1,40 @@
-//! Fan-out of run status notifications. One `LISTEN run_events` connection
-//! per server process feeds a broadcast channel; run watchers filter it
-//! by run id and re-read the (small) status rows. Payloads are run ids only.
-
-use std::time::Duration;
-
-use sqlx::postgres::PgListener;
+//! Status-only wakeups. Consumers always re-read authorized state from PostgreSQL.
+use std::sync::Arc;
 use tokio::sync::broadcast;
-use wormation_db::{PgPool, RUN_EVENTS_CHANNEL, Uuid};
+use wormation_db::{PgPool, Uuid};
+use wormation_queue::{PostgresEventBus, RunEventBus, Runtime};
 
 #[derive(Clone)]
 pub struct RunEvents {
-    tx: broadcast::Sender<Uuid>,
+    bus: Arc<dyn RunEventBus>,
+    runtime: Option<Runtime>,
 }
 
 impl RunEvents {
-    /// Starts the listener task; it reconnects on errors.
     pub fn start(pool: PgPool) -> Self {
-        let (tx, _) = broadcast::channel(1024);
-        let sender = tx.clone();
-        tokio::spawn(async move {
-            loop {
-                if let Err(err) = listen(&pool, &sender).await {
-                    tracing::warn!(%err, "run event listener failed, reconnecting");
-                }
-                tokio::time::sleep(Duration::from_secs(1)).await;
-            }
-        });
-        Self { tx }
+        Self {
+            bus: PostgresEventBus::start(pool),
+            runtime: None,
+        }
     }
-
+    pub fn configured(runtime: Runtime) -> Self {
+        Self {
+            bus: runtime.events.clone(),
+            runtime: Some(runtime),
+        }
+    }
     pub fn subscribe(&self) -> broadcast::Receiver<Uuid> {
-        self.tx.subscribe()
+        self.bus.subscribe()
     }
-}
-
-async fn listen(pool: &PgPool, tx: &broadcast::Sender<Uuid>) -> Result<(), sqlx::Error> {
-    let mut listener = PgListener::connect_with(pool).await?;
-    listener.listen(RUN_EVENTS_CHANNEL).await?;
-    loop {
-        let notification = listener.recv().await?;
-        if let Ok(run_id) = notification.payload().parse() {
-            // No receivers is fine: nobody watches this run.
-            let _ = tx.send(run_id);
+    pub fn wake_relay(&self) {
+        if let Some(runtime) = &self.runtime {
+            runtime.wake_relay();
+        }
+    }
+    pub async fn healthy(&self, pool: &PgPool) -> bool {
+        match &self.runtime {
+            Some(runtime) => runtime.health(pool).await.is_ok(),
+            None => self.bus.health().await.is_ok(),
         }
     }
 }

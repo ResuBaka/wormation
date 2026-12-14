@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 # internal
 wormation-db = { path = "crates/db" }
+wormation-queue = { path = "crates/queue" }
 wormation-engine = { path = "crates/engine" }
 wormation-nodes = { path = "crates/nodes" }
 wormation-expr = { path = "crates/expr" }
@@ -80,7 +81,7 @@ toml = "1"
 tiktoken-rs = "0.12.1"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-native-certs"] }
 mail-parser = { version = "0.11.3", features = ["full_encoding"] }
-redis = { version = "1.2", default-features = false, features = ["tokio-rustls-comp"] }
+redis = { version = "1.2", default-features = false, features = ["tokio-rustls-comp","connection-manager","script"] }
 feed-rs = "2.3"
 csv = "1.4"
 percent-encoding = "2"

@@ -13,11 +13,10 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 use anyhow::Context;
 use axum::{Router, extract::State, http::StatusCode, routing::get};
 use clap::{Parser, Subcommand};
-use sqlx::postgres::PgListener;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 use wormation_credentials::OpenKey;
-use wormation_db::{PgPool, RUNS_QUEUED_CHANNEL, RunStatus, queue};
+use wormation_db::{PgPool, RunStatus, queue};
 use wormation_nodes::{BuiltinOptions, HttpOptions, Registry};
 use wormation_observability as observability;
 
@@ -26,6 +25,8 @@ use executor::{Limits, Outcome};
 #[derive(Parser)]
 #[command(version, about = "Wormation flow worker")]
 struct Config {
+    #[command(flatten)]
+    queue: wormation_queue::Config,
     #[arg(long, env = "DATABASE_URL", global = true, hide_env_values = true)]
     database_url: Option<String>,
     #[command(subcommand)]
@@ -140,6 +141,7 @@ async fn notify_shutdown(shutdown: CancellationToken) {
 /// Start the worker runtime in the same process as the control plane.
 pub async fn embedded(
     database_url: String,
+    queue: Option<wormation_queue::Config>,
     enable_shell_node: bool,
     enable_vector_store: bool,
     ssh_commands_file: Option<PathBuf>,
@@ -147,6 +149,9 @@ pub async fn embedded(
 ) -> anyhow::Result<()> {
     let mut config = Config::try_parse_from(["wormation-worker"])?;
     config.database_url = Some(database_url);
+    if let Some(queue) = queue {
+        config.queue = queue;
+    }
     config.enable_shell_node = enable_shell_node;
     config.enable_vector_store = enable_vector_store;
     config.ssh_commands_file = ssh_commands_file;
@@ -169,33 +174,39 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         .database_url
         .as_deref()
         .context("DATABASE_URL (or --database-url) is required")?;
-    let pool = wormation_db::connect(database_url, config.concurrency as u32 + 2)
+    // External workers have no dedicated LISTEN connection. Budget three
+    // connections for four slots so twenty workers leave room for API replicas.
+    let connections = if config.queue.queue_backend == wormation_queue::Kind::Postgres {
+        config.concurrency as u32 + 2
+    } else {
+        (config.concurrency as u32).div_ceil(2) + 1
+    };
+    let pool = wormation_db::connect(database_url, connections)
         .await
         .context("connecting to Postgres")?;
-    let mut listener = PgListener::connect_with(&pool).await?;
-    listener.listen(RUNS_QUEUED_CHANNEL).await?;
+    let runtime =
+        wormation_queue::Runtime::start(pool.clone(), config.queue.clone(), false).await?;
+    let backend = runtime.queue.clone();
     let metrics = if let Some(addr) = config.metrics_listen {
         let listener = tokio::net::TcpListener::bind(addr)
             .await
             .context("binding worker metrics listener")?;
         let draining = shutdown.clone();
+        let probe = runtime.clone();
         let app = Router::new()
             .route("/healthz", get(|| async { "ok" }))
             .route(
                 "/readyz",
                 get(move |State(pool): State<PgPool>| {
                     let draining = draining.clone();
+                    let probe = probe.clone();
                     async move {
                         if draining.is_cancelled() {
                             return StatusCode::SERVICE_UNAVAILABLE;
                         }
-                        let check = sqlx::query_scalar(
-                            "SELECT to_regprocedure('dispatch_next_run()') IS NOT NULL
-                                AND to_regclass('flow_routes') IS NOT NULL",
-                        )
-                        .fetch_one(&pool);
+                        let check = probe.health(&pool);
                         match tokio::time::timeout(Duration::from_secs(1), check).await {
-                            Ok(Ok(true)) => StatusCode::OK,
+                            Ok(Ok(())) => StatusCode::OK,
                             _ => StatusCode::SERVICE_UNAVAILABLE,
                         }
                     }
@@ -312,6 +323,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         pool.clone(),
         instance_id,
         worker_id.clone(),
+        runtime.config.identity(backend.kind()),
         credential_key
             .as_ref()
             .map(|key| key.public().id())
@@ -325,25 +337,46 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
     let mut next_recovery = tokio::time::Instant::now();
     'worker: loop {
         if tokio::time::Instant::now() >= next_recovery {
+            if !runtime.matches(&pool).await.unwrap_or(false) {
+                tracing::warn!("waiting for the matching server queue configuration");
+                tokio::select! {
+                    _=shutdown.cancelled()=>break,
+                    _=tokio::time::sleep(Duration::from_secs(2))=>continue,
+                }
+            }
             next_recovery = tokio::time::Instant::now() + Duration::from_secs(5);
-            match queue::requeue_stale(&pool, executor::STALE_AFTER_SECS, config.max_run_attempts)
+            match backend
+                .recover_stale(executor::STALE_AFTER_SECS, config.max_run_attempts)
                 .await
             {
                 Ok(0) => {}
-                Ok(n) => tracing::warn!(count = n, "requeued runs of unresponsive workers"),
+                Ok(n) => {
+                    observability::metrics::RECLAIMS
+                        .with_label_values(&[backend.kind().name()])
+                        .inc_by(n);
+                    tracing::warn!(count = n, "requeued runs of unresponsive workers")
+                }
                 Err(err) => tracing::debug!(%err, "stale run sweep failed"),
             }
         }
 
         // Drain the queue while there is capacity and work.
         loop {
+            if tokio::time::Instant::now() >= next_recovery {
+                continue 'worker;
+            }
             let permit = tokio::select! {
                 biased;
                 _ = shutdown.cancelled() => break 'worker,
                 permit = slots.clone().acquire_owned() => permit?,
             };
             // Transient DB errors (restarts, schema not migrated yet) must not kill the worker.
-            let run = match queue::claim_next(&pool, &worker_id).await {
+            let timer = observability::metrics::CLAIM_DURATION
+                .with_label_values(&[backend.kind().name()])
+                .start_timer();
+            let result = backend.claim_next(&worker_id).await;
+            timer.observe_duration();
+            let run = match result {
                 Ok(Some(run)) => run,
                 Ok(None) => break,
                 Err(err) => {
@@ -357,6 +390,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
             let services = services.clone();
             let slot_finished = slot_finished.clone();
             let limits = limits.clone();
+            let backend = backend.clone();
             let span = tracing::info_span!(target: "wormation", "run",
                 run.id = %run.id, flow.id = %run.flow_id, tenant.id = %run.tenant_id,
                 attempt = run.attempts);
@@ -367,6 +401,17 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
                 async move {
                     {
                         let _slot = observability::metrics::occupy_slot();
+                        let claim = run.claim();
+                        let lease = backend.clone();
+                        let heartbeat =
+                            tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+                                loop {
+                                    tokio::time::sleep(lease.heartbeat_interval()).await;
+                                    if lease.heartbeat(claim).await.is_err() {
+                                        tracing::warn!(run_id=%claim.id,"heartbeat failed");
+                                    }
+                                }
+                            }));
                         execute(
                             &pool,
                             &registry,
@@ -377,6 +422,10 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
                             &plugins,
                         )
                         .await;
+                        drop(heartbeat);
+                        if backend.ack(claim).await.is_err() {
+                            tracing::warn!(run_id=%claim.id,"lease release failed");
+                        }
                     }
                     drop(permit);
                     slot_finished.notify_one();
@@ -389,7 +438,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         tokio::select! {
             _ = shutdown.cancelled() => break,
             _ = slot_finished.notified() => {}
-            notification = tokio::time::timeout(poll, listener.recv()) => {
+            notification = tokio::time::timeout(poll, backend.wait()) => {
                 if let Ok(Err(err)) = notification {
                     tracing::warn!(%err, "listener error, falling back to polling");
                 }

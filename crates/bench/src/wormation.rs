@@ -10,10 +10,11 @@ use tonic::{
 };
 use uuid::Uuid;
 use wormation_api_proto::{
-    DataPolicy, DataSide, Flow, FlowSettings, GetFlowTriggersRequest, GetNodeDataRequest,
-    ListRunTraceRequest, LoginRequest, SaveFlowRequest, StartRunRequest, SwitchTenantRequest,
-    auth_service_client::AuthServiceClient, flow_service_client::FlowServiceClient,
-    run_service_client::RunServiceClient, team_service_client::TeamServiceClient,
+    CreateTenantRequest, DataPolicy, DataSide, Flow, FlowSettings, GetFlowTriggersRequest,
+    GetNodeDataRequest, ListRunTraceRequest, LoginRequest, SaveFlowRequest, StartRunRequest,
+    SwitchTenantRequest, auth_service_client::AuthServiceClient,
+    flow_service_client::FlowServiceClient, run_service_client::RunServiceClient,
+    team_service_client::TeamServiceClient,
 };
 
 use crate::{Capture, StoragePolicy, scenarios::Scenario};
@@ -34,6 +35,57 @@ pub struct Wormation {
 impl Wormation {
     pub async fn setup(args: &crate::Run, db: PgPool) -> Result<Self> {
         let (channel, auth, login_tenant) = login(args).await?;
+        Self::setup_session(args, db, channel, auth, login_tenant).await
+    }
+
+    pub async fn quiet_tenant(&self, args: &crate::Run, db: PgPool, index: usize) -> Result<Self> {
+        let tenant = TeamServiceClient::new(self.channel.clone())
+            .create_tenant(with_auth(
+                &self.auth,
+                CreateTenantRequest {
+                    slug: format!("quiet-{index}-{}", Uuid::new_v4().simple()),
+                    name: format!("Quiet tenant {index}"),
+                    ..Default::default()
+                },
+            ))
+            .await?
+            .into_inner()
+            .tenant_id
+            .parse()?;
+        let mut args = args.clone();
+        args.tenant = Some(tenant);
+        Self::setup_session(&args, db, self.channel.clone(), self.auth.clone(), tenant).await
+    }
+
+    fn endpoint(&self) -> Result<&str> {
+        self.webhook_url
+            .as_deref()
+            .context("expected a production webhook")
+    }
+
+    pub async fn synchronous(&self, http: &reqwest::Client, replica: &str) -> Result<()> {
+        let endpoint = reqwest::Url::parse(self.endpoint()?)?;
+        let response = http
+            .post(format!("{replica}{}", endpoint.path()))
+            .json(&serde_json::json!({}))
+            .send()
+            .await?;
+        ensure!(
+            response.status() == reqwest::StatusCode::OK,
+            "Synchronous webhook returned {}",
+            response.status()
+        );
+        response.bytes().await?;
+        Ok(())
+    }
+
+    async fn setup_session(
+        args: &crate::Run,
+        db: PgPool,
+        channel: Channel,
+        auth: AsciiMetadataValue,
+        login_tenant: Uuid,
+    ) -> Result<Self> {
         let tenant = if let Some(tenant) = args.tenant {
             TeamServiceClient::new(channel.clone())
                 .switch_tenant(with_auth(
@@ -57,9 +109,18 @@ impl Wormation {
             .then(|| format!("bench/{}", Uuid::new_v4()));
         if let Some(path) = &webhook_path {
             flow.nodes[0].r#type = "trigger.webhook".into();
-            flow.nodes[0].config_json = serde_json::json!({"path": path}).to_string();
+            let mut config = serde_json::json!({"path": path});
+            if args.scenario == Scenario::SyncWebhook {
+                config["responseMode"] = "whenFinished".into();
+            }
+            flow.nodes[0].config_json = config.to_string();
         }
         flow.settings = Some(FlowSettings {
+            admission_key_path: if args.scenario == Scenario::KeyedAdmission {
+                "body.customer".into()
+            } else {
+                String::new()
+            },
             parallel_nodes: args.parallel_nodes,
             data_policy: match args.data_policy {
                 StoragePolicy::Full => DataPolicy::Full,

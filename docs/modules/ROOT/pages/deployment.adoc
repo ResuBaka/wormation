@@ -3,7 +3,9 @@
 For a small installation, `wormation-server all` runs the API, scheduler and worker
 in one process. It accepts the usual server and worker environment variables. Leave out
 `all` to run the API separately, and start as many `wormation-worker` processes as needed.
-Co-located runs use the same durable Postgres queue.
+Co-located runs use the same queue configuration. PostgreSQL is the default.
+See xref:queue-backends.adoc[] for Valkey, Redis and Kafka, connection budgets,
+readiness checks and cutover instructions.
 
 Installation administrators can open *Admin settings → Installation → Deployment environment*
 to look up supported environment variables and see their values on the serving API replica.

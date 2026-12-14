@@ -34,7 +34,11 @@ spec:
             - secretRef:
                 name: {{ . | quote }}
             {{- end }}
-          {{- with .Values.server.env }}
+            {{- with .Values.queue.secret }}
+            - secretRef:
+                name: {{ . | quote }}
+            {{- end }}
+          {{- with mergeOverwrite (deepCopy .Values.queue.env) .Values.server.env }}
           env:
             {{- range $key, $value := . }}
             - name: {{ $key }}
@@ -95,12 +99,16 @@ spec:
             - secretRef:
                 name: {{ . | quote }}
             {{- end }}
+            {{- with .Values.queue.secret }}
+            - secretRef:
+                name: {{ . | quote }}
+            {{- end }}
           env:
             - name: WORMATION_WORKER_METRICS_LISTEN
               value: "0.0.0.0:9091"
             - name: WORMATION_WORKER_CONCURRENCY
               value: {{ .Values.worker.concurrency | quote }}
-            {{- range $key, $value := .Values.worker.env }}
+            {{- range $key, $value := mergeOverwrite (deepCopy .Values.queue.env) .Values.worker.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}

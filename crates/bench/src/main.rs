@@ -88,6 +88,8 @@ struct Run {
     rows_per_bucket: Option<u32>,
     #[arg(long, env = "BENCH_WORKER_CONTAINERS", value_delimiter = ',')]
     worker_containers: Vec<String>,
+    #[arg(long, env = "BENCH_REPLICA_URLS", value_delimiter = ',')]
+    replica_urls: Vec<String>,
     #[arg(long, env = "BENCH_WORKER_METRICS", value_delimiter = ',')]
     worker_metrics: Vec<String>,
     #[arg(long, env = "BENCH_ENGINE_VERSION")]
@@ -188,21 +190,27 @@ async fn run(args: Run) -> Result<()> {
         args.data_policy == StoragePolicy::Full || (scenario.webhook() && args.capture.is_none()),
         "non-full data policies can only be measured on triggered Wormation workflows"
     );
+    let timed = matches!(
+        scenario,
+        Scenario::Throughput
+            | Scenario::QueueFairness
+            | Scenario::KeyedAdmission
+            | Scenario::SyncWebhook
+    );
     let clients = args.clients.map(|n| n as usize).unwrap_or(match scenario {
-        Scenario::Throughput => 100,
+        _ if timed => 100,
         Scenario::WaitHeavy => 1_000,
         _ => 1,
     });
     ensure!(
-        scenario == Scenario::Throughput || args.seconds.is_none(),
-        "--seconds requires throughput"
+        timed || args.seconds.is_none(),
+        "--seconds requires a throughput or queue scenario"
     );
     ensure!(
-        scenario != Scenario::Throughput || args.runs.is_none(),
-        "throughput uses --seconds instead of --runs"
+        !timed || args.runs.is_none(),
+        "timed scenarios use --seconds instead of --runs"
     );
-    let timer =
-        (scenario == Scenario::Throughput).then(|| Duration::from_secs(args.seconds.unwrap_or(60)));
+    let timer = timed.then(|| Duration::from_secs(args.seconds.unwrap_or(60)));
     let count = args.runs.map(|n| n as usize).unwrap_or(scenario.runs());
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(180))
@@ -212,6 +220,19 @@ async fn run(args: Run) -> Result<()> {
         .connect(&args.database_url)
         .await?;
     let api = Wormation::setup(&args, db.clone()).await?;
+    let mut tenants = vec![api.clone()];
+    if scenario == Scenario::QueueFairness {
+        ensure!(clients >= 6, "fairness requires at least six clients");
+        for i in 1..=5 {
+            tenants.push(api.quiet_tenant(&args, db.clone(), i).await?);
+        }
+    }
+    if scenario == Scenario::SyncWebhook {
+        ensure!(
+            args.replica_urls.len() >= 3,
+            "use at least three server replicas"
+        );
+    }
     let input: Arc<str> = comparison_rows
         .map_or_else(|| scenario.input(), dataset_comparison::input)
         .to_string()
@@ -228,11 +249,25 @@ async fn run(args: Run) -> Result<()> {
     }
 
     // Prime the transport and queue with a small-flow warmup.
-    if scenario.webhook() {
+    if scenario == Scenario::SyncWebhook {
+        for replica in &args.replica_urls {
+            api.synchronous(&http, replica).await?;
+        }
+    } else if scenario.webhook() {
         for _ in 0..10 {
             tokio::time::timeout(
                 Duration::from_secs(30),
-                operation(&api, &http, scenario, &input, None),
+                operation(
+                    &api,
+                    &http,
+                    scenario,
+                    if scenario == Scenario::KeyedAdmission {
+                        r#"{"customer":"warmup"}"#
+                    } else {
+                        &input
+                    },
+                    None,
+                ),
             )
             .await
             .context("warming up small flow")??;
@@ -271,20 +306,35 @@ async fn run(args: Run) -> Result<()> {
     let mut run_ids = Vec::new();
     let mut client_ms = Vec::new();
     let mut server_ms = Vec::new();
+    let mut tenant_times = vec![Vec::new(); tenants.len()];
+    let mut slots: Vec<_> = (0..clients).collect();
     loop {
-        while jobs.len() < clients && deadline.map_or(attempted < count, |d| Instant::now() < d) {
+        while !slots.is_empty() && deadline.map_or(attempted < count, |d| Instant::now() < d) {
+            let slot = slots.pop().unwrap();
+            let tenant = if slot < tenants.len() { slot } else { 0 };
             attempted += 1;
-            let (api, http, input) = (api.clone(), http.clone(), input.clone());
+            let (api, http, input) = (tenants[tenant].clone(), http.clone(), input.clone());
+            let replica = (scenario == Scenario::SyncWebhook)
+                .then(|| args.replica_urls[attempted % args.replica_urls.len()].clone());
             jobs.spawn(async move {
                 let start = Instant::now();
-                let result = tokio::time::timeout(
-                    Duration::from_secs(180),
-                    operation(&api, &http, scenario, &input, page),
-                )
+                let result = tokio::time::timeout(Duration::from_secs(180), async {
+                    if let Some(replica) = replica {
+                        api.synchronous(&http, &replica).await?;
+                        return Ok(Sample::default());
+                    }
+                    if scenario == Scenario::KeyedAdmission {
+                        let body = format!(r#"{{"customer":"customer-{}"}}"#, attempted % 16);
+                        return operation(&api, &http, scenario, &body, page).await;
+                    }
+                    operation(&api, &http, scenario, &input, page).await
+                })
                 .await
                 .context("operation timed out")
                 .and_then(|result| result);
                 (
+                    slot,
+                    tenant,
                     start.elapsed().as_secs_f64() * 1000.0,
                     Instant::now(),
                     result,
@@ -294,9 +344,13 @@ async fn run(args: Run) -> Result<()> {
         let Some(job) = jobs.join_next().await else {
             break;
         };
-        let (ms, finished, result) = job?;
+        let (slot, tenant, ms, finished, result) = job?;
+        slots.push(slot);
         match result {
             Ok(sample) => {
+                if scenario == Scenario::QueueFairness {
+                    tenant_times[tenant].push(ms);
+                }
                 if deadline.is_none_or(|d| finished <= d) {
                     successful_in_window += 1;
                 }
@@ -306,6 +360,18 @@ async fn run(args: Run) -> Result<()> {
             }
             Err(error) => errors.push(format!("{error:#}")),
         }
+    }
+    if scenario == Scenario::QueueFairness {
+        for (i, times) in tenant_times.iter_mut().enumerate() {
+            measurements.insert(format!("tenant_{i}_completed"), times.len() as f64);
+            record_percentiles(&mut measurements, &format!("tenant_{i}"), times);
+        }
+    }
+    if scenario == Scenario::KeyedAdmission {
+        let keys: i64 = sqlx::query_scalar("SELECT count(DISTINCT admission_key) FROM runs WHERE tenant_id=$1 AND flow_id=$2 AND id=ANY($3)")
+            .bind(api.tenant).bind(api.flow).bind(&run_ids).fetch_one(&db).await?;
+        ensure!(keys > 0, "keyed workload did not acquire admission keys");
+        measurements.insert("admission_keys".into(), keys as f64);
     }
     if scenario == Scenario::WaitHeavy {
         // After acceptance, measure the next full wait interval, including

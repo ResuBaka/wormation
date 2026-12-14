@@ -8,6 +8,7 @@ pub async fn report(
     pool: PgPool,
     instance_id: Uuid,
     worker_id: String,
+    backend: String,
     credential_key_id: String,
     shutdown: CancellationToken,
 ) {
@@ -29,6 +30,7 @@ pub async fn report(
             version,
             build_commit,
             &credential_key_id,
+            Some((&backend, "postgres")),
         );
         match timeout(query_timeout, report).await {
             Ok(Ok(())) => {}

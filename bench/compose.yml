@@ -3,8 +3,44 @@ x-rust-env: &rust-env
   DATABASE_URL: postgres://bench:bench@postgres:5432/bench
   RUST_LOG: warn
   OTEL_EXPORTER_OTLP_ENDPOINT: ${BENCH_OTLP_ENDPOINT:-}
+  WORMATION_QUEUE_BACKEND: ${BENCH_QUEUE_BACKEND:-postgres}
+  WORMATION_EVENT_BUS: ${BENCH_EVENT_BUS:-auto}
+  WORMATION_KAFKA_BROKERS: kafka:9092
+  WORMATION_KAFKA_PARTITION_STRATEGY: run
+  WORMATION_REDIS_URL: redis://valkey:6379
+  WORMATION_QUEUE_OUTBOX_POLL_MS: "20"
 
 services:
+  valkey:
+    profiles: [valkey]
+    image: valkey/valkey:8
+    cpus: 2
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 1s
+      retries: 30
+
+  kafka:
+    profiles: [kafka]
+    image: apache/kafka:4.1.1
+    cpus: 2
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
   postgres:
     image: postgres:18-alpine
     cpus: 2
@@ -34,12 +70,13 @@ services:
 
   server:
     profiles: [bench]
-    image: wormation-bench-server:local
+    image: wormation-bench-server:${BENCH_IMAGE_TAG:-local}
     build: { context: .., dockerfile: docker/Dockerfile, target: server }
     cpus: 2
     environment:
       <<: *rust-env
       WORMATION_BOOTSTRAP_ADMIN_EMAIL: bench@example.invalid
+      WORMATION_UPDATE_CHECK_ENABLED: "false"
       WORMATION_BOOTSTRAP_ADMIN_PASSWORD: local-bench-password
       WORMATION_EDITOR_TRACE_DETAIL: ${WORMATION_EDITOR_TRACE_DETAIL:-false}
     ports: ["127.0.0.1::8080"]
@@ -49,7 +86,7 @@ services:
 
   worker:
     profiles: [bench]
-    image: wormation-bench-worker:local
+    image: wormation-bench-worker:${BENCH_IMAGE_TAG:-local}
     build: { context: .., dockerfile: docker/Dockerfile, target: worker }
     cpus: 2
     entrypoint: ["/bin/sh", "-ec", "exec /usr/local/bin/wormation-worker --worker-id \"$$(hostname)\""]

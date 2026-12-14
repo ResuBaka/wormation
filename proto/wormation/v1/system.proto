@@ -192,6 +192,18 @@ message GetSystemStatusResponse {
   DatabaseStatus database = 2;
   DatabasePoolStatus pool = 3;
   SystemConfigurationStatus configuration = 4;
+  QueueBackendStatus queue = 5;
+}
+
+message QueueBackendStatus {
+  string queue_backend = 1;
+  string event_bus = 2;
+  string execution_store = 3;
+  bool healthy = 4;
+  optional string health_error = 5;
+  int64 queue_depth = 6;
+  int64 outbox_pending = 7;
+  int64 workers_mismatched_backend = 8;
 }
 
 message SystemConfigurationStatus {
@@ -253,6 +265,16 @@ message WorkerRegistration {
   string last_seen_at = 5;
   bool online = 6;
   WorkerCredentialKeyStatus credential_key_status = 7;
+  optional string queue_backend = 8;
+  optional string execution_store = 9;
+  WorkerBackendStatus backend_status = 10;
+}
+
+enum WorkerBackendStatus {
+  WORKER_BACKEND_STATUS_UNSPECIFIED = 0;
+  WORKER_BACKEND_STATUS_MATCHES_SERVER = 1;
+  WORKER_BACKEND_STATUS_DIFFERS_FROM_SERVER = 2;
+  WORKER_BACKEND_STATUS_UNREPORTED = 3;
 }
 
 enum WorkerCredentialKeyStatus {

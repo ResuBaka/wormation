@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "engine": "wormation",
+  "engine_version": "0.14.0",
+  "scenario": "sync-webhook",
+  "git_sha": "35312d9973fc2625a56ff89d2b81e1f5ba24c8fe",
+  "git_dirty": true,
+  "machine": "Darwin Apple M4 Pro; OrbStack; aarch64; 14 CPUs; 16818343936 bytes RAM",
+  "recorded_at": "2026-12-14T14:41:51.661903+00:00",
+  "topology": "3 server replicas (2 CPUs each; driver uses all replicas); 5 workers (2 CPUs, 4 run slots and 1 extra node slots each); Postgres 18 (2 CPUs); mock servers (1 CPU each); Postgres max_connections=100; queue=kafka; events=auto",
+  "data_policy": "full",
+  "parallel_nodes": false,
+  "clients": 100,
+  "load_seconds": 30,
+  "attempted": 4191,
+  "errors": [],
+  "measurements": {
+    "client_completion_p50_ms": 760.3261249999999,
+    "client_completion_p95_ms": 769.419458,
+    "client_completion_p99_ms": 1021.3498329999999,
+    "completed_in_window": 4091.0,
+    "db_active_mean": 5.896103896103896,
+    "db_connections_mean": 45.01298701298701,
+    "db_connections_peak": 46.0,
+    "db_lock_waiters_peak": 2.0,
+    "db_wal_bytes": 64918552.0,
+    "error_rate": 0.0,
+    "queue_depth_peak": 100.0,
+    "resource_samples": 154.0,
+    "runs_per_second": 136.36666666666667,
+    "wall_seconds": 30.720424041
+  }
+}

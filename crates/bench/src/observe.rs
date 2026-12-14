@@ -35,7 +35,14 @@ impl Monitor {
             let (mut slot_sum, mut slot_samples) = (0.0, 0.0);
             let scenario = args.scenario;
             if !scenario.samples_rss()
-                && !matches!(scenario, Scenario::Throughput | Scenario::WaitHeavy)
+                && !matches!(
+                    scenario,
+                    Scenario::Throughput
+                        | Scenario::WaitHeavy
+                        | Scenario::QueueFairness
+                        | Scenario::KeyedAdmission
+                        | Scenario::SyncWebhook
+                )
             {
                 return Ok(stats);
             }
@@ -43,6 +50,8 @@ impl Monitor {
             let mut tick = tokio::time::interval(Duration::from_millis(interval));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut samples = 0;
+            let mut active_sum = 0;
+            let mut connections_sum = 0;
             loop {
                 tokio::select! {
                     biased;
@@ -71,17 +80,22 @@ impl Monitor {
                             );
                         }
                     }
-                } else if matches!(scenario, Scenario::Throughput | Scenario::WaitHeavy) {
+                } else {
                     let metrics = scrape(&http, &format!("{}/metrics", args.url)).await?;
                     let depth = read_gauge(&metrics, "wormation_queue_depth")?;
                     peak(&mut stats, "queue_depth_peak", depth);
-                    let lock_waiters: i64 = sqlx::query_scalar(
-                        "SELECT count(*) FROM pg_stat_activity
-                         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                    let (lock_waiters, active, connections): (i64, i64, i64) = sqlx::query_as(
+                        "SELECT count(*) FILTER (WHERE wait_event_type = 'Lock'),
+                                count(*) FILTER (WHERE state = 'active'), count(*)
+                           FROM pg_stat_activity
+                          WHERE datname = current_database() AND pid <> pg_backend_pid()",
                     )
                     .fetch_one(&db)
                     .await?;
                     peak(&mut stats, "db_lock_waiters_peak", lock_waiters as f64);
+                    active_sum += active;
+                    connections_sum += connections;
+                    peak(&mut stats, "db_connections_peak", connections as f64);
                     if scenario == Scenario::WaitHeavy {
                         let slots = worker_slots(&http, &args.worker_metrics).await?;
                         let parked: i64 = sqlx::query_scalar(
@@ -110,6 +124,13 @@ impl Monitor {
                 );
             }
             stats.insert("resource_samples".into(), samples as f64);
+            if samples > 0 && !scenario.samples_rss() {
+                stats.insert(
+                    "db_connections_mean".into(),
+                    connections_sum as f64 / samples as f64,
+                );
+                stats.insert("db_active_mean".into(), active_sum as f64 / samples as f64);
+            }
             Ok(stats)
         });
         Self {
@@ -233,7 +254,7 @@ pub async fn rust_totals(
         return Ok(());
     }
     let (node, items) = match scenario {
-        Scenario::LatencySmall | Scenario::Throughput => ("http", 1),
+        Scenario::LatencySmall | Scenario::Throughput | Scenario::KeyedAdmission => ("http", 1),
         Scenario::ForkJoin | Scenario::AsymmetricFork => ("merge", 2),
         Scenario::WideFork => ("last", 12),
         Scenario::WideJoin => ("merge", 150_000),
@@ -295,8 +316,9 @@ pub async fn rust_totals(
         );
     }
     if scenario.samples_rss() || scenario.webhook() {
-        let (stored, serialized): (i64, i64) = sqlx::query_as(
-            "SELECT coalesce(sum(pg_column_size(o.items)), 0), coalesce(sum(o.size_bytes), 0)
+        let (stored, serialized, largest): (i64, i64, i32) = sqlx::query_as(
+            "SELECT coalesce(sum(pg_column_size(o.items)), 0), coalesce(sum(o.size_bytes), 0),
+                    coalesce(max(pg_column_size(o.items)), 0)
              FROM node_run_outputs o JOIN runs r ON r.tenant_id = o.tenant_id AND r.id = o.run_id
              WHERE r.tenant_id = $1 AND r.flow_id = $2 AND r.id = ANY($3)",
         )
@@ -307,6 +329,7 @@ pub async fn rust_totals(
         .await?;
         metrics.insert("db_payload_column_bytes".into(), stored as f64);
         metrics.insert("db_payload_serialized_bytes".into(), serialized as f64);
+        metrics.insert("db_payload_largest_column_bytes".into(), largest as f64);
     }
     Ok(())
 }

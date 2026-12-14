@@ -1,6 +1,14 @@
 # Existing Secret containing DATABASE_URL. Optionally add the bootstrap and
 # encryption values using the names shown below.
 databaseSecret: wormation
+# Shared settings for API and worker pods. Use a Secret for WORMATION_REDIS_URL
+# and WORMATION_KAFKA_SASL_PASSWORD. Brokers are deployed separately.
+queue:
+  secret: ""
+  env:
+    WORMATION_QUEUE_BACKEND: postgres
+    WORMATION_EVENT_BUS: auto
+    WORMATION_EXECUTION_STORE: postgres
 server:
   image: wormation-server:latest
   replicas: 2

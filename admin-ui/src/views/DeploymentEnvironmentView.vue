@@ -83,7 +83,7 @@ onUnmounted(() => controller.abort())
         v-model="query"
         type="search"
         aria-label="Filter by variable or component"
-        placeholder="Filter by variable or component"
+        placeholder="Filter by variable or component, e.g. QUEUE"
         class="max-w-sm"
       />
       <div class="overflow-hidden rounded-lg border">

@@ -1,0 +1,10 @@
+# Use only with bench/compose.yml for host-side broker conformance tests.
+services:
+  valkey:
+    ports: ["127.0.0.1:${TEST_VALKEY_PORT:-16379}:6379"]
+  kafka:
+    ports: ["127.0.0.1:${TEST_KAFKA_PORT:-19092}:19092"]
+    environment:
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,HOST://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,HOST://127.0.0.1:${TEST_KAFKA_PORT:-19092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT

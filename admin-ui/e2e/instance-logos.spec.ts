@@ -4,26 +4,22 @@ async function stage(page: Page, mode: 'light' | 'dark') {
   const type = mode === 'light' ? 'png' : 'webp'
   const data = await page.evaluate(type => {
     const canvas = document.createElement('canvas')
-    canvas.width = 120
-    canvas.height = 30
+    canvas.width = type === 'png' ? 2048 : 120
+    canvas.height = canvas.width / 4
     const ctx = canvas.getContext('2d')
     if (!ctx) throw Error('Missing canvas')
     ctx.fillStyle = type === 'png' ? 'black' : 'white'
-    ctx.fillRect(0, 0, 120, 30)
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
     return canvas.toDataURL(`image/${type}`).split(',')[1] ?? ''
   }, type)
   const button = page.getByRole('button', { name: `Choose ${mode} logo` })
   const chooser = page.waitForEvent('filechooser')
   await button.click()
   await (await chooser).setFiles({ name: `logo.${type}`, mimeType: `image/${type}`, buffer: Buffer.from(data, 'base64') })
-  const dialog = page.getByRole('dialog', { name: `Resize ${mode} logo` })
-  await expect(dialog.locator('[data-scheme]')).toHaveAttribute('data-scheme', `default-${mode}`)
-  if (mode === 'light') {
-    await dialog.getByRole('spinbutton').fill('80')
-    await expect(dialog).toContainText('80 × 20 px')
-  }
-  await dialog.getByRole('button', { name: 'Use this size' }).click()
-  await expect(button).toBeFocused()
+  const preview = page.getByAltText(`Selected ${mode} logo preview`)
+  await expect(preview).toHaveJSProperty('naturalWidth', mode === 'light' ? 1024 : 120)
+  await expect(preview).toHaveJSProperty('naturalHeight', mode === 'light' ? 256 : 30)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
 test('theme logos persist, switch on public pages and reset independently', async ({ page, browser, baseURL }) => {

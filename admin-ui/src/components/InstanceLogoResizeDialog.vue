@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import { maxLogoBytes, maxLogoEdge, resizeLogo } from '@/lib/logoImage'
 
 const props = defineProps<{ file: File; variant: 'light' | 'dark' | 'tenant'; schemeId: string }>()
 const emit = defineEmits<{ apply: [logo: Blob]; close: [] }>()
@@ -15,7 +16,7 @@ const size = ref<number | string>('')
 const error = ref('')
 const preparing = ref(false)
 const longestSide = computed(() => original.value ? Math.max(original.value.width, original.value.height) : 0)
-const maxSize = computed(() => Math.min(longestSide.value, 1024))
+const maxSize = computed(() => Math.min(longestSide.value, maxLogoEdge))
 const dimensions = computed(() => {
   const edge = size.value
   if (!original.value || typeof edge !== 'number' || !Number.isInteger(edge) || edge < 1 || edge > maxSize.value) {
@@ -28,7 +29,6 @@ const dimensions = computed(() => {
   }
 })
 
-const maxBytes = 512 * 1024
 let closed = false
 onBeforeUnmount(() => { closed = true })
 
@@ -42,7 +42,7 @@ function apply() {
   const output = dimensions.value
   const preview = image.value
   if (!output || !preview || preparing.value) return
-  if (size.value === longestSide.value && props.file.size <= maxBytes) {
+  if (size.value === longestSide.value && props.file.size <= maxLogoBytes) {
     emit('apply', props.file)
     return
   }
@@ -53,23 +53,9 @@ async function resize(preview: HTMLImageElement, width: number, height: number) 
   preparing.value = true
   error.value = ''
   try {
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('Canvas is unavailable')
-    context.imageSmoothingQuality = 'high'
-    context.drawImage(preview, 0, 0, width, height)
-
-    // Keep lossless artwork when it fits. WebP can reduce the size of detailed
-    // logos while retaining transparency.
-    let logo = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-    if (!logo || logo.size > maxBytes) {
-      logo = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.75))
-    }
-    if (!logo) throw new Error('Image encoding failed')
+    const logo = await resizeLogo(preview, width, height)
     if (closed) return
-    if (logo.size > maxBytes) {
+    if (logo.size > maxLogoBytes) {
       error.value = 'This image is still over 512 KiB. Choose a smaller size.'
     } else {
       emit('apply', logo)

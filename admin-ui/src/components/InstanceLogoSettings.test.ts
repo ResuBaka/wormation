@@ -7,7 +7,6 @@ import { systemClient } from '@/api/client'
 import { AppearanceDefaultsSchema, InstanceLogoSchema, InstanceLogoVariant as Variant, SetInstanceLogoResponseSchema } from '@/gen/wormation/v1/system_pb'
 import { useAppearanceStore } from '@/stores/appearance'
 
-import InstanceLogoResizeDialog from './InstanceLogoResizeDialog.vue'
 import InstanceLogoSettings from './InstanceLogoSettings.vue'
 
 vi.mock('@/api/client', () => ({ systemClient: { setInstanceLogo: vi.fn() }, errorMessage: (e: Error) => e.message }))
@@ -22,6 +21,7 @@ const darkLogo = create(InstanceLogoSchema, { mimeType: 'image/webp', data: Uint
 let pinia: ReturnType<typeof createPinia>
 beforeEach(() => {
   rpc.mockReset()
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 120, height: 30, close: vi.fn() }))
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   pinia = createPinia()
   useAppearanceStore(pinia).setDefaults(create(AppearanceDefaultsSchema, { lightScheme: 2, darkScheme: 2 }))
@@ -32,13 +32,12 @@ afterEach(() => {
 })
 
 function setup() {
-  const view = mount(InstanceLogoSettings, { global: { plugins: [pinia], stubs: { InstanceLogoResizeDialog: true } } })
+  const view = mount(InstanceLogoSettings, { global: { plugins: [pinia] } })
   async function stage(mode: string) {
     const input = view.get(`#file-${mode}`)
     const file = new File(['image'], 'logo.png', { type: 'image/png' })
-    Object.defineProperty(input.element, 'files', { value: [file] })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
     await input.trigger('change')
-    view.getComponent(InstanceLogoResizeDialog).vm.$emit('apply', new Blob(['image']))
     await flushPromises()
   }
   async function click(label: string) {
@@ -64,6 +63,16 @@ it.each(['light', 'dark'])('stages and saves just the %s logo', async mode => {
   rpc.mockResolvedValueOnce(create(SetInstanceLogoResponseSchema))
   await click(`Reset ${mode} logo`)
   expect(useAppearanceStore(pinia).hasCustomLogo).toBe(false)
+})
+
+it('keeps the previous preview when a replacement cannot be decoded', async () => {
+  const { view, stage } = setup()
+  await stage('dark')
+  vi.mocked(createImageBitmap).mockRejectedValueOnce(Error('Invalid image'))
+  await stage('dark')
+  expect(view.get('[role=alert]').text()).toContain('Could not prepare the dark logo')
+  expect(view.text()).toContain('Ready to save')
+  expect(rpc).not.toHaveBeenCalled()
 })
 
 it('retains the failed slot for retry and resets both saved variants', async () => {

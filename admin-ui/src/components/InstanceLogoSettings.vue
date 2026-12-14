@@ -2,12 +2,12 @@
 import { create } from '@bufbuild/protobuf'
 import { EmptySchema } from '@bufbuild/protobuf/wkt'
 import { useObjectUrl } from '@vueuse/core'
-import { computed, nextTick, ref, shallowReactive, shallowRef, useTemplateRef } from 'vue'
+import { computed, ref, shallowReactive, useTemplateRef } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, systemClient } from '@/api/client'
 import AppLogo from '@/components/AppLogo.vue'
-import InstanceLogoResizeDialog from '@/components/InstanceLogoResizeDialog.vue'
+import { prepareInstanceLogo } from '@/lib/logoImage'
 import { Button } from '@/components/ui/button'
 import { InstanceLogoVariant, type SetInstanceLogoRequest } from '@/gen/wormation/v1/system_pb'
 import { useAppearanceStore } from '@/stores/appearance'
@@ -16,11 +16,12 @@ const modes = ['light', 'dark'] as const
 type Mode = typeof modes[number]
 const appearance = useAppearanceStore()
 const form = useTemplateRef<HTMLFormElement>('form')
-const source = shallowRef<{ mode: Mode; file: File }>()
+const preparing = ref<Mode>()
 const staged = shallowReactive<Partial<Record<Mode, Blob>>>({})
 const previews = { light: useObjectUrl(() => staged.light), dark: useObjectUrl(() => staged.dark) }
 const pending = computed(() => modes.some(mode => staged[mode]))
 const saving = ref(false)
+const busy = computed(() => saving.value || !!preparing.value)
 const error = ref('')
 
 function saved(mode: Mode) {
@@ -28,16 +29,17 @@ function saved(mode: Mode) {
 }
 
 function status(mode: Mode) {
+  if (preparing.value === mode) return 'Preparing logo…'
   if (staged[mode]) return 'Ready to save'
   if (saved(mode)) return `Custom ${mode} logo`
   return 'Using default logo'
 }
 
-function selectFile(mode: Mode, event: Event) {
+async function selectFile(mode: Mode, event: Event) {
   const input = event.target
   if (!(input instanceof HTMLInputElement)) return
   const file = input.files?.[0]
-  if (!file) return
+  if (!file || busy.value) return
   input.value = ''
   error.value = ''
   if (!file.size || file.size > 20 * 1024 * 1024) {
@@ -45,21 +47,19 @@ function selectFile(mode: Mode, event: Event) {
   } else if (file.type && !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
     error.value = 'Choose a PNG, JPEG, or WebP image.'
   } else {
-    source.value = { mode, file }
+    preparing.value = mode
+    try {
+      staged[mode] = await prepareInstanceLogo(file)
+    } catch {
+      error.value = `Could not prepare the ${mode} logo. Choose a different PNG, JPEG, or WebP image.`
+    } finally {
+      preparing.value = undefined
+    }
   }
 }
 
-async function finishResize(logo?: Blob) {
-  if (!source.value) return
-  const { mode } = source.value
-  if (logo) staged[mode] = logo
-  source.value = undefined
-  await nextTick()
-  form.value?.querySelector<HTMLButtonElement>(`#choose-${mode}`)?.focus()
-}
-
 async function save(reset?: Mode | 'all') {
-  if (saving.value) return
+  if (busy.value) return
   saving.value = true
   error.value = ''
   try {
@@ -97,7 +97,7 @@ async function save(reset?: Mode | 'all') {
     ref="form"
     class="grid gap-4 border-t p-4"
     aria-labelledby="instance-logo-title"
-    :aria-busy="saving"
+    :aria-busy="busy"
     @submit.prevent="save()"
   >
     <div>
@@ -116,7 +116,7 @@ async function save(reset?: Mode | 'all') {
         v-for="mode in modes"
         :key="mode"
         class="grid min-w-0 gap-2"
-        :disabled="saving"
+        :disabled="busy"
       >
         <legend class="mb-2 text-sm font-medium">
           {{ mode === 'light' ? 'Light' : 'Dark' }} mode logo
@@ -182,7 +182,7 @@ async function save(reset?: Mode | 'all') {
       id="instance-logo-hint"
       class="text-xs text-muted-foreground"
     >
-      Choose a PNG, JPEG, or WebP up to 20 MiB. Each saved logo fits within 1024 × 1024 pixels and 512 KiB. Each mode uses only its own logo. Leave a mode empty to use the Wormation artwork.
+      Choose a PNG, JPEG, or WebP up to 20 MiB. Images are automatically resized without cropping to fit within 1024 × 1024 pixels and 512 KiB. Each mode uses only its own logo. Leave a mode empty to use the Wormation artwork.
     </p>
     <p
       v-if="error"
@@ -194,26 +194,18 @@ async function save(reset?: Mode | 'all') {
     <div class="flex flex-wrap gap-2">
       <Button
         type="submit"
-        :disabled="saving || !pending"
+        :disabled="busy || !pending"
       >
         Save logos
       </Button>
       <Button
         type="button"
         variant="outline"
-        :disabled="saving || !appearance.hasCustomLogo"
+        :disabled="busy || !appearance.hasCustomLogo"
         @click="save('all')"
       >
         Reset all to default
       </Button>
     </div>
   </form>
-  <InstanceLogoResizeDialog
-    v-if="source"
-    :file="source.file"
-    :variant="source.mode"
-    :scheme-id="appearance.defaults[source.mode].id"
-    @apply="finishResize"
-    @close="finishResize()"
-  />
 </template>

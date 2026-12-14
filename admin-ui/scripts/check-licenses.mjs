@@ -8,10 +8,23 @@ const ALLOWED = new Set([
 let input = ''
 for await (const chunk of process.stdin) input += chunk
 const byLicense = JSON.parse(input)
-const bad = Object.entries(byLicense).filter(([license]) => !ALLOWED.has(license))
+const tooling = new Map([
+  ['Python-2.0', 'argparse'], ['LGPL-3.0+', 'cache-directory'],
+  ['EPL-2.0 OR GPL-3.0-or-later', 'elkjs'], ['(MIT AND Zlib)', 'pako'],
+  ['Unlicense', 'robust-predicates'], ['(MIT AND BSD-3-Clause)', 'sha.js'],
+])
+function reviewed(license, pkg) {
+  if (!process.argv.includes('--workspace')) return false
+  if (license === 'Unknown' && pkg.name === 'khroma') {
+    return pkg.paths.every(path => readFileSync(`${path}/readme.md`, 'utf8').includes('MIT © Fabio Spampinato, Andrew Maney'))
+  }
+  return tooling.get(license) === pkg.name
+}
+import { readFileSync } from 'node:fs'
+const bad = Object.entries(byLicense).filter(([license, pkgs]) => !ALLOWED.has(license) && !pkgs.every(pkg => reviewed(license, pkg)))
 for (const [license, pkgs] of bad) {
   console.error(`not allowed: ${license}: ${pkgs.map((p) => p.name).join(', ')}`)
 }
 const total = Object.values(byLicense).reduce((n, pkgs) => n + pkgs.length, 0)
-console.log(`${total} production packages checked, ${bad.length} disallowed license(s)`)
+console.log(`${total} packages checked, ${bad.length} disallowed license(s)`)
 process.exit(bad.length ? 1 : 0)

@@ -24,6 +24,7 @@ target "_image" {
     "org.opencontainers.image.source"   = IMAGE_SOURCE
     "org.opencontainers.image.revision" = WORMATION_BUILD_COMMIT
     "org.opencontainers.image.version"  = IMAGE_TAG
+    "org.opencontainers.image.licenses" = "MIT"
   }
 }
 

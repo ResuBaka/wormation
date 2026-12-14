@@ -39,6 +39,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 wormation
 COPY --from=wasm /src/target/wasm32-wasip2/release/wormation_code_plugin.wasm /usr/local/share/wormation/code.wasm
+COPY LICENSE admin-ui/public/licenses/THIRD_PARTY_LICENSES.txt /licenses/
 USER wormation
 
 FROM runtime AS server

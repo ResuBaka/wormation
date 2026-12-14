@@ -213,8 +213,17 @@ lint:
 
 # Check that all dependencies use allowed free-software licenses (needs cargo-deny)
 licenses:
-    cargo deny check licenses bans sources
+    cargo deny --locked check licenses bans sources
     pnpm -C admin-ui licenses list --prod --json | node admin-ui/scripts/check-licenses.mjs
+    just licenses-check
+
+licenses-generate:
+    node scripts/licenses/generate.mjs
+
+licenses-check:
+    pnpm -r licenses list --json | node admin-ui/scripts/check-licenses.mjs --workspace
+    node scripts/licenses/generate.mjs --check
+    node --test scripts/licenses/model.test.mjs
 
 # Scan Git history for secrets (requires Gitleaks)
 gitleaks:

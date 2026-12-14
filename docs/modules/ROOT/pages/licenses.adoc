@@ -1,0 +1,21 @@
+= Open-source licenses
+
+Open `/licenses` from Sign in or the Account menu. Search by copyright holder, filter by distribution or license, and expand a row to read its terms. Download the complete `/licenses/THIRD_PARTY_LICENSES.txt` even when filters are active. All three images carry this file and Wormation's MIT `/licenses/LICENSE`.
+
+== Reproduce the inventory
+
+After `cargo fetch --locked` and `pnpm install --frozen-lockfile`, run `just licenses-generate` and commit both generated files under `admin-ui/public/licenses/`. Run `just licenses` to compare them with the resolved sources. The JSON manifest records lockfile hashes, component scopes, deduplicated texts and the SHA-256 of the plain text. Committing one pair keeps local Vite, standalone Docker, Compose and Bake builds independent of extra toolchains. Run `docker buildx bake --load` followed by `bash docker/check-notices.sh` to verify the image files and HTTP responses.
+
+The audit found MIT metadata throughout the workspace but incomplete attribution in distributions.
+`cargo-about` 0.9.3 supports frozen and target-filtered graphs, but its license grouping does not supply our per-binary membership, verbatim NOTICE inventory or Vite graph. Instead `scripts/licenses/generate.mjs` combines Cargo metadata with normal dependency trees for the Linux release binaries and WASI guest, excluding build tools, proc macros, bench and example roots. It checks Vite's output against pnpm and includes CSS imports explicitly. `cargo-deny` remains the Rust policy gate.
+
+== Source and asset review
+
+* Some published packages lack standalone texts. `scripts/licenses/upstream/` preserves the MIT licenses from Nugine/simd, boa-dev/boa, zurawiki/tiktoken-rs and unovue/shadcn-vue, Apache terms from OpenTelemetry Rust and upstream protobuf-es and connect-es licenses. The generator includes Google's BSD notice from the shipped varint source. Related Rust subcrates reuse locked sibling texts. Recheck these choices on upgrades.
+* The MPL-only crates `cssparser`, `dtoa-short` and `selectors` are separate unmodified dependencies. Each entry points to its versioned source archive. `cssparser-macros` is a build tool. No MPL source headers were found in Wormation's Rust files. DOMPurify offers Apache-2.0 as an alternative. Antora's MPL packages are documentation tooling. Keep source and changes available for any redistributed MPL files.
+* The generated shadcn-vue components carry the upstream MIT notice in the bundle. Lucide's ISC text includes Feather's MIT terms and list of derived icons. The 17 local SVGs are stroke drawings on a Lucide grid representing third-party marks. Repository history starts with a source snapshot; no separate upstream path credits were found. Verify adaptations before adding artwork. Product names and marks belong to their owners and imply no endorsement. The emoji catalog contains characters and search labels, not a bundled glyph font.
+* The separate documentation site uses the muench.dev Antora supplemental UI based on the Browser Sync documentation theme. Its README records provenance but the snapshot has no standalone license grant. Confirm redistribution terms with the theme maintainer before separately repackaging it. The docs toolchain includes `khroma` (MIT per README), `cache-directory` (LGPL) and `elkjs` (EPL alternative); these are outside the Admin UI inventory.
+
+== Container boundaries
+
+Debian trixie-slim includes Git (GPL-2.0) and ca-certificates (including Mozilla data). Inspect `/usr/share/doc/*/copyright` and the corresponding Debian sources. For nginx (BSD-style) on Alpine, inspect `apk info -a`, `/lib/apk/db/installed` and matching Alpine source packages. Preserve applicable GPL and LGPL source, modification and relinking rights when redistributing images. The application notices do not cover OS packages or user-installed plugins. Review specific redistribution obligations with counsel where needed.

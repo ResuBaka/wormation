@@ -20,6 +20,7 @@ declare module 'vue-router' {
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/licenses', name: 'open-source-licenses', component: () => import('./views/LicensesView.vue'), meta: { title: 'Open-source licenses', public: true, help: 'open-source-licenses' } },
     { path: '/', redirect: '/flows' },
     { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: 'Sign in', public: true, help: 'login' } },
     { path: '/invite', name: 'invite', component: () => import('./views/InvitationView.vue'), meta: { title: 'Invitation', public: true, help: 'invite' } },

@@ -16,3 +16,4 @@ FROM nginx:1-alpine
 ENV WORMATION_API_UPSTREAM=server:8080
 COPY docker/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /src/admin-ui/dist /usr/share/nginx/html
+COPY LICENSE admin-ui/public/licenses/THIRD_PARTY_LICENSES.txt /licenses/

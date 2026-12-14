@@ -109,5 +109,11 @@ async function submit() {
         Sign in with {{ provider }}
       </Button>
     </form>
+    <RouterLink
+      to="/licenses"
+      class="text-sm text-muted-foreground hover:underline"
+    >
+      Open-source licenses
+    </RouterLink>
   </div>
 </template>

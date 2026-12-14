@@ -1,0 +1,4 @@
+# Preserve upstream notices byte-for-byte, including mixed line endings.
+admin-ui/public/licenses/THIRD_PARTY_LICENSES.txt -text -diff
+admin-ui/public/licenses/third-party-licenses.json -text -diff
+scripts/licenses/upstream/*.txt -text

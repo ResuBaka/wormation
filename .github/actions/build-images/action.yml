@@ -3,6 +3,9 @@ description: Load all three images on one builder before any registry push
 runs:
   using: composite
   steps:
+    - name: Validate committed notice bundle
+      shell: bash
+      run: node --test scripts/licenses/model.test.mjs
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       with:
         driver: docker-container
@@ -28,3 +31,7 @@ runs:
         done
         docker run --rm -e WORMATION_API_UPSTREAM=127.0.0.1:8080 \
           "${IMAGE_PREFIX}-admin-ui:${IMAGE_TAG}" nginx -t
+
+    - name: Verify image and HTTP notice parity
+      shell: bash
+      run: bash docker/check-notices.sh

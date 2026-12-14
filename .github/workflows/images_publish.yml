@@ -29,7 +29,8 @@ jobs:
             echo "WORMATION_BUILD_COMMIT=$(git rev-parse HEAD)"
           } >> "$GITHUB_ENV"
 
-      - uses: ./.github/actions/build-images
+      - name: Build and verify image notices before publication
+        uses: ./.github/actions/build-images
 
       - name: Push images to GitHub Container Registry
         env:

@@ -109,20 +109,40 @@ pub async fn set_tenant_settings(
     retention_days: Option<i32>,
     max_runs_per_flow: Option<i32>,
 ) -> Result<TenantSettings> {
-    Ok(sqlx::query_as(
+    let mut tx = pool.begin().await?;
+    if retention_days.is_some() || max_runs_per_flow.is_some() {
+        sqlx::query("SELECT pg_advisory_xact_lock(0x52555354,1)")
+            .execute(&mut *tx)
+            .await?;
+        crate::team::audit(
+            &mut *tx,
+            tenant,
+            None,
+            "retention.legacy",
+            None,
+            &serde_json::json!({
+            "days":retention_days,"count":max_runs_per_flow}),
+        )
+        .await?;
+    }
+    let settings=sqlx::query_as(
         "INSERT INTO tenant_settings (tenant_id, data_policy, retention_days, max_runs_per_flow)
          VALUES ($1, coalesce($2, 'on_error'), coalesce($3, 14), coalesce($4, 10000))
          ON CONFLICT (tenant_id) DO UPDATE SET data_policy = coalesce($2, tenant_settings.data_policy),
               retention_days = coalesce($3, tenant_settings.retention_days),
-              max_runs_per_flow = coalesce($4, tenant_settings.max_runs_per_flow)
+              max_runs_per_flow = coalesce($4, tenant_settings.max_runs_per_flow),
+              history_revision=tenant_settings.history_revision+1
+         WHERE tenant_settings.legacy_history OR ($3 IS NULL AND $4 IS NULL)
          RETURNING data_policy, retention_days, max_runs_per_flow",
     )
     .bind(tenant)
     .bind(data_policy)
     .bind(retention_days)
     .bind(max_runs_per_flow)
-    .fetch_one(pool)
-    .await?)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(settings)
 }
 
 pub const BATCH_SIZE: i64 = 1000;
@@ -168,55 +188,48 @@ pub async fn prune(pool: &PgPool) -> Result<Option<u64>> {
     .execute(&mut *tx)
     .await?;
 
-    let deleted = sqlx::query(
-        "WITH expired AS (
-             SELECT old.tenant_id, old.id, old.finished_at, old.flow_id
-             FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id
-             CROSS JOIN LATERAL (
-                 SELECT r.tenant_id, r.id, r.finished_at, r.flow_id FROM runs r
-                 WHERE r.tenant_id = t.id
-                   AND r.finished_at < now() - make_interval(days => coalesce(s.retention_days, 14))
-                   AND r.status IN ('succeeded', 'failed', 'cancelled')
-                 ORDER BY r.finished_at, r.id LIMIT $1
-             ) old
-             ORDER BY old.finished_at, old.id LIMIT $1
-         ), overflow AS (
-             SELECT old.tenant_id, old.id, old.finished_at, old.flow_id
-             FROM flows f LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
-             CROSS JOIN LATERAL (
-                 SELECT r.created_at, r.id FROM runs r
-                 WHERE r.tenant_id = f.tenant_id AND r.flow_id = f.id
-                   AND r.status IN ('succeeded', 'failed', 'cancelled')
-                 ORDER BY r.created_at DESC, r.id DESC
-                 OFFSET coalesce(s.max_runs_per_flow, 10000) LIMIT 1
-             ) boundary
-             CROSS JOIN LATERAL (
-                 SELECT r.tenant_id, r.id, r.finished_at, r.flow_id FROM runs r
-                 WHERE r.tenant_id = f.tenant_id AND r.flow_id = f.id
-                   AND r.status IN ('succeeded', 'failed', 'cancelled')
-                   AND (r.created_at, r.id) <= (boundary.created_at, boundary.id)
-                 ORDER BY r.finished_at, r.id LIMIT $1
-             ) old
-             ORDER BY old.finished_at, old.id LIMIT $1
-         ), batch AS (
-             SELECT * FROM expired UNION SELECT * FROM overflow
-             ORDER BY finished_at, id LIMIT $1
-         ), owners AS MATERIALIZED (
-             -- Lock owners before their runs so deletion of a flow can cascade
-             -- without deadlocking with the run-delete activity rollup.
-             SELECT f.tenant_id, f.id FROM flows f
-             JOIN (
-                 SELECT DISTINCT tenant_id, flow_id FROM batch
-             ) targets ON targets.tenant_id = f.tenant_id AND targets.flow_id = f.id
-             ORDER BY f.tenant_id, f.id FOR KEY SHARE OF f SKIP LOCKED
-         )
-          DELETE FROM runs r USING batch b JOIN owners f ON f.tenant_id = b.tenant_id AND f.id = b.flow_id
-          WHERE r.tenant_id = b.tenant_id AND r.id = b.id
-            AND r.status IN ('succeeded', 'failed', 'cancelled')",
-    )
-    .bind(BATCH_SIZE)
-    .execute(&mut *tx)
-    .await?;
+    let mut deleted = 0;
+    for stage in 0..=2 {
+        if stage == 1 {
+            sqlx::query(
+                "WITH pending AS (
+                SELECT tenant_id,id FROM runs WHERE status IN ('succeeded','failed','cancelled')
+                AND snapshot_bytes IS NULL ORDER BY tenant_id,id LIMIT $1 FOR UPDATE SKIP LOCKED
+            ) UPDATE runs r SET snapshot_bytes=snapshot_size(r)
+              FROM pending p WHERE r.tenant_id=p.tenant_id AND r.id=p.id",
+            )
+            .bind(BATCH_SIZE)
+            .execute(&mut *tx)
+            .await?;
+        }
+        deleted += sqlx::query(include_str!("expire_snapshots.sql"))
+            .bind(BATCH_SIZE - deleted)
+            .bind(stage)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected() as i64;
+        if deleted == BATCH_SIZE {
+            break;
+        }
+    }
+    sqlx::query("SELECT compact_execution_history(now(),$1)")
+        .bind(BATCH_SIZE as i32)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
-    Ok(Some(deleted.rows_affected()))
+    Ok(Some(deleted as u64))
+}
+
+pub async fn prune_revisions(pool: &PgPool) -> Result<Option<u64>> {
+    let mut tx = pool.begin().await?;
+    if !maintenance::try_lock(&mut tx, maintenance::Task::ExecutionRetention).await? {
+        return Ok(None);
+    }
+    let removed = sqlx::query(include_str!("expire_revisions.sql"))
+        .bind(BATCH_SIZE)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    tx.commit().await?;
+    Ok(Some(removed))
 }

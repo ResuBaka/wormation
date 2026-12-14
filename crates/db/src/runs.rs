@@ -176,6 +176,8 @@ pub struct ExecutionRow {
 
 #[derive(Debug, sqlx::FromRow, Serialize)]
 pub struct ExecutionStats {
+    pub expired: i64,
+    pub resolution: String,
     pub total: i64,
     pub succeeded: i64,
     pub failed: i64,
@@ -198,7 +200,7 @@ macro_rules! execution_predicate {
 
 pub async fn execution_page(
     pool: &PgPool,
-    filter: &ExecutionFilter<'_>,
+    filter: &mut ExecutionFilter<'_>,
     before: Option<ExecutionKey>,
     limit: i64,
 ) -> Result<(Vec<ExecutionRow>, Option<ExecutionStats>)> {
@@ -215,23 +217,42 @@ pub async fn execution_page(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
+    // Expand only endpoints actually intersecting a matching aggregate.
+    let (from,to): (DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(
+        "SELECT least($2,min(created_at)),greatest($3,max(created_at+
+            CASE resolution WHEN 'hour' THEN interval '1 hour' ELSE interval '24 hours' END))
+         FROM execution_buckets r WHERE tenant_id=$1 AND created_at >= $2::timestamptz-interval '24 hours'
+           AND created_at < $3::timestamptz
+           AND created_at+CASE resolution WHEN 'hour' THEN interval '1 hour' ELSE interval '24 hours' END > $2
+           AND ($4::uuid IS NULL OR flow_id=$4) AND ($5::text IS NULL OR status=$5::text::run_status)
+           AND ($6::text IS NULL OR trigger=$6)"
+    ).bind(filter.tenant).bind(filter.from).bind(filter.to).bind(filter.flow)
+      .bind(filter.status).bind(filter.source).fetch_one(&mut *tx).await?;
+    filter.from = from;
+    filter.to = to;
     let rows = execution_rows(&mut *tx, filter, None, limit).await?;
     let stats = sqlx::query_as(concat!(
-        "SELECT counts.*, succeeded::float8 / nullif(succeeded + failed, 0) AS success_rate
+        "WITH contributions AS (
+            SELECT status,1 AS n,0 AS expired,0 AS tier,
+              CASE WHEN status IN ('succeeded','failed','cancelled')
+                   THEN extract(epoch FROM finished_at-started_at)*1000000 END AS us,
+              (status IN ('succeeded','failed','cancelled') AND started_at IS NOT NULL AND finished_at IS NOT NULL)::int AS samples
+            FROM runs r WHERE ",execution_predicate!(),
+        " UNION ALL SELECT status,1,1,0,duration_us,(duration_us IS NOT NULL)::int FROM execution_facts r WHERE ",execution_predicate!(),
+        " UNION ALL SELECT status,executions,executions,CASE resolution WHEN 'day' THEN 2 ELSE 1 END,total_us,samples FROM execution_buckets r WHERE ",execution_predicate!(),
+        ") SELECT counts.*, succeeded::float8 / nullif(succeeded + failed, 0) AS success_rate
            FROM (
-                SELECT count(*) AS total,
-                       count(*) FILTER (WHERE status = 'succeeded') AS succeeded,
-                       count(*) FILTER (WHERE status = 'failed') AS failed,
-                       count(*) FILTER (WHERE status = 'cancelled') AS cancelled,
+                SELECT coalesce(sum(n),0)::bigint AS total,
+                       coalesce(sum(expired),0)::bigint AS expired,
+                       CASE max(tier) WHEN 2 THEN 'day' WHEN 1 THEN 'hour' ELSE 'exact' END AS resolution,
+                       coalesce(sum(n) FILTER (WHERE status = 'succeeded'),0)::bigint AS succeeded,
+                       coalesce(sum(n) FILTER (WHERE status = 'failed'),0)::bigint AS failed,
+                       coalesce(sum(n) FILTER (WHERE status = 'cancelled'),0)::bigint AS cancelled,
                        count(*) FILTER (WHERE status = 'queued') AS queued,
                        count(*) FILTER (WHERE status = 'running') AS running,
                        count(*) FILTER (WHERE status = 'waiting') AS waiting,
-                       avg(extract(epoch FROM finished_at - started_at)) FILTER (
-                           WHERE status IN ('succeeded', 'failed', 'cancelled')
-                       )::float8 AS average_elapsed_seconds
-                  FROM runs r WHERE ",
-        execution_predicate!(),
-        ") counts"
+                       (sum(us)/nullif(sum(samples),0)/1000000)::float8 AS average_elapsed_seconds
+                  FROM contributions) counts"
     ))
     .bind(filter.tenant)
     .bind(filter.from)

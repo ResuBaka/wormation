@@ -661,6 +661,8 @@ impl RunService for RunApi {
                 })
                 .collect(),
             summary: page.summary.map(|stats| pb::ExecutionSummary {
+                expired: stats.expired,
+                resolution: stats.resolution,
                 total: stats.total,
                 succeeded: stats.succeeded,
                 failed: stats.failed,

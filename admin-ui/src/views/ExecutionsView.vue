@@ -5,6 +5,7 @@ import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 
 import { errorMessage, flowClient, runClient } from '@/api/client'
 import SimpleSelect from '@/components/SimpleSelect.vue'
+import RetentionPolicy from '@/components/RetentionPolicy.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -372,10 +373,13 @@ onUnmounted(() => {
           id="execution-summary"
           class="font-medium"
         >
-          Summary for matching executions
+          All matching executions
         </h2>
         <p class="text-xs text-muted-foreground">
           {{ formatTime(summaryResults.page.from) }} – {{ formatTime(summaryResults.page.to) }} (local time)
+          <span v-if="summaryResults.summary.resolution && summaryResults.summary.resolution !== 'exact'">
+            · Includes UTC {{ summaryResults.summary.resolution }} buckets. Bounds include whole matching buckets.
+          </span>
         </p>
       </div>
       <dl class="flex flex-wrap gap-x-8 gap-y-2 sm:gap-x-16">
@@ -421,6 +425,21 @@ onUnmounted(() => {
     </section>
 
     <section aria-label="Execution results">
+      <h2 class="mb-2 font-medium">
+        Available snapshots
+      </h2>
+      <RetentionPolicy
+        v-if="flowId && flows.some(f => f.id === flowId)"
+        :flow-id="flowId"
+        compact
+        class="mb-2"
+      />
+      <p
+        v-if="summaryResults?.summary.expired"
+        class="mb-2 text-sm text-muted-foreground"
+      >
+        {{ summaryResults.summary.expired }} matching snapshots expired under retention limits. Their statistics are included above.
+      </p>
       <p
         v-if="state.kind === 'loading'"
         role="status"
@@ -441,7 +460,7 @@ onUnmounted(() => {
           role="status"
           class="rounded-lg border p-4 text-sm text-muted-foreground"
         >
-          {{ state.results.cursors.length === 1 ? 'No executions match these filters.' : 'No executions on this page. Refresh to see the latest matches.' }}
+          {{ state.results.cursors.length === 1 ? state.results.summary.expired ? 'No snapshots remain for this selection.' : 'No executions match these filters.' : 'No executions on this page. Refresh to see the latest matches.' }}
         </p>
         <template v-else>
           <div class="hidden overflow-hidden rounded-lg border lg:block">

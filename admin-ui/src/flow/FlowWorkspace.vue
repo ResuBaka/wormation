@@ -12,6 +12,7 @@ import '@xyflow/vue/dist/style.css'
 
 import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import IconPicker from '@/components/IconPicker.vue'
+import RetentionPolicy from '@/components/RetentionPolicy.vue'
 import JsonTextarea from '@/components/JsonTextarea.vue'
 import { assistantClient, errorMessage, flowClient, loadFlowIconChoices, packageClient, runClient, versionClient } from '@/api/client'
 import { notifyError } from '@/lib/errorNotifications'
@@ -479,6 +480,7 @@ onMounted(async () => {
     recordHistory()
     runInput.value = localStorage.getItem(inputKey()) ?? '{}'
     await openExecutionFromRoute()
+    if (route.query.retention === '1' && !packageName.value) await openSettings()
   } catch (err) {
     loadError.value = errorMessage(err)
   }
@@ -2225,6 +2227,16 @@ registerQuickActions('Flow editor actions', [
         >
           <History />
         </Button>
+        <Button
+          v-if="readonly && !packageName"
+          variant="ghost"
+          size="icon-sm"
+          title="View retention"
+          aria-label="View retention"
+          @click="showSettings = true"
+        >
+          <Settings />
+        </Button>
         <template v-if="!readonly">
           <Button
             title="Flow settings"
@@ -2713,7 +2725,6 @@ registerQuickActions('Flow editor actions', [
       :warning="nodeWarnings.get(selected.id)"
       :node-type="store.resolve(selected.data)"
       :latest-version="store.typeMap.get(selected.data.type)?.behaviorVersion"
-      @upgrade="upgradeBehavior"
       :config="selected.data.config"
       :max-width="maxNodePanelWidth"
       :settings="selected.data.settings"
@@ -2724,6 +2735,7 @@ registerQuickActions('Flow editor actions', [
       :run-data-discarded="runStatus?.dataDiscarded"
       :node-state="run.nodes.get(selected.id)"
       :run-error="runFailure?.node?.id === selected.id || (partialRun?.id === run.runId && partialRun?.nodeId === selected.id && partialRun.action === 'test') ? runFailure?.message : undefined"
+      @upgrade="upgradeBehavior"
       :name="selected.data.name"
       :pinned="!!selected.data.pinData"
       :busy="runBusy"
@@ -2913,223 +2925,241 @@ registerQuickActions('Flow editor actions', [
       <DialogContent class="max-h-[90vh] overflow-auto">
         <DialogHeader>
           <DialogTitle>Flow settings</DialogTitle>
-          <DialogDescription>Organize the flow and configure execution settings.</DialogDescription>
+          <DialogDescription>{{ readonly ? 'View the current retention limits.' : 'Organize the flow and configure execution settings.' }}</DialogDescription>
         </DialogHeader>
-        <CollapsibleRoot
+        <details
           v-if="!packageName"
-          :disabled="applyingSettings"
+          :open="readonly || route.query.retention === '1'"
         >
-          <CollapsibleTrigger
-            as-child
-            class="group w-full justify-start"
+          <summary class="mb-3 cursor-pointer font-medium">
+            Retention
+          </summary>
+          <RetentionPolicy
+            v-if="id"
+            :flow-id="id"
+            :readonly="readonly"
+          />
+          <p v-else>
+            Save the flow before setting retention.
+          </p>
+        </details>
+        <template v-if="!readonly">
+          <CollapsibleRoot
+            v-if="!packageName"
+            :disabled="applyingSettings"
           >
-            <Button
-              type="button"
-              variant="outline"
+            <CollapsibleTrigger
+              as-child
+              class="group w-full justify-start"
             >
-              <FlowIcon :icon="pendingIcon" />
-              Edit icon
-              <ChevronDown
-                aria-hidden="true"
-                class="ms-auto group-data-[state=open]:rotate-180"
+              <Button
+                type="button"
+                variant="outline"
+              >
+                <FlowIcon :icon="pendingIcon" />
+                Edit icon
+                <ChevronDown
+                  aria-hidden="true"
+                  class="ms-auto group-data-[state=open]:rotate-180"
+                />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent class="pt-3">
+              <IconPicker
+                v-model="pendingIcon"
+                label="Flow icon"
+                search-label="Search flow icons"
+                default-label="Default flow icon"
+                fallback="workflow"
+                :load-choices="loadFlowIconChoices"
+                :disabled="applyingSettings"
               />
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent class="pt-3">
-            <IconPicker
-              v-model="pendingIcon"
-              label="Flow icon"
-              search-label="Search flow icons"
-              default-label="Default flow icon"
-              fallback="workflow"
-              :load-choices="loadFlowIconChoices"
+            </CollapsibleContent>
+          </CollapsibleRoot>
+          <div class="space-y-2">
+            <template v-if="!packageName">
+              <label
+                for="flow-folder"
+                class="text-sm font-medium"
+              >Folder</label>
+              <FolderPicker
+                id="flow-folder"
+                v-model="pendingFolder"
+                :folders="folders"
+                :disabled="loadingFolders || applyingSettings"
+              />
+              <p class="text-xs text-muted-foreground">
+                Icon and folder changes take effect when you apply settings. Tags are saved with the draft.
+              </p>
+            </template>
+            <div class="text-sm font-medium">
+              Tags
+            </div>
+            <TagPicker
+              v-model="pendingSettings.tags"
+              :suggestions="knownTags"
               :disabled="applyingSettings"
             />
-          </CollapsibleContent>
-        </CollapsibleRoot>
-        <div class="space-y-2">
-          <template v-if="!packageName">
+          </div>
+          <div class="space-y-2">
             <label
-              for="flow-folder"
+              for="flow-data-policy"
               class="text-sm font-medium"
-            >Folder</label>
-            <FolderPicker
-              id="flow-folder"
-              v-model="pendingFolder"
-              :folders="folders"
-              :disabled="loadingFolders || applyingSettings"
+            >Triggered runs</label>
+            <SimpleSelect
+              id="flow-data-policy"
+              :model-value="String(pendingSettings.dataPolicy)"
+              :options="policyOptions"
+              @update:model-value="selectPolicy"
             />
-            <p class="text-xs text-muted-foreground">
-              Icon and folder changes take effect when you apply settings. Tags are saved with the draft.
+            <p class="text-sm text-muted-foreground">
+              {{ policyDetail }}
             </p>
-          </template>
-          <div class="text-sm font-medium">
-            Tags
           </div>
-          <TagPicker
-            v-model="pendingSettings.tags"
-            :suggestions="knownTags"
-            :disabled="applyingSettings"
-          />
-        </div>
-        <div class="space-y-2">
-          <label
-            for="flow-data-policy"
-            class="text-sm font-medium"
-          >Triggered runs</label>
-          <SimpleSelect
-            id="flow-data-policy"
-            :model-value="String(pendingSettings.dataPolicy)"
-            :options="policyOptions"
-            @update:model-value="selectPolicy"
-          />
-          <p class="text-sm text-muted-foreground">
-            {{ policyDetail }}
-          </p>
-        </div>
-        <div class="space-y-2">
-          <label
-            for="flow-timeout"
-            class="text-sm font-medium"
-          >Run timeout (ms)</label>
-          <Input
-            id="flow-timeout"
-            type="number"
-            min="0"
-            max="86400000"
-            placeholder="No limit"
-            :model-value="pendingSettings.timeoutMs || ''"
-            @update:model-value="pendingSettings.timeoutMs = Number($event)"
-          />
-        </div>
-        <div class="space-y-2">
-          <label
-            for="flow-concurrency"
-            class="text-sm font-medium"
-          >Concurrent runs</label>
-          <Input
-            id="flow-concurrency"
-            type="number"
-            min="0"
-            max="10000"
-            placeholder="No limit"
-            :model-value="pendingSettings.maxConcurrentRuns || ''"
-            @update:model-value="pendingSettings.maxConcurrentRuns = Number($event)"
-          />
-          <p class="text-sm text-muted-foreground">
-            Runs above the limit wait in the queue.
-          </p>
-        </div>
-        <div
-          v-if="!packageName"
-          class="space-y-2"
-        >
-          <label
-            for="flow-admission-key"
-            class="text-sm font-medium"
-          >Serialize triggered runs by input key</label>
-          <Input
-            id="flow-admission-key"
-            v-model="pendingSettings.admissionKeyPath"
-            maxlength="256"
-            placeholder="body.customer_id"
-            aria-describedby="flow-admission-key-description"
-          />
-          <p
-            id="flow-admission-key-description"
-            class="text-sm text-muted-foreground"
-          >
-            Use a dotted path to a string or number in the trigger input. Published runs with the same key wait for the preceding run to finish. Leave empty to turn off keyed ordering.
-          </p>
-        </div>
-        <div class="space-y-2">
-          <div class="flex items-center justify-between gap-3">
+          <div class="space-y-2">
             <label
-              for="flow-parallel-nodes"
+              for="flow-timeout"
               class="text-sm font-medium"
-            >Run independent nodes in parallel</label>
-            <Switch
-              id="flow-parallel-nodes"
-              v-model="pendingSettings.parallelNodes"
-              aria-describedby="flow-parallel-nodes-description"
+            >Run timeout (ms)</label>
+            <Input
+              id="flow-timeout"
+              type="number"
+              min="0"
+              max="86400000"
+              placeholder="No limit"
+              :model-value="pendingSettings.timeoutMs || ''"
+              @update:model-value="pendingSettings.timeoutMs = Number($event)"
             />
           </div>
+          <div class="space-y-2">
+            <label
+              for="flow-concurrency"
+              class="text-sm font-medium"
+            >Concurrent runs</label>
+            <Input
+              id="flow-concurrency"
+              type="number"
+              min="0"
+              max="10000"
+              placeholder="No limit"
+              :model-value="pendingSettings.maxConcurrentRuns || ''"
+              @update:model-value="pendingSettings.maxConcurrentRuns = Number($event)"
+            />
+            <p class="text-sm text-muted-foreground">
+              Runs above the limit wait in the queue.
+            </p>
+          </div>
+          <div
+            v-if="!packageName"
+            class="space-y-2"
+          >
+            <label
+              for="flow-admission-key"
+              class="text-sm font-medium"
+            >Serialize triggered runs by input key</label>
+            <Input
+              id="flow-admission-key"
+              v-model="pendingSettings.admissionKeyPath"
+              maxlength="256"
+              placeholder="body.customer_id"
+              aria-describedby="flow-admission-key-description"
+            />
+            <p
+              id="flow-admission-key-description"
+              class="text-sm text-muted-foreground"
+            >
+              Use a dotted path to a string or number in the trigger input. Published runs with the same key wait for the preceding run to finish. Leave empty to turn off keyed ordering.
+            </p>
+          </div>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <label
+                for="flow-parallel-nodes"
+                class="text-sm font-medium"
+              >Run independent nodes in parallel</label>
+              <Switch
+                id="flow-parallel-nodes"
+                v-model="pendingSettings.parallelNodes"
+                aria-describedby="flow-parallel-nodes-description"
+              />
+            </div>
+            <p
+              id="flow-parallel-nodes-description"
+              class="text-sm text-muted-foreground"
+            >
+              Eligible runs can overlap up to two independent nodes when the worker has capacity.
+            </p>
+          </div>
+          <div
+            v-if="!packageName"
+            class="space-y-2"
+          >
+            <label
+              for="flow-environment"
+              class="text-sm font-medium"
+            >Environment</label>
+            <EnvironmentSelect
+              id="flow-environment"
+              v-model="pendingSettings.environment"
+              empty-is-default
+            />
+            <p class="text-sm text-muted-foreground">
+              Selects the variables available as $vars when a run starts.
+            </p>
+          </div>
+          <div
+            v-if="!packageName || pendingSettings.errorFlowId"
+            class="space-y-2"
+          >
+            <label
+              for="flow-error-target"
+              class="text-sm font-medium"
+            >Error flow</label>
+            <SimpleSelect
+              id="flow-error-target"
+              :model-value="pendingSettings.errorFlowId || 'none'"
+              :options="errorFlowOptions"
+              @update:model-value="pendingSettings.errorFlowId = $event === 'none' ? '' : ($event ?? '')"
+            />
+          </div>
+          <Alert>
+            <Info />
+            <AlertDescription>Runs started from the editor keep their node data for inspection.</AlertDescription>
+          </Alert>
           <p
-            id="flow-parallel-nodes-description"
-            class="text-sm text-muted-foreground"
+            v-if="iconError"
+            role="alert"
+            class="text-sm wrap-anywhere text-destructive"
           >
-            Eligible runs can overlap up to two independent nodes when the worker has capacity.
+            {{ iconError }}
           </p>
-        </div>
-        <div
-          v-if="!packageName"
-          class="space-y-2"
-        >
-          <label
-            for="flow-environment"
-            class="text-sm font-medium"
-          >Environment</label>
-          <EnvironmentSelect
-            id="flow-environment"
-            v-model="pendingSettings.environment"
-            empty-is-default
-          />
-          <p class="text-sm text-muted-foreground">
-            Selects the variables available as $vars when a run starts.
-          </p>
-        </div>
-        <div
-          v-if="!packageName || pendingSettings.errorFlowId"
-          class="space-y-2"
-        >
-          <label
-            for="flow-error-target"
-            class="text-sm font-medium"
-          >Error flow</label>
-          <SimpleSelect
-            id="flow-error-target"
-            :model-value="pendingSettings.errorFlowId || 'none'"
-            :options="errorFlowOptions"
-            @update:model-value="pendingSettings.errorFlowId = $event === 'none' ? '' : ($event ?? '')"
-          />
-        </div>
-        <Alert>
-          <Info />
-          <AlertDescription>Runs started from the editor keep their node data for inspection.</AlertDescription>
-        </Alert>
-        <p
-          v-if="iconError"
-          role="alert"
-          class="text-sm wrap-anywhere text-destructive"
-        >
-          {{ iconError }}
-        </p>
-        <DialogFooter>
-          <Button
-            v-if="!readonly && !packageName"
-            type="button"
-            variant="link"
-            class="underline sm:mr-auto"
-            :disabled="applyingSettings || saving || archivingFlow"
-            @click="archiveFlow"
-          >
-            <Archive aria-hidden="true" />
-            Archive flow
-          </Button>
-          <Button
-            variant="ghost"
-            :disabled="applyingSettings || archivingFlow"
-            @click="showSettings = false"
-          >
-            Cancel
-          </Button>
-          <Button
-            :disabled="applyingSettings || archivingFlow"
-            @click="applySettings"
-          >
-            Apply settings
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button
+              v-if="!readonly && !packageName"
+              type="button"
+              variant="link"
+              class="underline sm:mr-auto"
+              :disabled="applyingSettings || saving || archivingFlow"
+              @click="archiveFlow"
+            >
+              <Archive aria-hidden="true" />
+              Archive flow
+            </Button>
+            <Button
+              variant="ghost"
+              :disabled="applyingSettings || archivingFlow"
+              @click="showSettings = false"
+            >
+              Cancel
+            </Button>
+            <Button
+              :disabled="applyingSettings || archivingFlow"
+              @click="applySettings"
+            >
+              Apply settings
+            </Button>
+          </DialogFooter>
+        </template>
       </DialogContent>
     </Dialog>
 

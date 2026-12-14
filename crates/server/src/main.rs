@@ -95,6 +95,23 @@ enum Command {
         retention_days: Option<i32>,
         #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
         max_runs_per_flow: Option<i32>,
+        /// Explicitly switch this legacy tenant to the split policy.
+        #[arg(long)]
+        adopt: bool,
+        #[arg(long)]
+        success_days: Option<String>,
+        #[arg(long)]
+        failure_days: Option<String>,
+        #[arg(long)]
+        success_count: Option<String>,
+        #[arg(long)]
+        failure_count: Option<String>,
+        #[arg(long)]
+        revisions: Option<String>,
+        #[arg(long)]
+        flow_mb: Option<String>,
+        #[arg(long)]
+        tenant_gb: Option<String>,
     },
     /// Limit concurrently running jobs for a tenant. Zero removes the limit.
     Concurrency {
@@ -380,10 +397,61 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             policy,
             retention_days,
             max_runs_per_flow,
+            adopt,
+            success_days,
+            failure_days,
+            success_count,
+            failure_count,
+            revisions,
+            flow_mb,
+            tenant_gb,
         }) => {
             let id = wormation_db::users::tenant_by_slug(&pool, &tenant)
                 .await?
                 .with_context(|| format!("tenant `{tenant}` does not exist"))?;
+            use wormation_app::history;
+            let mut limits = history::read(
+                &pool,
+                id,
+                history::Query {
+                    flow_id: None,
+                    offset: 0,
+                },
+            )
+            .await?;
+            let changes: history::Limits = [
+                ("successDays", success_days),
+                ("failureDays", failure_days),
+                ("successCount", success_count),
+                ("failureCount", failure_count),
+                ("revisions", revisions),
+                ("flowMB", flow_mb),
+                ("tenantGB", tenant_gb),
+            ]
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| (k.into(), v)))
+            .collect();
+            if (retention_days.is_some() || max_runs_per_flow.is_some())
+                && (!limits.legacy || adopt || !changes.is_empty())
+            {
+                bail!(
+                    "legacy flags require a legacy tenant and cannot be combined with split retention"
+                );
+            }
+            if adopt || !changes.is_empty() {
+                limits = history::update(
+                    &pool,
+                    id,
+                    None,
+                    history::Update {
+                        flow_id: None,
+                        revision: limits.revision,
+                        adopt,
+                        changes,
+                    },
+                )
+                .await?;
+            }
             let settings =
                 if policy.is_some() || retention_days.is_some() || max_runs_per_flow.is_some() {
                     retention::set_tenant_settings(
@@ -399,6 +467,14 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                         .await?
                         .context("tenant no longer exists")?
                 };
+            if !limits.legacy {
+                println!(
+                    "{tenant}: policy={}, retention={:?}",
+                    settings.data_policy.as_str(),
+                    limits.effective
+                );
+                return Ok(());
+            }
             println!(
                 "{tenant}: policy={}, retention_days={}, max_runs_per_flow={}",
                 settings.data_policy.as_str(),
@@ -723,6 +799,11 @@ async fn prune_execution_history(pool: PgPool) {
                     break;
                 }
             }
+        }
+        match retention::prune_revisions(&pool).await {
+            Ok(Some(count)) if count > 0 => tracing::info!(count, "expired flow revisions"),
+            Err(err) => tracing::warn!(%err,"pruning flow revisions failed"),
+            _ => {}
         }
         if let Err(err) = wormation_db::packages::prune_tests(&pool, 20).await {
             tracing::warn!(%err, "pruning expired package draft snapshots failed");

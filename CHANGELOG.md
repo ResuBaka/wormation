@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Set separate retention limits for successful and failed executions, saved revisions and snapshot storage. Automatic cleanup preserves execution statistics for the lifetime of the flow.
 - Pin built-in node behavior after a coordinated cutover. Preview draft upgrades, audit references and worker support with `node-versions`, and choose count-only logging with Log v2.
 - Publish Rust, JavaScript and Python starter plugins as verified GitHub Release assets with `wormation/plugin-release-action`.
 

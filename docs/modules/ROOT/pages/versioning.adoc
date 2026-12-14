@@ -22,6 +22,15 @@ with its first publication. Updating an existing flow writes a draft; use
 production controls. In MCP, use `publish_flow` with the reviewed version numbers.
 `activate_flow` can publish and enable a newly created flow on first activation.
 
+== Retention of saved versions
+
+*Version history* shows the effective revision limit. *Flow settings →
+Retention* changes it independently of the saved graph. The newest revisions,
+the draft and the current publication remain available. Restoring creates a
+new draft; version numbers are never reused. Older runs can still display
+the number of an expired revision and execute from their own snapshot.
+See xref:execution-data.adoc[Execution data] for inheritance and cleanup.
+
 == Node behavior versions
 
 When versioned writes are enabled, new built-in nodes select the latest supported

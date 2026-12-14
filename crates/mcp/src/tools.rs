@@ -2797,7 +2797,55 @@ impl Mcp {
     }
 
     #[tool(
-        description = "List retained executions across the active tenant, newest first. Filter by flow, status, run source or creation time. Returns trigger nodes and, on the first page, statistics for all matches.",
+        description = "Get retention defaults, overrides, effective limits and estimated snapshot bytes. Omit flow_id for admin tenant usage, paged by offset in groups of 20.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_retention(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<wormation_app::history::Query>,
+    ) -> Tool {
+        let id = tenant(
+            &parts,
+            if input.flow_id.is_some() {
+                Scope::FlowsRead
+            } else {
+                Scope::Admin
+            },
+        )?;
+        output(json!(
+            wormation_app::history::read(&self.pool, id, input)
+                .await
+                .map_err(app_error)?
+        ))
+    }
+
+    #[tool(
+        description = "Change retention using the revision from get_retention. Shortening a limit permanently removes history on subsequent cleanup. Legacy tenants must explicitly adopt.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn update_retention(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<wormation_app::history::Update>,
+    ) -> Tool {
+        let id = tenant(
+            &parts,
+            if input.flow_id.is_some() {
+                Scope::FlowsWrite
+            } else {
+                Scope::Admin
+            },
+        )?;
+        output(json!(
+            wormation_app::history::update(&self.pool, id, actor(&parts), input)
+                .await
+                .map_err(app_error)?
+        ))
+    }
+
+    #[tool(
+        description = "List available execution snapshots, newest first. Filter by flow, status, run source or creation time. First-page statistics include expired executions and report UTC resolution.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_executions(

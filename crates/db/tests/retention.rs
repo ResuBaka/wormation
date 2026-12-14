@@ -43,6 +43,126 @@ async fn seed(pool: &PgPool, tenant: Uuid, flow: Uuid, mode: queue::RunMode) -> 
     .unwrap()
 }
 
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn budgets_remeasure_payloads_and_evict_in_order(pool: PgPool) {
+    let a = flow(&pool, TENANT, None).await;
+    let b = flow(&pool, TENANT, None).await;
+    sqlx::query("UPDATE tenant_settings SET legacy_history=false,history_limits='{\"flowMB\":1,\"tenantGB\":1}' WHERE tenant_id=$1")
+        .bind(TENANT).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE flows SET history_limits='{\"flowMB\":null}' WHERE tenant_id=$1 AND id=$2")
+        .bind(TENANT)
+        .bind(b)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let insert = |id: Uuid, age: i32| {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO runs(tenant_id,flow_id,trigger,definition,status,created_at,finished_at)
+        VALUES ($1,$2,'test','{}','succeeded',now()-make_interval(hours=>$3),now()) RETURNING id",
+        )
+        .bind(TENANT)
+        .bind(id)
+        .bind(age)
+        .fetch_one(&pool)
+    };
+    let oversized = insert(a, 2).await.unwrap();
+    let exact = insert(a, 1).await.unwrap();
+    let oldest = insert(b, 4).await.unwrap();
+    assert_eq!(retention::prune(&pool).await.unwrap(), Some(0));
+    sqlx::query("INSERT INTO binary_objects(tenant_id,id,run_id,size)
+        SELECT tenant_id,gen_random_uuid(),id,CASE WHEN id=$2 THEN 1000001 ELSE 1000000-snapshot_bytes END
+        FROM runs WHERE tenant_id=$1 AND id IN ($2,$3)").bind(TENANT).bind(oversized).bind(exact).execute(&pool).await.unwrap();
+    assert_eq!(retention::prune(&pool).await.unwrap(), Some(1));
+    assert!(
+        runs::status(&pool, TENANT, oversized)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let bytes: i64 =
+        sqlx::query_scalar("SELECT bytes FROM snapshot_usage WHERE tenant_id=$1 AND flow_id=$2")
+            .bind(TENANT)
+            .bind(a)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(bytes, 1_000_000);
+    let newest = insert(b, 0).await.unwrap();
+    sqlx::query(
+        "INSERT INTO binary_objects(tenant_id,id,run_id,size)
+        SELECT $1,gen_random_uuid(),$2,62500000 FROM generate_series(1,16)",
+    )
+    .bind(TENANT)
+    .bind(newest)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM runs WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        .bind(TENANT)
+        .bind(newest)
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    assert_eq!(retention::prune(&pool).await.unwrap(), Some(0));
+    lock.rollback().await.unwrap();
+    assert_eq!(retention::prune(&pool).await.unwrap(), Some(3));
+    assert!(runs::status(&pool, TENANT, oldest).await.unwrap().is_none());
+    assert_eq!(retention::prune(&pool).await.unwrap(), Some(0));
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn revision_backlog_skips_locked_flows_and_keeps_queued_definition(pool: PgPool) {
+    let id = flow(&pool, TENANT, None).await;
+    let queued = seed(&pool, TENANT, id, queue::RunMode::Trigger).await;
+    sqlx::query("UPDATE tenant_settings SET legacy_history=false,history_limits='{\"revisions\":1}' WHERE tenant_id=$1")
+        .bind(TENANT).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO flow_versions(tenant_id,flow_id,version,name,definition,settings)
+        SELECT tenant_id,id,n,name,definition,settings FROM flows CROSS JOIN generate_series(2,1004)n WHERE tenant_id=$1 AND id=$2")
+        .bind(TENANT).bind(id).execute(&pool).await.unwrap();
+    sqlx::query(
+        "UPDATE flows SET draft_version=1004,published_version=1003 WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(TENANT)
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM flows WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        .bind(TENANT)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(retention::prune_revisions(&pool).await.unwrap(), Some(0));
+    tx.commit().await.unwrap();
+    let (a, b) = tokio::join!(
+        retention::prune_revisions(&pool),
+        retention::prune_revisions(&pool)
+    );
+    let removed = a.unwrap().unwrap_or_default() + b.unwrap().unwrap_or_default();
+    assert_eq!(
+        removed + retention::prune_revisions(&pool).await.unwrap().unwrap(),
+        1002
+    );
+    let claimed = queue::claim_next(&pool, "new").await.unwrap().unwrap();
+    assert_eq!(claimed.id, queued);
+    queue::finish(&pool, claimed.claim(), RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+    let version: i64 =
+        sqlx::query_scalar("SELECT flow_version FROM runs WHERE tenant_id=$1 AND id=$2")
+            .bind(TENANT)
+            .bind(queued)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(version, 1);
+}
+
 async fn save_output(pool: &PgPool, run: Uuid) -> queue::Claim {
     let claimed = queue::claim_next(pool, "retention-test")
         .await
@@ -194,6 +314,15 @@ async fn prunes_oldest_in_batches_and_leaves_active_runs(pool: PgPool) {
     assert_eq!(retention::prune(&pool).await.unwrap(), None);
     leader.rollback().await.unwrap();
 
+    sqlx::query("ALTER TABLE execution_facts ADD CONSTRAINT fail_recording CHECK (false)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(retention::prune(&pool).await.is_err());
+    sqlx::query("ALTER TABLE execution_facts DROP CONSTRAINT fail_recording")
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(retention::prune(&pool).await.unwrap(), Some(1000));
     let (active, completed, expired): (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE finished_at IS NULL),

@@ -11,7 +11,7 @@ import { adminSettingsPath, adminSettingsSections, navigation, visibleAdminSetti
 const viewerLinks = ['/flows', '/library', '/tables']
 const operatorLinks = [...viewerLinks, '/chat', '/executions', '/approvals']
 const editorLinks = [...operatorLinks, '/credentials', '/environments']
-const tenantSections = ['team', 'tenant-profile', 'plugins', 'environment-variables', 'git-sync', 'workflow-endpoints', 'flow-assistant', 'oauth-apps', 'secret-managers']
+const tenantSections = ['team', 'tenant-profile', 'retention', 'plugins', 'environment-variables', 'git-sync', 'workflow-endpoints', 'flow-assistant', 'oauth-apps', 'secret-managers']
 const installationSections = ['authentication', 'system', 'changelog', 'workers', 'tenants', 'deployment-environment', 'appearance']
 
 describe('role-aware navigation', () => {

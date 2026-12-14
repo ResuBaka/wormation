@@ -5,6 +5,7 @@ import { toast } from 'vue-sonner'
 import JsonView from '@/components/JsonView.vue'
 import { formatJson } from '@/lib/jsonHighlight'
 import { errorMessage, versionClient } from '@/api/client'
+import RetentionPolicy from '@/components/RetentionPolicy.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import SimpleSelect from '@/components/SimpleSelect.vue'
@@ -87,7 +88,9 @@ watch([open, source, target], async ([shown, fromVersion, toVersion], _, cleanup
     const value = await versionClient.compareVersions({ flowId: props.flowId, fromVersion, toVersion }, { signal: request.signal })
     if (!request.signal.aborted) diff.value = value
   } catch (cause) {
-    if (!request.signal.aborted) error.value = errorMessage(cause)
+    if (!request.signal.aborted) {
+      error.value = `${errorMessage(cause)} Refresh history if this revision has expired.`
+    }
   } finally {
     if (!request.signal.aborted) comparing.value = false
   }
@@ -111,7 +114,7 @@ async function apply() {
     }
     open.value = false
   } catch (cause) {
-    error.value = errorMessage(cause)
+    error.value = `${errorMessage(cause)} Refresh history if this revision has expired.`
   } finally {
     saving.value = false
   }
@@ -134,6 +137,17 @@ async function apply() {
         v-if="mode === 'history'"
         class="space-y-2"
       >
+        <RetentionPolicy
+          :flow-id="flowId"
+          compact
+        />
+        <Button
+          v-if="error"
+          variant="outline"
+          @click="selected = undefined; error = ''; load(0n)"
+        >
+          Refresh history
+        </Button>
         <SimpleSelect
           v-model="selected"
           aria-label="Version to compare"

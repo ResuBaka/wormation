@@ -11,12 +11,22 @@ The trigger node is taken from the graph the run executed, so later edits do not
 name in the overview. The source describes how the run started, such as a webhook or schedule.
 Older runs with no recorded node show *Unknown trigger node*.
 
-The summary covers all retained executions matching the filters, including runs on later pages.
+*All matching executions* includes expired snapshots and runs on later pages.
+*Available snapshots* lists only executions whose details still exist.
 Success rate divides succeeded runs by succeeded plus failed runs. Average elapsed duration
 uses finished runs that started, including any time they spent waiting after start.
 Subflow runs and explicit retries each count as separate executions. Worker attempts on the same
-run count once. Deletion or pruning removes runs from the next refresh; discarding node data
-does not.
+run count once. Explicit deletion removes a run from the summary. Automatic
+expiry preserves statistics without keeping inputs, errors or outputs. Archived
+flows keep their statistics until permanent deletion. Previously deleted
+history cannot be reconstructed.
+
+Expired executions retain individual timing facts for 30 days from creation.
+Cleanup combines complete UTC hours after 30 days and complete UTC days after
+365 days. Late expirations join existing buckets. The effective range expands
+outward to include whole matching buckets at the endpoints. Use the returned
+bounds and cursor on subsequent pages. Duration averages weight every non-null
+duration equally, including those in older buckets.
 
 API clients can use `RunService.ListExecutions` or the MCP tool `list_executions` with `runs:read`.
 Use the returned cursor with the same filters to read the next page.
@@ -41,7 +51,32 @@ A run's policy is saved when it is queued. Changing the flow or tenant policy af
 
 == Retention and deletion
 
-By default, Wormation retains completed runs for up to 14 days after completion and keeps at most 10,000 completed runs per flow.
+Before upgrading, stop all old pruning replicas. Resume automatic cleanup only
+with statistics-aware servers. An older pruning process deletes history without
+recording statistics.
+
+Existing tenants keep their previous combined limit (normally 14 days and
+10,000 completed runs per flow) and unlimited revisions. In *Admin settings →
+Current tenant → Retention*, review the proposed values, then choose *Adopt
+recommended limits* or edit and confirm. New tenants start with these defaults:
+
+* Success: 7 days or 100 snapshots per flow.
+* Failure and cancellation together: 30 days or 100 snapshots per flow.
+* 20 saved revisions per flow, plus the current publication if older.
+* No storage budgets.
+
+The first applicable limit wins. Age is measured from completion; counts
+keep the newest by creation time. *Flow settings → Retention* can override
+each field separately. *Use tenant default* restores inheritance. Changes
+apply at cleanup, including to existing snapshots. Increasing a limit never
+restores deleted data.
+
+Optional budgets apply after age and count: per flow first, then across the
+tenant, oldest snapshots first across outcomes. A tenant cap also applies
+when the flow budget is off. Estimated sizes use decimal MB and GB and include
+the definition, payloads, outputs, trace data and run-owned binaries, excluding
+indexes, WAL, shared assets, revisions and statistics. The usage list shows
+coverage. Budgets wait until measurement completes and do not block new runs.
 The server prunes eligible history in batches of 1,000. Queued, running, and waiting runs are not pruned.
 Protecting an active run from pruning does not protect it from deletion of the entire flow.
 
@@ -56,9 +91,18 @@ Run the server CLI with database access to view or change a tenant's default set
 ----
 just server execution-data --tenant default
 just server execution-data --tenant default --policy on-error --retention-days 14 --max-runs-per-flow 10000
+just server execution-data --tenant default --adopt --success-days 30 --success-count 100 --revisions 5
+just server execution-data --tenant default --failure-days 30 --failure-count 100 --flow-mb 100 --tenant-gb 20
 ----
 
 The policy values are `full`, `on-error`, and `none`. Pass only the settings to change.
+Use `--retention-days` and `--max-runs-per-flow` only before adoption. Omit
+`--adopt` for new tenants and after adoption. Use `off` for budgets, `unlimited`
+for revisions or `inherit` to reset. Days range from 1 to 3650.
+The `VersionService.GetRetention` and `UpdateRetention` RPCs and MCP
+`get_retention` and `update_retention` tools accept an optional flow ID.
+Reads return the revision required for updates. Omit the flow ID for tenant
+administration. Flow writes require editor access.
 
 == Measured storage impact
 

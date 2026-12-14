@@ -313,6 +313,34 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     let writer_client = ().serve(transport(writer.clone())).await.unwrap();
     let reader_client = ().serve(transport(reader)).await.unwrap();
     let admin_client = ().serve(transport(admin)).await.unwrap();
+    let policy = admin_client
+        .call_tool(tool("get_retention", json!({})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(policy["legacy"], true);
+    let adopt = json!({"revision":policy["revision"],"adopt":true,"changes":{"successDays":"30"}});
+    assert!(
+        reader_client
+            .call_tool(tool("update_retention", adopt.clone()))
+            .await
+            .is_err()
+    );
+    let changed = admin_client
+        .call_tool(tool("update_retention", adopt.clone()))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(changed["effective"]["successDays"], "30");
+    assert_eq!(changed["effective"]["failureCount"], "100");
+    assert!(
+        admin_client
+            .call_tool(tool("update_retention", adopt))
+            .await
+            .is_err()
+    );
     let draft = json!({"operation":"save","name":"support","description":"Handle support tickets",
         "instructions":"Look up the order.","aliases":["lookup"]});
     assert!(

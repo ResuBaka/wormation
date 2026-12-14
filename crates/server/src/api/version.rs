@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::types::Json;
 use tonic::{Request, Response, Status};
-use wormation_app::{bundles, environments, flows, git, version_diff};
+use wormation_app::{bundles, environments, flows, git, history, version_diff};
 use wormation_auth::Scope;
 use wormation_credentials::Address;
 use wormation_db::{credentials, environments as variable_store, git_sync, versions};
@@ -16,6 +16,35 @@ use super::{
 use crate::{AppState, auth};
 
 pub struct VersionApi(pub AppState);
+
+fn policy_pb(policy: history::Policy) -> pb::RetentionPolicy {
+    pb::RetentionPolicy {
+        name: policy.name,
+        revision: policy.revision,
+        legacy: policy.legacy,
+        legacy_days: policy.legacy_days,
+        legacy_count: policy.legacy_count,
+        defaults: policy.defaults.into_iter().collect(),
+        overrides: policy.overrides.into_iter().collect(),
+        effective: policy.effective.into_iter().collect(),
+        snapshots: policy.snapshots,
+        measured: policy.measured,
+        bytes: policy.bytes,
+        more: policy.more,
+        usage: policy
+            .usage
+            .into_iter()
+            .map(|u| pb::RetentionUsage {
+                flow_id: u.flow_id.to_string(),
+                name: u.name,
+                snapshots: u.snapshots,
+                measured: u.measured,
+                bytes: u.bytes,
+                flow_mb: u.flow_mb,
+            })
+            .collect(),
+    }
+}
 
 fn field(change: version_diff::Field) -> pb::VersionFieldChange {
     pb::VersionFieldChange {
@@ -49,6 +78,68 @@ fn job_pb(job: git_sync::Job) -> pb::GitSyncJob {
 
 #[tonic::async_trait]
 impl VersionService for VersionApi {
+    async fn get_retention(
+        &self,
+        req: Request<pb::GetRetentionRequest>,
+    ) -> Result<Response<pb::GetRetentionResponse>, Status> {
+        let input = req.get_ref();
+        let flow_id = input.flow_id.as_deref().map(parse_id).transpose()?;
+        let principal = auth::require_scope(
+            &req,
+            if flow_id.is_some() {
+                Scope::FlowsRead
+            } else {
+                Scope::Admin
+            },
+        )?;
+        let policy = history::read(
+            &self.0.pool,
+            principal.tenant_id,
+            history::Query {
+                flow_id,
+                offset: input.offset,
+            },
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::GetRetentionResponse {
+            policy: Some(policy_pb(policy)),
+        }))
+    }
+
+    async fn update_retention(
+        &self,
+        req: Request<pb::UpdateRetentionRequest>,
+    ) -> Result<Response<pb::UpdateRetentionResponse>, Status> {
+        let flow_id = req.get_ref().flow_id.as_deref().map(parse_id).transpose()?;
+        let principal = auth::require_scope(
+            &req,
+            if flow_id.is_some() {
+                Scope::FlowsWrite
+            } else {
+                Scope::Admin
+            },
+        )?
+        .clone();
+        let input = req.into_inner();
+        let policy = history::update(
+            &self.0.pool,
+            principal.tenant_id,
+            principal.user_id,
+            history::Update {
+                flow_id,
+                revision: input.revision,
+                changes: input.changes.into_iter().collect(),
+                adopt: input.adopt,
+            },
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::UpdateRetentionResponse {
+            policy: Some(policy_pb(policy)),
+        }))
+    }
+
     async fn list_versions(
         &self,
         req: Request<pb::ListVersionsRequest>,

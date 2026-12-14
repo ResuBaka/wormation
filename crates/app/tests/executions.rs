@@ -459,6 +459,196 @@ async fn execution_overview_filters_pages_and_summarizes_retained_runs(pool: PgP
     .unwrap();
     assert_eq!(retention::prune(&pool).await.unwrap(), Some(1));
     let fresh = list_executions(&pool, TENANT, request()).await.unwrap();
-    assert_eq!(fresh.summary.unwrap().total, 5);
+    let stats = fresh.summary.unwrap();
+    assert_eq!((stats.total, stats.expired), (6, 1));
     assert_eq!(fresh.executions.len(), 5);
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn split_limits_and_revision_expiry_do_not_erase_history(pool: PgPool) {
+    use wormation_app::history::{Query, Update, read, update};
+    let flow = save_flow(&pool, TENANT, "orders").await;
+    let get = |flow_id| read(&pool, TENANT, Query { flow_id, offset: 0 });
+    let initial = get(None).await.unwrap();
+    assert!(initial.legacy);
+    let other: Uuid =
+        sqlx::query_scalar("INSERT INTO tenants(slug,name) VALUES ('fresh','Fresh') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let fresh = read(
+        &pool,
+        other,
+        Query {
+            flow_id: None,
+            offset: 0,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!fresh.legacy);
+    assert_eq!(fresh.effective["successDays"], "7");
+    assert!(
+        read(
+            &pool,
+            other,
+            Query {
+                flow_id: Some(flow),
+                offset: 0
+            }
+        )
+        .await
+        .is_err()
+    );
+    let change = |flow_id, revision: String, adopt, key: &str, value: &str| {
+        update(
+            &pool,
+            TENANT,
+            None,
+            Update {
+                flow_id,
+                revision,
+                adopt,
+                changes: [(key.to_owned(), value.to_owned())].into(),
+            },
+        )
+    };
+    for bad in ["0", "-1", "3651", "1.5", "2147483648"] {
+        assert!(
+            change(None, initial.revision.clone(), true, "failureDays", bad)
+                .await
+                .is_err()
+        );
+    }
+    let adopted = change(None, initial.revision.clone(), true, "revisions", "3")
+        .await
+        .unwrap();
+    assert!(!adopted.legacy);
+    assert!(
+        change(None, initial.revision, false, "successCount", "2")
+            .await
+            .is_err()
+    );
+    let current = get(Some(flow)).await.unwrap();
+    let extended = change(Some(flow), current.revision, false, "successDays", "90")
+        .await
+        .unwrap();
+    assert_eq!(extended.overrides.len(), 1);
+    assert_eq!(extended.effective["revisions"], "3");
+    change(
+        Some(flow),
+        extended.revision,
+        false,
+        "successDays",
+        "inherit",
+    )
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO flow_versions(tenant_id,flow_id,version,name,definition,settings)
+        SELECT tenant_id,id,n,name,definition,settings FROM flows CROSS JOIN generate_series(2,12)n WHERE tenant_id=$1 AND id=$2")
+        .bind(TENANT).bind(flow).execute(&pool).await.unwrap();
+    sqlx::query(
+        "UPDATE flows SET published_version=4,draft_version=12 WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(TENANT)
+    .bind(flow)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO runs(tenant_id,flow_id,trigger,definition,status,flow_version,finished_at)
+        SELECT $1,$2,'test','{}',CASE WHEN n<=101 THEN 'succeeded' WHEN n<=181 THEN 'failed' ELSE 'cancelled' END::run_status,2,now()
+        FROM generate_series(1,202)n").bind(TENANT).bind(flow).execute(&pool).await.unwrap();
+    assert_eq!(retention::prune_revisions(&pool).await.unwrap(), Some(8));
+    let versions: Vec<i64> = sqlx::query_scalar(
+        "SELECT version FROM flow_versions WHERE tenant_id=$1 AND flow_id=$2 ORDER BY version",
+    )
+    .bind(TENANT)
+    .bind(flow)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(versions, [4, 10, 11, 12]);
+    assert_eq!(retention::prune(&pool).await.unwrap(), Some(2));
+    let usage = get(None).await.unwrap();
+    assert_eq!(
+        (usage.snapshots, usage.measured, usage.usage.len()),
+        (200, 200, 1)
+    );
+    assert!(usage.bytes > 0);
+    for (days, count) in [(8, 100), (31, 100)] {
+        sqlx::query("UPDATE runs SET finished_at=now()-make_interval(days=>$3) WHERE tenant_id=$1 AND flow_id=$2 AND flow_version=2")
+            .bind(TENANT).bind(flow).bind(days).execute(&pool).await.unwrap();
+        assert_eq!(retention::prune(&pool).await.unwrap(), Some(count));
+    }
+    let facts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM execution_facts WHERE tenant_id=$1 AND flow_id=$2",
+    )
+    .bind(TENANT)
+    .bind(flow)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(facts, 202);
+    assert!(flows::delete(&pool, TENANT, flow).await.unwrap());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM execution_facts WHERE tenant_id=$1")
+            .bind(TENANT)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn late_facts_merge_with_utc_buckets_and_expand_only_matching_bounds(pool: PgPool) {
+    let flow = save_flow(&pool, TENANT, "facts").await;
+    let add = |us: Option<i64>| {
+        sqlx::query("INSERT INTO execution_facts VALUES($1,gen_random_uuid(),$2,'2025-01-01 11:52Z','manual','succeeded',$3)")
+        .bind(TENANT).bind(flow).bind(us).execute(&pool)
+    };
+    let compact = |at: &str| {
+        sqlx::query("SELECT compact_execution_history($1::text::timestamptz,1000)")
+            .bind(at.to_owned())
+            .execute(&pool)
+    };
+    add(Some(1000000)).await.unwrap();
+    add(None).await.unwrap();
+    compact("2025-01-31 11:59Z").await.unwrap();
+    let mut filter = runs::ExecutionFilter {
+        tenant: TENANT,
+        flow: Some(flow),
+        source: Some("manual"),
+        status: None,
+        from: "2025-01-01T11:51:00Z".parse().unwrap(),
+        to: "2025-01-01T11:55:00Z".parse().unwrap(),
+    };
+    for (at, resolution, expected) in [
+        ("2025-01-31 11:59Z", "exact", 1.),
+        ("2025-01-31 12:00Z", "hour", 2.),
+        ("2026-01-02 00:00Z", "day", 3.),
+    ] {
+        if resolution == "hour" {
+            add(Some(3000000)).await.unwrap();
+        }
+        if resolution == "day" {
+            add(Some(5000000)).await.unwrap();
+        }
+        compact(at).await.unwrap();
+        let (rows, stats) = runs::execution_page(&pool, &mut filter, None, 5)
+            .await
+            .unwrap();
+        assert!(rows.is_empty());
+        let stats = stats.unwrap();
+        assert_eq!(stats.resolution, resolution);
+        assert_eq!(stats.average_elapsed_seconds, Some(expected));
+        assert_eq!(stats.success_rate, Some(1.));
+        assert_eq!(stats.total, stats.expired);
+    }
+    assert_eq!(filter.to - filter.from, chrono::TimeDelta::days(1));
+    let bucket:(i64,i64,i64,i64)=sqlx::query_as("SELECT executions,samples,min_us,max_us FROM execution_buckets WHERE tenant_id=$1 AND flow_id=$2 AND resolution='day'")
+        .bind(TENANT).bind(flow).fetch_one(&pool).await.unwrap();
+    assert_eq!(bucket, (4, 3, 1000000, 5000000));
 }

@@ -600,7 +600,7 @@ pub async fn list_executions(
             ));
         }
     };
-    let window = cursor
+    let mut window = cursor
         .as_ref()
         .map(|cursor| cursor.window)
         .or(requested)
@@ -611,7 +611,8 @@ pub async fn list_executions(
                 to,
             }
         });
-    if window.from >= window.to || window.to - window.from > TimeDelta::days(31) {
+    let max_days = if cursor.is_some() { 33 } else { 31 };
+    if window.from >= window.to || window.to - window.from > TimeDelta::days(max_days) {
         return Err(Error::Invalid(
             "execution range must be positive and no longer than 31 days".into(),
         ));
@@ -631,7 +632,7 @@ pub async fn list_executions(
     } else {
         input.limit.min(100)
     };
-    let filter = store::ExecutionFilter {
+    let mut filter = store::ExecutionFilter {
         tenant,
         from: window.from,
         to: window.to,
@@ -641,11 +642,13 @@ pub async fn list_executions(
     };
     let (mut executions, summary) = store::execution_page(
         pool,
-        &filter,
+        &mut filter,
         cursor.map(|cursor| cursor.before),
         i64::from(limit) + 1,
     )
     .await?;
+    window.from = filter.from;
+    window.to = filter.to;
     let next_cursor = if executions.len() > limit as usize {
         executions.pop();
         executions.last().map(|row| {

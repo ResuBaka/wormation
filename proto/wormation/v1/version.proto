@@ -5,6 +5,8 @@ package wormation.v1;
 import "wormation/v1/flow.proto";
 
 service VersionService {
+  rpc GetRetention(GetRetentionRequest) returns (GetRetentionResponse);
+  rpc UpdateRetention(UpdateRetentionRequest) returns (UpdateRetentionResponse);
   rpc ListVersions(ListVersionsRequest) returns (ListVersionsResponse);
   rpc CompareVersions(CompareVersionsRequest) returns (CompareVersionsResponse);
   rpc RestoreVersion(RestoreVersionRequest) returns (RestoreVersionResponse);
@@ -21,6 +23,44 @@ service VersionService {
   rpc StartGitSync(StartGitSyncRequest) returns (StartGitSyncResponse);
   rpc GetGitSync(GetGitSyncRequest) returns (GetGitSyncResponse);
 }
+
+message GetRetentionRequest {
+  optional string flow_id = 1;
+  uint32 offset = 2;
+}
+message UpdateRetentionRequest {
+  optional string flow_id = 1;
+  string revision = 2;
+  // Only supplied keys change. Positive decimal, inherit, unlimited (revisions)
+  // or off (flowMB/tenantGB). Legacy tenants must adopt explicitly.
+  map<string,string> changes = 3;
+  bool adopt = 4;
+}
+message RetentionUsage {
+  string flow_id = 1;
+  string name = 2;
+  int64 snapshots = 3;
+  int64 measured = 4;
+  int64 bytes = 5;
+  string flow_mb = 6;
+}
+message RetentionPolicy {
+  string revision = 1;
+  bool legacy = 2;
+  int32 legacy_days = 3;
+  int32 legacy_count = 4;
+  map<string,string> defaults = 5;
+  map<string,string> overrides = 6;
+  map<string,string> effective = 7;
+  int64 snapshots = 8;
+  int64 measured = 9;
+  int64 bytes = 10;
+  repeated RetentionUsage usage = 11;
+  bool more = 12;
+  string name = 13;
+}
+message GetRetentionResponse { RetentionPolicy policy = 1; }
+message UpdateRetentionResponse { RetentionPolicy policy = 1; }
 
 message VersionEntry {
   int64 version = 1;

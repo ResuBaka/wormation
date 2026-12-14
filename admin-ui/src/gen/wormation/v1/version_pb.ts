@@ -12,7 +12,217 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file wormation/v1/version.proto.
  */
 export const file_wormation_v1_version: GenFile = /*@__PURE__*/
-  fileDesc("Chp3b3JtYXRpb24vdjEvdmVyc2lvbi5wcm90bxIMd29ybWF0aW9uLnYxImUKDFZlcnNpb25FbnRyeRIPCgd2ZXJzaW9uGAEgASgDEgwKBG5hbWUYAiABKAkSEQoJYXV0aG9yX2lkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSEgoKY3JlYXRlZF9hdBgFIAEoCSJFChNMaXN0VmVyc2lvbnNSZXF1ZXN0Eg8KB2Zsb3dfaWQYASABKAkSDgoGYmVmb3JlGAIgASgDEg0KBWxpbWl0GAMgASgNIlkKFExpc3RWZXJzaW9uc1Jlc3BvbnNlEiwKCHZlcnNpb25zGAEgAygLMhoud29ybWF0aW9uLnYxLlZlcnNpb25FbnRyeRITCgtuZXh0X2JlZm9yZRgCIAEoAyJTChZDb21wYXJlVmVyc2lvbnNSZXF1ZXN0Eg8KB2Zsb3dfaWQYASABKAkSFAoMZnJvbV92ZXJzaW9uGAIgASgDEhIKCnRvX3ZlcnNpb24YAyABKAMixAIKF0NvbXBhcmVWZXJzaW9uc1Jlc3BvbnNlEhMKC2FkZGVkX25vZGVzGAEgAygJEhUKDXJlbW92ZWRfbm9kZXMYAiADKAkSNwoNY2hhbmdlZF9ub2RlcxgDIAMoCzIgLndvcm1hdGlvbi52MS5Ob2RlVmVyc2lvbkNoYW5nZXMSKwoLYWRkZWRfZWRnZXMYBCADKAsyFi53b3JtYXRpb24udjEuRmxvd0VkZ2USLQoNcmVtb3ZlZF9lZGdlcxgFIAMoCzIWLndvcm1hdGlvbi52MS5GbG93RWRnZRIwCgZmaWVsZHMYBiADKAsyIC53b3JtYXRpb24udjEuVmVyc2lvbkZpZWxkQ2hhbmdlEhoKEmVkZ2Vfb3JkZXJfY2hhbmdlZBgHIAEoCBIaChJub2RlX29yZGVyX2NoYW5nZWQYCCABKAgiTAoSVmVyc2lvbkZpZWxkQ2hhbmdlEg0KBWZpZWxkGAEgASgJEhMKC2JlZm9yZV9qc29uGAIgASgJEhIKCmFmdGVyX2pzb24YAyABKAkiVwoSTm9kZVZlcnNpb25DaGFuZ2VzEg8KB25vZGVfaWQYASABKAkSMAoGZmllbGRzGAIgAygLMiAud29ybWF0aW9uLnYxLlZlcnNpb25GaWVsZENoYW5nZSJZChVSZXN0b3JlVmVyc2lvblJlcXVlc3QSDwoHZmxvd19pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgDEh4KFmV4cGVjdGVkX2RyYWZ0X3ZlcnNpb24YAyABKAMiOgoWUmVzdG9yZVZlcnNpb25SZXNwb25zZRIgCgRmbG93GAEgASgLMhIud29ybWF0aW9uLnYxLkZsb3ciaQoSUHVibGlzaEZsb3dSZXF1ZXN0Eg8KB2Zsb3dfaWQYASABKAkSHgoWZXhwZWN0ZWRfZHJhZnRfdmVyc2lvbhgCIAEoAxIiChpleHBlY3RlZF9wdWJsaXNoZWRfdmVyc2lvbhgDIAEoAyI3ChNQdWJsaXNoRmxvd1Jlc3BvbnNlEiAKBGZsb3cYASABKAsyEi53b3JtYXRpb24udjEuRmxvdyJcChRTZXRGbG93QWN0aXZlUmVxdWVzdBIPCgdmbG93X2lkGAEgASgJEg8KB2VuYWJsZWQYAiABKAgSIgoaZXhwZWN0ZWRfcHVibGlzaGVkX3ZlcnNpb24YAyABKAMiOQoVU2V0Rmxvd0FjdGl2ZVJlc3BvbnNlEiAKBGZsb3cYASABKAsyEi53b3JtYXRpb24udjEuRmxvdyIZChdMaXN0RW52aXJvbm1lbnRzUmVxdWVzdCIpChhMaXN0RW52aXJvbm1lbnRzUmVzcG9uc2USDQoFbmFtZXMYASADKAkiKAoYQ3JlYXRlRW52aXJvbm1lbnRSZXF1ZXN0EgwKBG5hbWUYASABKAkiGwoZQ3JlYXRlRW52aXJvbm1lbnRSZXNwb25zZSJMChNFbnZpcm9ubWVudFZhcmlhYmxlEhMKC2Vudmlyb25tZW50GAEgASgJEgwKBG5hbWUYAiABKAkSEgoKdmFsdWVfanNvbhgDIAEoCSJAChRMaXN0VmFyaWFibGVzUmVxdWVzdBIYCgtlbnZpcm9ubWVudBgBIAEoCUgAiAEBQg4KDF9lbnZpcm9ubWVudCJNChVMaXN0VmFyaWFibGVzUmVzcG9uc2USNAoJdmFyaWFibGVzGAEgAygLMiEud29ybWF0aW9uLnYxLkVudmlyb25tZW50VmFyaWFibGUibgoSU2V0VmFyaWFibGVSZXF1ZXN0EjMKCHZhcmlhYmxlGAEgASgLMiEud29ybWF0aW9uLnYxLkVudmlyb25tZW50VmFyaWFibGUSDgoGcmVtb3ZlGAIgASgIEhMKC2NyZWF0ZV9vbmx5GAMgASgIIhUKE1NldFZhcmlhYmxlUmVzcG9uc2UiVQoTRXhwb3J0QnVuZGxlUmVxdWVzdBIQCghmbG93X2lkcxgBIAMoCRITCgtlbnZpcm9ubWVudBgCIAEoCRIXCg9wdWJsaXNoZWRfZmxlZXQYAyABKAgiKwoURXhwb3J0QnVuZGxlUmVzcG9uc2USEwoLYnVuZGxlX2pzb24YASABKAkiPwoTSW1wb3J0QnVuZGxlUmVxdWVzdBITCgtidW5kbGVfanNvbhgBIAEoCRITCgtlbnZpcm9ubWVudBgCIAEoCSIoChRJbXBvcnRCdW5kbGVSZXNwb25zZRIQCghmbG93X2lkcxgBIAMoCSJ4CglHaXRDb25maWcSFgoOcmVwb3NpdG9yeV91cmwYASABKAkSDgoGYnJhbmNoGAIgASgJEhUKDWNyZWRlbnRpYWxfaWQYAyABKAkSFwoPcHVzaF9vbl9wdWJsaXNoGAQgASgIEhMKC2Vudmlyb25tZW50GAUgASgJIhUKE0dldEdpdENvbmZpZ1JlcXVlc3QiawoUR2V0R2l0Q29uZmlnUmVzcG9uc2USJwoGY29uZmlnGAEgASgLMhcud29ybWF0aW9uLnYxLkdpdENvbmZpZxIqCghsYXN0X2pvYhgCIAEoCzIYLndvcm1hdGlvbi52MS5HaXRTeW5jSm9iIj8KFFNhdmVHaXRDb25maWdSZXF1ZXN0EicKBmNvbmZpZxgBIAEoCzIXLndvcm1hdGlvbi52MS5HaXRDb25maWciFwoVU2F2ZUdpdENvbmZpZ1Jlc3BvbnNlIkgKE1N0YXJ0R2l0U3luY1JlcXVlc3QSMQoJZGlyZWN0aW9uGAEgASgOMh4ud29ybWF0aW9uLnYxLkdpdFN5bmNEaXJlY3Rpb24iJgoUU3RhcnRHaXRTeW5jUmVzcG9uc2USDgoGam9iX2lkGAEgASgJIksKCkdpdFN5bmNKb2ISCgoCaWQYASABKAkSEQoJZGlyZWN0aW9uGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIOCgZyZXN1bHQYBCABKAkiIwoRR2V0R2l0U3luY1JlcXVlc3QSDgoGam9iX2lkGAEgASgJIjsKEkdldEdpdFN5bmNSZXNwb25zZRIlCgNqb2IYASABKAsyGC53b3JtYXRpb24udjEuR2l0U3luY0pvYipwChBHaXRTeW5jRGlyZWN0aW9uEiIKHkdJVF9TWU5DX0RJUkVDVElPTl9VTlNQRUNJRklFRBAAEhsKF0dJVF9TWU5DX0RJUkVDVElPTl9QVUxMEAESGwoXR0lUX1NZTkNfRElSRUNUSU9OX1BVU0gQAjLQCgoOVmVyc2lvblNlcnZpY2USVQoMTGlzdFZlcnNpb25zEiEud29ybWF0aW9uLnYxLkxpc3RWZXJzaW9uc1JlcXVlc3QaIi53b3JtYXRpb24udjEuTGlzdFZlcnNpb25zUmVzcG9uc2USXgoPQ29tcGFyZVZlcnNpb25zEiQud29ybWF0aW9uLnYxLkNvbXBhcmVWZXJzaW9uc1JlcXVlc3QaJS53b3JtYXRpb24udjEuQ29tcGFyZVZlcnNpb25zUmVzcG9uc2USWwoOUmVzdG9yZVZlcnNpb24SIy53b3JtYXRpb24udjEuUmVzdG9yZVZlcnNpb25SZXF1ZXN0GiQud29ybWF0aW9uLnYxLlJlc3RvcmVWZXJzaW9uUmVzcG9uc2USUgoLUHVibGlzaEZsb3cSIC53b3JtYXRpb24udjEuUHVibGlzaEZsb3dSZXF1ZXN0GiEud29ybWF0aW9uLnYxLlB1Ymxpc2hGbG93UmVzcG9uc2USWAoNU2V0Rmxvd0FjdGl2ZRIiLndvcm1hdGlvbi52MS5TZXRGbG93QWN0aXZlUmVxdWVzdBojLndvcm1hdGlvbi52MS5TZXRGbG93QWN0aXZlUmVzcG9uc2USYQoQTGlzdEVudmlyb25tZW50cxIlLndvcm1hdGlvbi52MS5MaXN0RW52aXJvbm1lbnRzUmVxdWVzdBomLndvcm1hdGlvbi52MS5MaXN0RW52aXJvbm1lbnRzUmVzcG9uc2USZAoRQ3JlYXRlRW52aXJvbm1lbnQSJi53b3JtYXRpb24udjEuQ3JlYXRlRW52aXJvbm1lbnRSZXF1ZXN0Gicud29ybWF0aW9uLnYxLkNyZWF0ZUVudmlyb25tZW50UmVzcG9uc2USWAoNTGlzdFZhcmlhYmxlcxIiLndvcm1hdGlvbi52MS5MaXN0VmFyaWFibGVzUmVxdWVzdBojLndvcm1hdGlvbi52MS5MaXN0VmFyaWFibGVzUmVzcG9uc2USUgoLU2V0VmFyaWFibGUSIC53b3JtYXRpb24udjEuU2V0VmFyaWFibGVSZXF1ZXN0GiEud29ybWF0aW9uLnYxLlNldFZhcmlhYmxlUmVzcG9uc2USVQoMRXhwb3J0QnVuZGxlEiEud29ybWF0aW9uLnYxLkV4cG9ydEJ1bmRsZVJlcXVlc3QaIi53b3JtYXRpb24udjEuRXhwb3J0QnVuZGxlUmVzcG9uc2USVQoMSW1wb3J0QnVuZGxlEiEud29ybWF0aW9uLnYxLkltcG9ydEJ1bmRsZVJlcXVlc3QaIi53b3JtYXRpb24udjEuSW1wb3J0QnVuZGxlUmVzcG9uc2USVQoMR2V0R2l0Q29uZmlnEiEud29ybWF0aW9uLnYxLkdldEdpdENvbmZpZ1JlcXVlc3QaIi53b3JtYXRpb24udjEuR2V0R2l0Q29uZmlnUmVzcG9uc2USWAoNU2F2ZUdpdENvbmZpZxIiLndvcm1hdGlvbi52MS5TYXZlR2l0Q29uZmlnUmVxdWVzdBojLndvcm1hdGlvbi52MS5TYXZlR2l0Q29uZmlnUmVzcG9uc2USVQoMU3RhcnRHaXRTeW5jEiEud29ybWF0aW9uLnYxLlN0YXJ0R2l0U3luY1JlcXVlc3QaIi53b3JtYXRpb24udjEuU3RhcnRHaXRTeW5jUmVzcG9uc2USTwoKR2V0R2l0U3luYxIfLndvcm1hdGlvbi52MS5HZXRHaXRTeW5jUmVxdWVzdBogLndvcm1hdGlvbi52MS5HZXRHaXRTeW5jUmVzcG9uc2ViBnByb3RvMw", [file_wormation_v1_flow]);
+  fileDesc("Chp3b3JtYXRpb24vdjEvdmVyc2lvbi5wcm90bxIMd29ybWF0aW9uLnYxIkcKE0dldFJldGVudGlvblJlcXVlc3QSFAoHZmxvd19pZBgBIAEoCUgAiAEBEg4KBm9mZnNldBgCIAEoDUIKCghfZmxvd19pZCLPAQoWVXBkYXRlUmV0ZW50aW9uUmVxdWVzdBIUCgdmbG93X2lkGAEgASgJSACIAQESEAoIcmV2aXNpb24YAiABKAkSQgoHY2hhbmdlcxgDIAMoCzIxLndvcm1hdGlvbi52MS5VcGRhdGVSZXRlbnRpb25SZXF1ZXN0LkNoYW5nZXNFbnRyeRINCgVhZG9wdBgEIAEoCBouCgxDaGFuZ2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4AUIKCghfZmxvd19pZCJ0Cg5SZXRlbnRpb25Vc2FnZRIPCgdmbG93X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJc25hcHNob3RzGAMgASgDEhAKCG1lYXN1cmVkGAQgASgDEg0KBWJ5dGVzGAUgASgDEg8KB2Zsb3dfbWIYBiABKAkisQQKD1JldGVudGlvblBvbGljeRIQCghyZXZpc2lvbhgBIAEoCRIOCgZsZWdhY3kYAiABKAgSEwoLbGVnYWN5X2RheXMYAyABKAUSFAoMbGVnYWN5X2NvdW50GAQgASgFEj0KCGRlZmF1bHRzGAUgAygLMisud29ybWF0aW9uLnYxLlJldGVudGlvblBvbGljeS5EZWZhdWx0c0VudHJ5Ej8KCW92ZXJyaWRlcxgGIAMoCzIsLndvcm1hdGlvbi52MS5SZXRlbnRpb25Qb2xpY3kuT3ZlcnJpZGVzRW50cnkSPwoJZWZmZWN0aXZlGAcgAygLMiwud29ybWF0aW9uLnYxLlJldGVudGlvblBvbGljeS5FZmZlY3RpdmVFbnRyeRIRCglzbmFwc2hvdHMYCCABKAMSEAoIbWVhc3VyZWQYCSABKAMSDQoFYnl0ZXMYCiABKAMSKwoFdXNhZ2UYCyADKAsyHC53b3JtYXRpb24udjEuUmV0ZW50aW9uVXNhZ2USDAoEbW9yZRgMIAEoCBIMCgRuYW1lGA0gASgJGi8KDURlZmF1bHRzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARowCg5PdmVycmlkZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjAKDkVmZmVjdGl2ZUVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiRQoUR2V0UmV0ZW50aW9uUmVzcG9uc2USLQoGcG9saWN5GAEgASgLMh0ud29ybWF0aW9uLnYxLlJldGVudGlvblBvbGljeSJIChdVcGRhdGVSZXRlbnRpb25SZXNwb25zZRItCgZwb2xpY3kYASABKAsyHS53b3JtYXRpb24udjEuUmV0ZW50aW9uUG9saWN5ImUKDFZlcnNpb25FbnRyeRIPCgd2ZXJzaW9uGAEgASgDEgwKBG5hbWUYAiABKAkSEQoJYXV0aG9yX2lkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSEgoKY3JlYXRlZF9hdBgFIAEoCSJFChNMaXN0VmVyc2lvbnNSZXF1ZXN0Eg8KB2Zsb3dfaWQYASABKAkSDgoGYmVmb3JlGAIgASgDEg0KBWxpbWl0GAMgASgNIlkKFExpc3RWZXJzaW9uc1Jlc3BvbnNlEiwKCHZlcnNpb25zGAEgAygLMhoud29ybWF0aW9uLnYxLlZlcnNpb25FbnRyeRITCgtuZXh0X2JlZm9yZRgCIAEoAyJTChZDb21wYXJlVmVyc2lvbnNSZXF1ZXN0Eg8KB2Zsb3dfaWQYASABKAkSFAoMZnJvbV92ZXJzaW9uGAIgASgDEhIKCnRvX3ZlcnNpb24YAyABKAMixAIKF0NvbXBhcmVWZXJzaW9uc1Jlc3BvbnNlEhMKC2FkZGVkX25vZGVzGAEgAygJEhUKDXJlbW92ZWRfbm9kZXMYAiADKAkSNwoNY2hhbmdlZF9ub2RlcxgDIAMoCzIgLndvcm1hdGlvbi52MS5Ob2RlVmVyc2lvbkNoYW5nZXMSKwoLYWRkZWRfZWRnZXMYBCADKAsyFi53b3JtYXRpb24udjEuRmxvd0VkZ2USLQoNcmVtb3ZlZF9lZGdlcxgFIAMoCzIWLndvcm1hdGlvbi52MS5GbG93RWRnZRIwCgZmaWVsZHMYBiADKAsyIC53b3JtYXRpb24udjEuVmVyc2lvbkZpZWxkQ2hhbmdlEhoKEmVkZ2Vfb3JkZXJfY2hhbmdlZBgHIAEoCBIaChJub2RlX29yZGVyX2NoYW5nZWQYCCABKAgiTAoSVmVyc2lvbkZpZWxkQ2hhbmdlEg0KBWZpZWxkGAEgASgJEhMKC2JlZm9yZV9qc29uGAIgASgJEhIKCmFmdGVyX2pzb24YAyABKAkiVwoSTm9kZVZlcnNpb25DaGFuZ2VzEg8KB25vZGVfaWQYASABKAkSMAoGZmllbGRzGAIgAygLMiAud29ybWF0aW9uLnYxLlZlcnNpb25GaWVsZENoYW5nZSJZChVSZXN0b3JlVmVyc2lvblJlcXVlc3QSDwoHZmxvd19pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgDEh4KFmV4cGVjdGVkX2RyYWZ0X3ZlcnNpb24YAyABKAMiOgoWUmVzdG9yZVZlcnNpb25SZXNwb25zZRIgCgRmbG93GAEgASgLMhIud29ybWF0aW9uLnYxLkZsb3ciaQoSUHVibGlzaEZsb3dSZXF1ZXN0Eg8KB2Zsb3dfaWQYASABKAkSHgoWZXhwZWN0ZWRfZHJhZnRfdmVyc2lvbhgCIAEoAxIiChpleHBlY3RlZF9wdWJsaXNoZWRfdmVyc2lvbhgDIAEoAyI3ChNQdWJsaXNoRmxvd1Jlc3BvbnNlEiAKBGZsb3cYASABKAsyEi53b3JtYXRpb24udjEuRmxvdyJcChRTZXRGbG93QWN0aXZlUmVxdWVzdBIPCgdmbG93X2lkGAEgASgJEg8KB2VuYWJsZWQYAiABKAgSIgoaZXhwZWN0ZWRfcHVibGlzaGVkX3ZlcnNpb24YAyABKAMiOQoVU2V0Rmxvd0FjdGl2ZVJlc3BvbnNlEiAKBGZsb3cYASABKAsyEi53b3JtYXRpb24udjEuRmxvdyIZChdMaXN0RW52aXJvbm1lbnRzUmVxdWVzdCIpChhMaXN0RW52aXJvbm1lbnRzUmVzcG9uc2USDQoFbmFtZXMYASADKAkiKAoYQ3JlYXRlRW52aXJvbm1lbnRSZXF1ZXN0EgwKBG5hbWUYASABKAkiGwoZQ3JlYXRlRW52aXJvbm1lbnRSZXNwb25zZSJMChNFbnZpcm9ubWVudFZhcmlhYmxlEhMKC2Vudmlyb25tZW50GAEgASgJEgwKBG5hbWUYAiABKAkSEgoKdmFsdWVfanNvbhgDIAEoCSJAChRMaXN0VmFyaWFibGVzUmVxdWVzdBIYCgtlbnZpcm9ubWVudBgBIAEoCUgAiAEBQg4KDF9lbnZpcm9ubWVudCJNChVMaXN0VmFyaWFibGVzUmVzcG9uc2USNAoJdmFyaWFibGVzGAEgAygLMiEud29ybWF0aW9uLnYxLkVudmlyb25tZW50VmFyaWFibGUibgoSU2V0VmFyaWFibGVSZXF1ZXN0EjMKCHZhcmlhYmxlGAEgASgLMiEud29ybWF0aW9uLnYxLkVudmlyb25tZW50VmFyaWFibGUSDgoGcmVtb3ZlGAIgASgIEhMKC2NyZWF0ZV9vbmx5GAMgASgIIhUKE1NldFZhcmlhYmxlUmVzcG9uc2UiVQoTRXhwb3J0QnVuZGxlUmVxdWVzdBIQCghmbG93X2lkcxgBIAMoCRITCgtlbnZpcm9ubWVudBgCIAEoCRIXCg9wdWJsaXNoZWRfZmxlZXQYAyABKAgiKwoURXhwb3J0QnVuZGxlUmVzcG9uc2USEwoLYnVuZGxlX2pzb24YASABKAkiPwoTSW1wb3J0QnVuZGxlUmVxdWVzdBITCgtidW5kbGVfanNvbhgBIAEoCRITCgtlbnZpcm9ubWVudBgCIAEoCSIoChRJbXBvcnRCdW5kbGVSZXNwb25zZRIQCghmbG93X2lkcxgBIAMoCSJ4CglHaXRDb25maWcSFgoOcmVwb3NpdG9yeV91cmwYASABKAkSDgoGYnJhbmNoGAIgASgJEhUKDWNyZWRlbnRpYWxfaWQYAyABKAkSFwoPcHVzaF9vbl9wdWJsaXNoGAQgASgIEhMKC2Vudmlyb25tZW50GAUgASgJIhUKE0dldEdpdENvbmZpZ1JlcXVlc3QiawoUR2V0R2l0Q29uZmlnUmVzcG9uc2USJwoGY29uZmlnGAEgASgLMhcud29ybWF0aW9uLnYxLkdpdENvbmZpZxIqCghsYXN0X2pvYhgCIAEoCzIYLndvcm1hdGlvbi52MS5HaXRTeW5jSm9iIj8KFFNhdmVHaXRDb25maWdSZXF1ZXN0EicKBmNvbmZpZxgBIAEoCzIXLndvcm1hdGlvbi52MS5HaXRDb25maWciFwoVU2F2ZUdpdENvbmZpZ1Jlc3BvbnNlIkgKE1N0YXJ0R2l0U3luY1JlcXVlc3QSMQoJZGlyZWN0aW9uGAEgASgOMh4ud29ybWF0aW9uLnYxLkdpdFN5bmNEaXJlY3Rpb24iJgoUU3RhcnRHaXRTeW5jUmVzcG9uc2USDgoGam9iX2lkGAEgASgJIksKCkdpdFN5bmNKb2ISCgoCaWQYASABKAkSEQoJZGlyZWN0aW9uGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIOCgZyZXN1bHQYBCABKAkiIwoRR2V0R2l0U3luY1JlcXVlc3QSDgoGam9iX2lkGAEgASgJIjsKEkdldEdpdFN5bmNSZXNwb25zZRIlCgNqb2IYASABKAsyGC53b3JtYXRpb24udjEuR2l0U3luY0pvYipwChBHaXRTeW5jRGlyZWN0aW9uEiIKHkdJVF9TWU5DX0RJUkVDVElPTl9VTlNQRUNJRklFRBAAEhsKF0dJVF9TWU5DX0RJUkVDVElPTl9QVUxMEAESGwoXR0lUX1NZTkNfRElSRUNUSU9OX1BVU0gQAjKHDAoOVmVyc2lvblNlcnZpY2USVQoMR2V0UmV0ZW50aW9uEiEud29ybWF0aW9uLnYxLkdldFJldGVudGlvblJlcXVlc3QaIi53b3JtYXRpb24udjEuR2V0UmV0ZW50aW9uUmVzcG9uc2USXgoPVXBkYXRlUmV0ZW50aW9uEiQud29ybWF0aW9uLnYxLlVwZGF0ZVJldGVudGlvblJlcXVlc3QaJS53b3JtYXRpb24udjEuVXBkYXRlUmV0ZW50aW9uUmVzcG9uc2USVQoMTGlzdFZlcnNpb25zEiEud29ybWF0aW9uLnYxLkxpc3RWZXJzaW9uc1JlcXVlc3QaIi53b3JtYXRpb24udjEuTGlzdFZlcnNpb25zUmVzcG9uc2USXgoPQ29tcGFyZVZlcnNpb25zEiQud29ybWF0aW9uLnYxLkNvbXBhcmVWZXJzaW9uc1JlcXVlc3QaJS53b3JtYXRpb24udjEuQ29tcGFyZVZlcnNpb25zUmVzcG9uc2USWwoOUmVzdG9yZVZlcnNpb24SIy53b3JtYXRpb24udjEuUmVzdG9yZVZlcnNpb25SZXF1ZXN0GiQud29ybWF0aW9uLnYxLlJlc3RvcmVWZXJzaW9uUmVzcG9uc2USUgoLUHVibGlzaEZsb3cSIC53b3JtYXRpb24udjEuUHVibGlzaEZsb3dSZXF1ZXN0GiEud29ybWF0aW9uLnYxLlB1Ymxpc2hGbG93UmVzcG9uc2USWAoNU2V0Rmxvd0FjdGl2ZRIiLndvcm1hdGlvbi52MS5TZXRGbG93QWN0aXZlUmVxdWVzdBojLndvcm1hdGlvbi52MS5TZXRGbG93QWN0aXZlUmVzcG9uc2USYQoQTGlzdEVudmlyb25tZW50cxIlLndvcm1hdGlvbi52MS5MaXN0RW52aXJvbm1lbnRzUmVxdWVzdBomLndvcm1hdGlvbi52MS5MaXN0RW52aXJvbm1lbnRzUmVzcG9uc2USZAoRQ3JlYXRlRW52aXJvbm1lbnQSJi53b3JtYXRpb24udjEuQ3JlYXRlRW52aXJvbm1lbnRSZXF1ZXN0Gicud29ybWF0aW9uLnYxLkNyZWF0ZUVudmlyb25tZW50UmVzcG9uc2USWAoNTGlzdFZhcmlhYmxlcxIiLndvcm1hdGlvbi52MS5MaXN0VmFyaWFibGVzUmVxdWVzdBojLndvcm1hdGlvbi52MS5MaXN0VmFyaWFibGVzUmVzcG9uc2USUgoLU2V0VmFyaWFibGUSIC53b3JtYXRpb24udjEuU2V0VmFyaWFibGVSZXF1ZXN0GiEud29ybWF0aW9uLnYxLlNldFZhcmlhYmxlUmVzcG9uc2USVQoMRXhwb3J0QnVuZGxlEiEud29ybWF0aW9uLnYxLkV4cG9ydEJ1bmRsZVJlcXVlc3QaIi53b3JtYXRpb24udjEuRXhwb3J0QnVuZGxlUmVzcG9uc2USVQoMSW1wb3J0QnVuZGxlEiEud29ybWF0aW9uLnYxLkltcG9ydEJ1bmRsZVJlcXVlc3QaIi53b3JtYXRpb24udjEuSW1wb3J0QnVuZGxlUmVzcG9uc2USVQoMR2V0R2l0Q29uZmlnEiEud29ybWF0aW9uLnYxLkdldEdpdENvbmZpZ1JlcXVlc3QaIi53b3JtYXRpb24udjEuR2V0R2l0Q29uZmlnUmVzcG9uc2USWAoNU2F2ZUdpdENvbmZpZxIiLndvcm1hdGlvbi52MS5TYXZlR2l0Q29uZmlnUmVxdWVzdBojLndvcm1hdGlvbi52MS5TYXZlR2l0Q29uZmlnUmVzcG9uc2USVQoMU3RhcnRHaXRTeW5jEiEud29ybWF0aW9uLnYxLlN0YXJ0R2l0U3luY1JlcXVlc3QaIi53b3JtYXRpb24udjEuU3RhcnRHaXRTeW5jUmVzcG9uc2USTwoKR2V0R2l0U3luYxIfLndvcm1hdGlvbi52MS5HZXRHaXRTeW5jUmVxdWVzdBogLndvcm1hdGlvbi52MS5HZXRHaXRTeW5jUmVzcG9uc2ViBnByb3RvMw", [file_wormation_v1_flow]);
+
+/**
+ * @generated from message wormation.v1.GetRetentionRequest
+ */
+export type GetRetentionRequest = Message<"wormation.v1.GetRetentionRequest"> & {
+  /**
+   * @generated from field: optional string flow_id = 1;
+   */
+  flowId?: string | undefined;
+
+  /**
+   * @generated from field: uint32 offset = 2;
+   */
+  offset: number;
+};
+
+/**
+ * Describes the message wormation.v1.GetRetentionRequest.
+ * Use `create(GetRetentionRequestSchema)` to create a new message.
+ */
+export const GetRetentionRequestSchema: GenMessage<GetRetentionRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_version, 0);
+
+/**
+ * @generated from message wormation.v1.UpdateRetentionRequest
+ */
+export type UpdateRetentionRequest = Message<"wormation.v1.UpdateRetentionRequest"> & {
+  /**
+   * @generated from field: optional string flow_id = 1;
+   */
+  flowId?: string | undefined;
+
+  /**
+   * @generated from field: string revision = 2;
+   */
+  revision: string;
+
+  /**
+   * Only supplied keys change. Positive decimal, inherit, unlimited (revisions)
+   * or off (flowMB/tenantGB). Legacy tenants must adopt explicitly.
+   *
+   * @generated from field: map<string, string> changes = 3;
+   */
+  changes: { [key: string]: string };
+
+  /**
+   * @generated from field: bool adopt = 4;
+   */
+  adopt: boolean;
+};
+
+/**
+ * Describes the message wormation.v1.UpdateRetentionRequest.
+ * Use `create(UpdateRetentionRequestSchema)` to create a new message.
+ */
+export const UpdateRetentionRequestSchema: GenMessage<UpdateRetentionRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_version, 1);
+
+/**
+ * @generated from message wormation.v1.RetentionUsage
+ */
+export type RetentionUsage = Message<"wormation.v1.RetentionUsage"> & {
+  /**
+   * @generated from field: string flow_id = 1;
+   */
+  flowId: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int64 snapshots = 3;
+   */
+  snapshots: bigint;
+
+  /**
+   * @generated from field: int64 measured = 4;
+   */
+  measured: bigint;
+
+  /**
+   * @generated from field: int64 bytes = 5;
+   */
+  bytes: bigint;
+
+  /**
+   * @generated from field: string flow_mb = 6;
+   */
+  flowMb: string;
+};
+
+/**
+ * Describes the message wormation.v1.RetentionUsage.
+ * Use `create(RetentionUsageSchema)` to create a new message.
+ */
+export const RetentionUsageSchema: GenMessage<RetentionUsage> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_version, 2);
+
+/**
+ * @generated from message wormation.v1.RetentionPolicy
+ */
+export type RetentionPolicy = Message<"wormation.v1.RetentionPolicy"> & {
+  /**
+   * @generated from field: string revision = 1;
+   */
+  revision: string;
+
+  /**
+   * @generated from field: bool legacy = 2;
+   */
+  legacy: boolean;
+
+  /**
+   * @generated from field: int32 legacy_days = 3;
+   */
+  legacyDays: number;
+
+  /**
+   * @generated from field: int32 legacy_count = 4;
+   */
+  legacyCount: number;
+
+  /**
+   * @generated from field: map<string, string> defaults = 5;
+   */
+  defaults: { [key: string]: string };
+
+  /**
+   * @generated from field: map<string, string> overrides = 6;
+   */
+  overrides: { [key: string]: string };
+
+  /**
+   * @generated from field: map<string, string> effective = 7;
+   */
+  effective: { [key: string]: string };
+
+  /**
+   * @generated from field: int64 snapshots = 8;
+   */
+  snapshots: bigint;
+
+  /**
+   * @generated from field: int64 measured = 9;
+   */
+  measured: bigint;
+
+  /**
+   * @generated from field: int64 bytes = 10;
+   */
+  bytes: bigint;
+
+  /**
+   * @generated from field: repeated wormation.v1.RetentionUsage usage = 11;
+   */
+  usage: RetentionUsage[];
+
+  /**
+   * @generated from field: bool more = 12;
+   */
+  more: boolean;
+
+  /**
+   * @generated from field: string name = 13;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message wormation.v1.RetentionPolicy.
+ * Use `create(RetentionPolicySchema)` to create a new message.
+ */
+export const RetentionPolicySchema: GenMessage<RetentionPolicy> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_version, 3);
+
+/**
+ * @generated from message wormation.v1.GetRetentionResponse
+ */
+export type GetRetentionResponse = Message<"wormation.v1.GetRetentionResponse"> & {
+  /**
+   * @generated from field: wormation.v1.RetentionPolicy policy = 1;
+   */
+  policy?: RetentionPolicy | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.GetRetentionResponse.
+ * Use `create(GetRetentionResponseSchema)` to create a new message.
+ */
+export const GetRetentionResponseSchema: GenMessage<GetRetentionResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_version, 4);
+
+/**
+ * @generated from message wormation.v1.UpdateRetentionResponse
+ */
+export type UpdateRetentionResponse = Message<"wormation.v1.UpdateRetentionResponse"> & {
+  /**
+   * @generated from field: wormation.v1.RetentionPolicy policy = 1;
+   */
+  policy?: RetentionPolicy | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.UpdateRetentionResponse.
+ * Use `create(UpdateRetentionResponseSchema)` to create a new message.
+ */
+export const UpdateRetentionResponseSchema: GenMessage<UpdateRetentionResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_version, 5);
 
 /**
  * @generated from message wormation.v1.VersionEntry
@@ -49,7 +259,7 @@ export type VersionEntry = Message<"wormation.v1.VersionEntry"> & {
  * Use `create(VersionEntrySchema)` to create a new message.
  */
 export const VersionEntrySchema: GenMessage<VersionEntry> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 0);
+  messageDesc(file_wormation_v1_version, 6);
 
 /**
  * @generated from message wormation.v1.ListVersionsRequest
@@ -76,7 +286,7 @@ export type ListVersionsRequest = Message<"wormation.v1.ListVersionsRequest"> & 
  * Use `create(ListVersionsRequestSchema)` to create a new message.
  */
 export const ListVersionsRequestSchema: GenMessage<ListVersionsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 1);
+  messageDesc(file_wormation_v1_version, 7);
 
 /**
  * @generated from message wormation.v1.ListVersionsResponse
@@ -98,7 +308,7 @@ export type ListVersionsResponse = Message<"wormation.v1.ListVersionsResponse"> 
  * Use `create(ListVersionsResponseSchema)` to create a new message.
  */
 export const ListVersionsResponseSchema: GenMessage<ListVersionsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 2);
+  messageDesc(file_wormation_v1_version, 8);
 
 /**
  * @generated from message wormation.v1.CompareVersionsRequest
@@ -127,7 +337,7 @@ export type CompareVersionsRequest = Message<"wormation.v1.CompareVersionsReques
  * Use `create(CompareVersionsRequestSchema)` to create a new message.
  */
 export const CompareVersionsRequestSchema: GenMessage<CompareVersionsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 3);
+  messageDesc(file_wormation_v1_version, 9);
 
 /**
  * @generated from message wormation.v1.CompareVersionsResponse
@@ -179,7 +389,7 @@ export type CompareVersionsResponse = Message<"wormation.v1.CompareVersionsRespo
  * Use `create(CompareVersionsResponseSchema)` to create a new message.
  */
 export const CompareVersionsResponseSchema: GenMessage<CompareVersionsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 4);
+  messageDesc(file_wormation_v1_version, 10);
 
 /**
  * @generated from message wormation.v1.VersionFieldChange
@@ -206,7 +416,7 @@ export type VersionFieldChange = Message<"wormation.v1.VersionFieldChange"> & {
  * Use `create(VersionFieldChangeSchema)` to create a new message.
  */
 export const VersionFieldChangeSchema: GenMessage<VersionFieldChange> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 5);
+  messageDesc(file_wormation_v1_version, 11);
 
 /**
  * @generated from message wormation.v1.NodeVersionChanges
@@ -228,7 +438,7 @@ export type NodeVersionChanges = Message<"wormation.v1.NodeVersionChanges"> & {
  * Use `create(NodeVersionChangesSchema)` to create a new message.
  */
 export const NodeVersionChangesSchema: GenMessage<NodeVersionChanges> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 6);
+  messageDesc(file_wormation_v1_version, 12);
 
 /**
  * @generated from message wormation.v1.RestoreVersionRequest
@@ -255,7 +465,7 @@ export type RestoreVersionRequest = Message<"wormation.v1.RestoreVersionRequest"
  * Use `create(RestoreVersionRequestSchema)` to create a new message.
  */
 export const RestoreVersionRequestSchema: GenMessage<RestoreVersionRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 7);
+  messageDesc(file_wormation_v1_version, 13);
 
 /**
  * @generated from message wormation.v1.RestoreVersionResponse
@@ -272,7 +482,7 @@ export type RestoreVersionResponse = Message<"wormation.v1.RestoreVersionRespons
  * Use `create(RestoreVersionResponseSchema)` to create a new message.
  */
 export const RestoreVersionResponseSchema: GenMessage<RestoreVersionResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 8);
+  messageDesc(file_wormation_v1_version, 14);
 
 /**
  * @generated from message wormation.v1.PublishFlowRequest
@@ -299,7 +509,7 @@ export type PublishFlowRequest = Message<"wormation.v1.PublishFlowRequest"> & {
  * Use `create(PublishFlowRequestSchema)` to create a new message.
  */
 export const PublishFlowRequestSchema: GenMessage<PublishFlowRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 9);
+  messageDesc(file_wormation_v1_version, 15);
 
 /**
  * @generated from message wormation.v1.PublishFlowResponse
@@ -316,7 +526,7 @@ export type PublishFlowResponse = Message<"wormation.v1.PublishFlowResponse"> & 
  * Use `create(PublishFlowResponseSchema)` to create a new message.
  */
 export const PublishFlowResponseSchema: GenMessage<PublishFlowResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 10);
+  messageDesc(file_wormation_v1_version, 16);
 
 /**
  * @generated from message wormation.v1.SetFlowActiveRequest
@@ -343,7 +553,7 @@ export type SetFlowActiveRequest = Message<"wormation.v1.SetFlowActiveRequest"> 
  * Use `create(SetFlowActiveRequestSchema)` to create a new message.
  */
 export const SetFlowActiveRequestSchema: GenMessage<SetFlowActiveRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 11);
+  messageDesc(file_wormation_v1_version, 17);
 
 /**
  * @generated from message wormation.v1.SetFlowActiveResponse
@@ -360,7 +570,7 @@ export type SetFlowActiveResponse = Message<"wormation.v1.SetFlowActiveResponse"
  * Use `create(SetFlowActiveResponseSchema)` to create a new message.
  */
 export const SetFlowActiveResponseSchema: GenMessage<SetFlowActiveResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 12);
+  messageDesc(file_wormation_v1_version, 18);
 
 /**
  * @generated from message wormation.v1.ListEnvironmentsRequest
@@ -373,7 +583,7 @@ export type ListEnvironmentsRequest = Message<"wormation.v1.ListEnvironmentsRequ
  * Use `create(ListEnvironmentsRequestSchema)` to create a new message.
  */
 export const ListEnvironmentsRequestSchema: GenMessage<ListEnvironmentsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 13);
+  messageDesc(file_wormation_v1_version, 19);
 
 /**
  * @generated from message wormation.v1.ListEnvironmentsResponse
@@ -390,7 +600,7 @@ export type ListEnvironmentsResponse = Message<"wormation.v1.ListEnvironmentsRes
  * Use `create(ListEnvironmentsResponseSchema)` to create a new message.
  */
 export const ListEnvironmentsResponseSchema: GenMessage<ListEnvironmentsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 14);
+  messageDesc(file_wormation_v1_version, 20);
 
 /**
  * @generated from message wormation.v1.CreateEnvironmentRequest
@@ -407,7 +617,7 @@ export type CreateEnvironmentRequest = Message<"wormation.v1.CreateEnvironmentRe
  * Use `create(CreateEnvironmentRequestSchema)` to create a new message.
  */
 export const CreateEnvironmentRequestSchema: GenMessage<CreateEnvironmentRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 15);
+  messageDesc(file_wormation_v1_version, 21);
 
 /**
  * @generated from message wormation.v1.CreateEnvironmentResponse
@@ -420,7 +630,7 @@ export type CreateEnvironmentResponse = Message<"wormation.v1.CreateEnvironmentR
  * Use `create(CreateEnvironmentResponseSchema)` to create a new message.
  */
 export const CreateEnvironmentResponseSchema: GenMessage<CreateEnvironmentResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 16);
+  messageDesc(file_wormation_v1_version, 22);
 
 /**
  * @generated from message wormation.v1.EnvironmentVariable
@@ -447,7 +657,7 @@ export type EnvironmentVariable = Message<"wormation.v1.EnvironmentVariable"> & 
  * Use `create(EnvironmentVariableSchema)` to create a new message.
  */
 export const EnvironmentVariableSchema: GenMessage<EnvironmentVariable> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 17);
+  messageDesc(file_wormation_v1_version, 23);
 
 /**
  * @generated from message wormation.v1.ListVariablesRequest
@@ -466,7 +676,7 @@ export type ListVariablesRequest = Message<"wormation.v1.ListVariablesRequest"> 
  * Use `create(ListVariablesRequestSchema)` to create a new message.
  */
 export const ListVariablesRequestSchema: GenMessage<ListVariablesRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 18);
+  messageDesc(file_wormation_v1_version, 24);
 
 /**
  * @generated from message wormation.v1.ListVariablesResponse
@@ -483,7 +693,7 @@ export type ListVariablesResponse = Message<"wormation.v1.ListVariablesResponse"
  * Use `create(ListVariablesResponseSchema)` to create a new message.
  */
 export const ListVariablesResponseSchema: GenMessage<ListVariablesResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 19);
+  messageDesc(file_wormation_v1_version, 25);
 
 /**
  * @generated from message wormation.v1.SetVariableRequest
@@ -512,7 +722,7 @@ export type SetVariableRequest = Message<"wormation.v1.SetVariableRequest"> & {
  * Use `create(SetVariableRequestSchema)` to create a new message.
  */
 export const SetVariableRequestSchema: GenMessage<SetVariableRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 20);
+  messageDesc(file_wormation_v1_version, 26);
 
 /**
  * @generated from message wormation.v1.SetVariableResponse
@@ -525,7 +735,7 @@ export type SetVariableResponse = Message<"wormation.v1.SetVariableResponse"> & 
  * Use `create(SetVariableResponseSchema)` to create a new message.
  */
 export const SetVariableResponseSchema: GenMessage<SetVariableResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 21);
+  messageDesc(file_wormation_v1_version, 27);
 
 /**
  * @generated from message wormation.v1.ExportBundleRequest
@@ -555,7 +765,7 @@ export type ExportBundleRequest = Message<"wormation.v1.ExportBundleRequest"> & 
  * Use `create(ExportBundleRequestSchema)` to create a new message.
  */
 export const ExportBundleRequestSchema: GenMessage<ExportBundleRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 22);
+  messageDesc(file_wormation_v1_version, 28);
 
 /**
  * @generated from message wormation.v1.ExportBundleResponse
@@ -572,7 +782,7 @@ export type ExportBundleResponse = Message<"wormation.v1.ExportBundleResponse"> 
  * Use `create(ExportBundleResponseSchema)` to create a new message.
  */
 export const ExportBundleResponseSchema: GenMessage<ExportBundleResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 23);
+  messageDesc(file_wormation_v1_version, 29);
 
 /**
  * @generated from message wormation.v1.ImportBundleRequest
@@ -594,7 +804,7 @@ export type ImportBundleRequest = Message<"wormation.v1.ImportBundleRequest"> & 
  * Use `create(ImportBundleRequestSchema)` to create a new message.
  */
 export const ImportBundleRequestSchema: GenMessage<ImportBundleRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 24);
+  messageDesc(file_wormation_v1_version, 30);
 
 /**
  * @generated from message wormation.v1.ImportBundleResponse
@@ -611,7 +821,7 @@ export type ImportBundleResponse = Message<"wormation.v1.ImportBundleResponse"> 
  * Use `create(ImportBundleResponseSchema)` to create a new message.
  */
 export const ImportBundleResponseSchema: GenMessage<ImportBundleResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 25);
+  messageDesc(file_wormation_v1_version, 31);
 
 /**
  * @generated from message wormation.v1.GitConfig
@@ -648,7 +858,7 @@ export type GitConfig = Message<"wormation.v1.GitConfig"> & {
  * Use `create(GitConfigSchema)` to create a new message.
  */
 export const GitConfigSchema: GenMessage<GitConfig> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 26);
+  messageDesc(file_wormation_v1_version, 32);
 
 /**
  * @generated from message wormation.v1.GetGitConfigRequest
@@ -661,7 +871,7 @@ export type GetGitConfigRequest = Message<"wormation.v1.GetGitConfigRequest"> & 
  * Use `create(GetGitConfigRequestSchema)` to create a new message.
  */
 export const GetGitConfigRequestSchema: GenMessage<GetGitConfigRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 27);
+  messageDesc(file_wormation_v1_version, 33);
 
 /**
  * @generated from message wormation.v1.GetGitConfigResponse
@@ -683,7 +893,7 @@ export type GetGitConfigResponse = Message<"wormation.v1.GetGitConfigResponse"> 
  * Use `create(GetGitConfigResponseSchema)` to create a new message.
  */
 export const GetGitConfigResponseSchema: GenMessage<GetGitConfigResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 28);
+  messageDesc(file_wormation_v1_version, 34);
 
 /**
  * @generated from message wormation.v1.SaveGitConfigRequest
@@ -700,7 +910,7 @@ export type SaveGitConfigRequest = Message<"wormation.v1.SaveGitConfigRequest"> 
  * Use `create(SaveGitConfigRequestSchema)` to create a new message.
  */
 export const SaveGitConfigRequestSchema: GenMessage<SaveGitConfigRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 29);
+  messageDesc(file_wormation_v1_version, 35);
 
 /**
  * @generated from message wormation.v1.SaveGitConfigResponse
@@ -713,7 +923,7 @@ export type SaveGitConfigResponse = Message<"wormation.v1.SaveGitConfigResponse"
  * Use `create(SaveGitConfigResponseSchema)` to create a new message.
  */
 export const SaveGitConfigResponseSchema: GenMessage<SaveGitConfigResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 30);
+  messageDesc(file_wormation_v1_version, 36);
 
 /**
  * @generated from message wormation.v1.StartGitSyncRequest
@@ -730,7 +940,7 @@ export type StartGitSyncRequest = Message<"wormation.v1.StartGitSyncRequest"> & 
  * Use `create(StartGitSyncRequestSchema)` to create a new message.
  */
 export const StartGitSyncRequestSchema: GenMessage<StartGitSyncRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 31);
+  messageDesc(file_wormation_v1_version, 37);
 
 /**
  * @generated from message wormation.v1.StartGitSyncResponse
@@ -747,7 +957,7 @@ export type StartGitSyncResponse = Message<"wormation.v1.StartGitSyncResponse"> 
  * Use `create(StartGitSyncResponseSchema)` to create a new message.
  */
 export const StartGitSyncResponseSchema: GenMessage<StartGitSyncResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 32);
+  messageDesc(file_wormation_v1_version, 38);
 
 /**
  * @generated from message wormation.v1.GitSyncJob
@@ -779,7 +989,7 @@ export type GitSyncJob = Message<"wormation.v1.GitSyncJob"> & {
  * Use `create(GitSyncJobSchema)` to create a new message.
  */
 export const GitSyncJobSchema: GenMessage<GitSyncJob> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 33);
+  messageDesc(file_wormation_v1_version, 39);
 
 /**
  * @generated from message wormation.v1.GetGitSyncRequest
@@ -796,7 +1006,7 @@ export type GetGitSyncRequest = Message<"wormation.v1.GetGitSyncRequest"> & {
  * Use `create(GetGitSyncRequestSchema)` to create a new message.
  */
 export const GetGitSyncRequestSchema: GenMessage<GetGitSyncRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 34);
+  messageDesc(file_wormation_v1_version, 40);
 
 /**
  * @generated from message wormation.v1.GetGitSyncResponse
@@ -813,7 +1023,7 @@ export type GetGitSyncResponse = Message<"wormation.v1.GetGitSyncResponse"> & {
  * Use `create(GetGitSyncResponseSchema)` to create a new message.
  */
 export const GetGitSyncResponseSchema: GenMessage<GetGitSyncResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_version, 35);
+  messageDesc(file_wormation_v1_version, 41);
 
 /**
  * @generated from enum wormation.v1.GitSyncDirection
@@ -845,6 +1055,22 @@ export const GitSyncDirectionSchema: GenEnum<GitSyncDirection> = /*@__PURE__*/
  * @generated from service wormation.v1.VersionService
  */
 export const VersionService: GenService<{
+  /**
+   * @generated from rpc wormation.v1.VersionService.GetRetention
+   */
+  getRetention: {
+    methodKind: "unary";
+    input: typeof GetRetentionRequestSchema;
+    output: typeof GetRetentionResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.VersionService.UpdateRetention
+   */
+  updateRetention: {
+    methodKind: "unary";
+    input: typeof UpdateRetentionRequestSchema;
+    output: typeof UpdateRetentionResponseSchema;
+  },
   /**
    * @generated from rpc wormation.v1.VersionService.ListVersions
    */

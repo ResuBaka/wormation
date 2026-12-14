@@ -60,6 +60,7 @@ export const topics = {
   workers: { title: 'Workers', slug: 'admin-settings/workers', load: () => import('./articles/workers') },
   tenants: { title: 'Tenants', slug: 'admin-settings/tenants', load: () => import('./articles/tenants') },
   'tenant-profile': { title: 'Tenant profile', slug: 'admin-settings/tenant-profile', load: () => import('./articles/tenantProfile') },
+  retention: { title: 'Retention', slug: 'admin-settings/retention', load: () => import('./articles/retention') },
   'select-tenant': { title: 'Select tenant', slug: 'select-tenant', load: () => import('./articles/selectTenant') },
   'deployment-environment': { title: 'Deployment environment', slug: 'admin-settings/deployment-environment', load: () => import('./articles/deployment-environment') },
   appearance: { title: 'Platform appearance', slug: 'admin-settings/appearance', load: () => import('./articles/appearance') },

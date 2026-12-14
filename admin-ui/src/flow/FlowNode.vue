@@ -153,25 +153,6 @@ watch(
         v-for="(port, i) in outputs"
         :key="`out-${port}`"
       >
-        <div
-          v-if="showStub(port)"
-          class="add-stub-track"
-          :style="{ top: handleTop(i, outputs.length) }"
-        >
-          <button
-            type="button"
-            class="add-stub nodrag nopan"
-            :class="{ 'error-port': port === ERROR }"
-            :aria-label="`Add a node after ${name}${portLabel(port, data.config) ? ` (${portLabel(port, data.config)})` : ''}`"
-            title="Add a connected node"
-            @pointerdown.stop
-            @mousedown.stop
-            @dblclick.stop
-            @click.stop="quickAdd?.open(id, port, $event.currentTarget as HTMLElement)"
-          >
-            <Plus />
-          </button>
-        </div>
         <Handle
           :id="port"
           :title="port === bypass ? `Pass-through output: ${bypassLabel}` : portLabel(port, data.config) || undefined"
@@ -179,7 +160,25 @@ watch(
           :class="{ 'error-port': port === ERROR, 'bypass-port': port === bypass }"
           :position="Position.Right"
           :style="{ top: handleTop(i, outputs.length) }"
-        />
+        >
+          <!-- Let the handle start a connection drag from the + as well as the port. -->
+          <div
+            v-if="showStub(port)"
+            class="add-stub-track"
+          >
+            <button
+              type="button"
+              class="add-stub nodrag nopan"
+              :class="{ 'error-port': port === ERROR }"
+              :aria-label="`Add a node after ${name}${portLabel(port, data.config) ? ` (${portLabel(port, data.config)})` : ''}`"
+              title="Click or drag to add a connected node"
+              @dblclick.stop
+              @click.stop="quickAdd?.open(id, port, $event.currentTarget as HTMLElement)"
+            >
+              <Plus />
+            </button>
+          </div>
+        </Handle>
         <span
           v-if="portLabel(port, data.config)"
           class="port-label out"
@@ -439,14 +438,15 @@ watch(
 }
 /* "+" after an unconnected output: shown on selection, hover, focus and touch devices. */
 .add-stub-track {
-  --add-stub-gap: 48px;
+  --add-stub-gap: 43px;
   position: absolute;
+  top: 50%;
   left: 100%;
   padding-left: var(--add-stub-gap);
   transform: translateY(-50%);
   pointer-events: none;
 }
-/* Keep the button visible while crossing the gap, beneath the output handle. */
+/* Keep the button visible while crossing the gap. */
 .rm-node:hover .add-stub-track {
   pointer-events: auto;
 }
@@ -469,7 +469,7 @@ watch(
 .add-stub::before {
   position: absolute;
   right: 100%;
-  width: calc(var(--add-stub-gap) - 5px);
+  width: var(--add-stub-gap);
   border-top: 1.5px solid currentColor;
   pointer-events: none;
   content: '';

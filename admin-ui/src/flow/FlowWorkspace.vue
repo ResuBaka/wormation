@@ -913,7 +913,6 @@ function onConnectEnd({ event, connectionState }: { event: MouseEvent | TouchEve
   if (side === 'target' && !inputPortFree(edges.value, link.nodeId, link.port)) return
   const anchor = { x: point.clientX, y: point.clientY }
   closeQuickAdd()
-  // The drop can also emit a pane click. The popup dismisses on a later outside press.
   quickAdd.value = {
     anchor,
     link,
@@ -921,6 +920,14 @@ function onConnectEnd({ event, connectionState }: { event: MouseEvent | TouchEve
     placement: 'point',
     line: { from: flowToScreenPosition(connectionState.from), to: anchor, side },
   }
+}
+
+function onPaneClick() {
+  // A connector drop can emit a click after Quick Add has focused its search box.
+  if (quickAdd.value) return
+  selectedId.value = undefined
+  selectedEdgeId.value = undefined
+  canvas.value?.focus({ preventScroll: true })
 }
 
 /** "+" stub next to an unconnected output. */
@@ -2411,7 +2418,7 @@ registerQuickActions('Flow editor actions', [
           @selection-drag-stop="dragStop"
           @selection-start="clearConnectionActions"
           @selection-end="canvas?.focus({ preventScroll: true })"
-          @pane-click="selectedId = undefined; selectedEdgeId = undefined; canvas?.focus({ preventScroll: true })"
+          @pane-click="onPaneClick"
         >
           <template #edge-smoothstep="edge">
             <FlowEdge

@@ -12,6 +12,12 @@ export default {
       ],
     },
     {
+      title: 'Add a connected node',
+      paragraphs: [
+        'Drag an output connector or its plus button to an empty spot on the canvas. Search for a node and select it to place it there and connect it to that output. Press Escape to cancel. You can also click the plus button to add a node beside the current one.',
+      ],
+    },
+    {
       title: 'Edit a credential from a node',
       paragraphs: [
         'In the node settings, select a credential and click the pencil beside it. Administrators can test and save changes without leaving the flow. Saving updates the shared credential for every flow that uses it. To use different settings for this node only, click the plus button to create a credential instead.',

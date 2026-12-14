@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Drag the **+** beside a node output onto empty canvas to choose and connect a node at the drop point.
+
+### Fixed
+
+- Keep Quick Add open when releasing a connector on empty canvas so you can start typing immediately.
+
 ### Changed
 
 - Choose the TLS mode from a dropdown when creating MySQL, Redis/Valkey, Kafka, MQTT and SMTP credentials.

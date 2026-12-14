@@ -75,6 +75,30 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   if (shift) await page.keyboard.up('Shift')
 }
 
+test('dragging a connector to empty canvas opens Quick Add and connects the chosen node', async ({ page, baseURL }) => {
+  await open(page, baseURL)
+  const output = node(page, 'b').locator('.vue-flow__handle-right').first()
+  const plus = node(page, 'b').getByRole('button', { name: /Add a node after/ }).first()
+  const search = page.getByRole('combobox', { name: 'Search nodes' })
+  await output.hover()
+  await plus.click()
+  await expect(search).toBeFocused()
+  await search.press('Escape')
+  for (const handle of [output, plus]) {
+    await expect(search).toBeHidden()
+    await handle.hover()
+    const bounds = await box(handle)
+    const from = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+    await drag(page, from, { x: from.x - 100, y: from.y + 180 })
+    await expect(search).toBeFocused()
+    if (handle === output) await search.press('Escape')
+  }
+  await search.fill('Limit')
+  await search.press('Enter')
+  await expect(page.locator('.vue-flow__node')).toHaveCount(5)
+  await expect(page.locator('.vue-flow__edge')).toHaveCount(3)
+})
+
 async function selectSteps(page: Page) {
   const a = await box(node(page, 'a'))
   const b = await box(node(page, 'b'))

@@ -106,6 +106,22 @@ async function selectSteps(page: Page) {
   await expect(selected(page)).toHaveCount(2)
 }
 
+test('right-click inside a multi-selection opens canvas actions without clearing it', async ({ page, baseURL }) => {
+  await open(page, baseURL)
+  const menu = page.getByRole('menu', { name: 'Canvas actions' })
+  await selectSteps(page)
+  await page.locator('.vue-flow__nodesselection-rect').click({ button: 'right' })
+  await expect(menu).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await expect(selected(page)).toHaveCount(2)
+
+  await canvas(page).click({ position: { x: 120, y: 130 } })
+  for (const id of ['a', 'b']) await node(page, id).click({ modifiers: ['Shift'] })
+  await node(page, 'a').click({ button: 'right' })
+  await expect(menu).toBeInViewport()
+  await expect(selected(page)).toHaveCount(2)
+})
+
 test('editor aligns, saves, and adds notes from canvas actions', async ({ page, baseURL }) => {
   await open(page, baseURL, 'editor')
   const align = page.getByRole('button', { name: 'Align nodes' })

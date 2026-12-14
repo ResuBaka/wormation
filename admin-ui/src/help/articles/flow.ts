@@ -67,7 +67,7 @@ export default {
       title: 'Arrange and edit groups of nodes',
       id: 'canvas-actions',
       paragraphs: [
-        'Right-click empty canvas and choose Add sticky note to write a note there. With the canvas focused, Shift+F10 or the Context Menu key opens Canvas actions at the center of the view.',
+        'Right-click empty canvas or anywhere inside a multi-selection to open Canvas actions. Choose Add sticky note to write a note there. With the canvas focused, Shift+F10 or the Context Menu key opens Canvas actions at the center of the view.',
         'Choose Align nodes in the footer, Canvas actions or Search canvas. Left to right arranges steps in columns; Top to bottom arranges them in rows. Both arrange the whole draft and leave notes in place. You need at least two nodes other than notes.',
         'Drag empty space to pan. Shift+drag selects only nodes fully inside the rectangle. Shift+click adds or removes a node. Click empty space to clear the selection.',
         'Drag a selected node or the selection box to move the group. Hold it near an edge or corner to keep panning. Release to drop the group.',

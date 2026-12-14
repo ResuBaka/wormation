@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Right-click inside a multi-node selection to open Canvas actions without clearing the selection.
+
 ## [0.13.1] - 2026-12-14
 
 ### Added

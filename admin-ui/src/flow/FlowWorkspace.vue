@@ -1190,7 +1190,8 @@ function pinsOnPorts(pinData: string | undefined, ports: string[]) {
 }
 
 function openCanvasContextMenu(event: MouseEvent) {
-  if (!(event.target instanceof Element) || !event.target.matches('.vue-flow__pane') || readonly.value) return
+  if (readonly.value || !(event.target instanceof Element)
+    || !event.target.matches('.vue-flow__pane, .vue-flow__nodesselection-rect')) return
   event.preventDefault()
   openCanvasMenu({ x: event.clientX, y: event.clientY })
 }
@@ -1215,6 +1216,12 @@ function addStickyNote() {
 function openNodeContextMenu({ event, node }: NodeMouseEvent<Node<NodeData>>) {
   event.preventDefault()
   event.stopPropagation()
+  // Shift-click selection does not always have a selection rectangle.
+  if (!readonly.value && event instanceof MouseEvent && node.selected
+    && nodes.value.some(other => other.selected && other.id !== node.id)) {
+    openCanvasMenu({ x: event.clientX, y: event.clientY })
+    return
+  }
   nodeMenu.value = event instanceof MouseEvent
     ? { id: node.id, point: { x: event.clientX, y: event.clientY } }
     : { id: node.id }

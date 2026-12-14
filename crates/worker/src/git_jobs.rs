@@ -95,7 +95,7 @@ async fn execute(
     if let Some(head) = &head {
         for (key, blob) in repo.blobs(head).await? {
             let bytes = repo.read(&blob).await?;
-            let workflow: bundles::Workflow = serde_json::from_slice(&bytes)
+            let workflow = decode_git_flow(&bytes)
                 .with_context(|| format!("invalid Git flow JSON for {key}"))?;
             ensure!(
                 workflow.key == key,
@@ -153,6 +153,27 @@ async fn execute(
     Ok(())
 }
 
+// Old Git workers expect a bare Workflow and silently ignore new node
+// fields. Wrap pinned graphs in the versioned single-bundle envelope.
+fn decode_git_flow(bytes: &[u8]) -> Result<bundles::Workflow> {
+    if let Ok(flow) = serde_json::from_slice::<bundles::Workflow>(bytes) {
+        ensure!(
+            flow.definition
+                .nodes
+                .iter()
+                .all(|n| n.behavior_version.is_none()),
+            "pinned Git flows require bundle format 3"
+        );
+        return Ok(flow);
+    }
+    let mut bundle = bundles::decode(std::str::from_utf8(bytes)?)?;
+    ensure!(
+        bundle.format == 3 && bundle.variables.is_empty() && bundle.flows.len() == 1,
+        "expected a single versioned Git flow"
+    );
+    Ok(bundle.flows.remove(0))
+}
+
 fn prepare_push(
     mut baseline: Baseline,
     remote: &BTreeMap<Uuid, RemoteFlow>,
@@ -166,7 +187,17 @@ fn prepare_push(
         let version = versions[&key];
         let previous = baseline.get(&key);
         let remote_flow = remote.get(&key);
-        let mut bytes = bundles::canonical_json(&flow)?.into_bytes();
+        let mut bytes = if flow
+            .definition
+            .nodes
+            .iter()
+            .any(|n| n.behavior_version.is_some())
+        {
+            bundles::canonical_json(&bundles::bundle(vec![flow.clone()], BTreeMap::new()))?
+        } else {
+            bundles::canonical_json(&flow)?
+        }
+        .into_bytes();
         bytes.push(b'\n');
         let local_digest = digest(&bytes);
         if let Some(remote) = remote_flow.filter(|remote| remote.workflow == flow) {

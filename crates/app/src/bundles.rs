@@ -17,6 +17,17 @@ pub const MAX_FLEET_FLOWS: usize = 200;
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
 const FORMAT: u32 = 1;
 const FLEET_FORMAT: u32 = 2;
+const PINNED: u32 = 3;
+const PINNED_FLEET: u32 = 4;
+
+pub(crate) fn pinned(flows: &[Workflow]) -> bool {
+    flows.iter().any(|flow| {
+        flow.definition
+            .nodes
+            .iter()
+            .any(|n| n.behavior_version.is_some())
+    })
+}
 pub(crate) const PLACEHOLDER: &str = "rustmation:credential:";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -58,7 +69,7 @@ enum BundleFile {
 
 pub fn bundle(flows: Vec<Workflow>, variables: BTreeMap<String, Value>) -> Bundle {
     Bundle {
-        format: FORMAT,
+        format: if pinned(&flows) { PINNED } else { FORMAT },
         variables,
         flows,
     }
@@ -78,14 +89,24 @@ pub fn decode(text: &str) -> Result<Bundle> {
         .map_err(|error| Error::Invalid(format!("invalid bundle JSON: {error}")))?;
     match file {
         BundleFile::Single(bundle)
-            if bundle.format == FORMAT
+            if bundle.format
+                == (if pinned(&bundle.flows) {
+                    PINNED
+                } else {
+                    FORMAT
+                })
                 && bundle.flows.len() <= MAX_FLOWS
                 && bundle.variables.len() <= 128 =>
         {
             Ok(bundle)
         }
         BundleFile::Fleet(bundle)
-            if bundle.format == FLEET_FORMAT
+            if bundle.format
+                == (if bundle.batches.iter().any(|b| pinned(b)) {
+                    PINNED_FLEET
+                } else {
+                    FLEET_FORMAT
+                })
                 && bundle
                     .batches
                     .iter()
@@ -93,7 +114,7 @@ pub fn decode(text: &str) -> Result<Bundle> {
                 && bundle.batches.iter().map(Vec::len).sum::<usize>() <= MAX_FLEET_FLOWS =>
         {
             Ok(Bundle {
-                format: FLEET_FORMAT,
+                format: bundle.format,
                 variables: BTreeMap::new(),
                 flows: bundle.batches.into_iter().flatten().collect(),
             })
@@ -145,7 +166,7 @@ pub(crate) fn credential_ids(
     // A credential can still be selected in a saved node whose authentication
     // mode is currently disabled. Make those fields portable too.
     for node in &definition.nodes {
-        let Some(implementation) = registry.get(&node.kind) else {
+        let Some(implementation) = registry.resolve(node) else {
             continue;
         };
         for field in implementation.descriptor().credentials {
@@ -252,7 +273,7 @@ pub fn export_fleet(
     rows.sort_unstable_by_key(|row| row.portable_id);
     let workflows = export(rows, credentials, registry)?;
     canonical_json(&serde_json::json!({
-        "format": FLEET_FORMAT,
+        "format": if pinned(&workflows) { PINNED_FLEET } else { FLEET_FORMAT },
         "batches": workflows.chunks(MAX_FLOWS).collect::<Vec<_>>(),
     }))
     .map_err(|_| Error::Invalid("fleet bundle could not be serialized".into()))
@@ -417,7 +438,7 @@ pub(crate) fn prepare_single(
         *value = Value::String(temporary.to_string());
     };
     for node in &mut definition.nodes {
-        let Some(implementation) = registry.get(&node.kind) else {
+        let Some(implementation) = registry.resolve(node) else {
             continue;
         };
         for field in implementation.credential_fields(&node.config) {
@@ -490,6 +511,11 @@ pub(crate) fn prepare_import_with(
     registry: &Registry,
     mut credential: impl FnMut(&Credential) -> Result<Uuid>,
 ) -> Result<Vec<Import>> {
+    if !registry.versioned_writes && pinned(&input) {
+        return Err(Error::Invalid(
+            "versioned imports require a coordinated cutover".into(),
+        ));
+    }
     if let Some(environment) = environment {
         environments::validate_name(environment)?;
     }
@@ -692,6 +718,28 @@ mod tests {
     use super::*;
     use serde_json::json;
     use wormation_nodes::BuiltinOptions;
+
+    #[test]
+    fn portable_versions_require_distinct_formats() {
+        let mut legacy = decode(include_str!(
+            "../../../examples/agent-skills/order-support.json"
+        ))
+        .unwrap();
+        assert_eq!(legacy.format, FORMAT);
+        legacy.flows[0].definition.nodes[0].behavior_version = Some(1);
+        assert!(decode(&canonical_json(&legacy).unwrap()).is_err());
+        let pinned = bundle(legacy.flows, legacy.variables);
+        let restored = decode(&canonical_json(&pinned).unwrap()).unwrap();
+        assert_eq!(restored.format, PINNED);
+        assert_eq!(
+            restored.flows[0].definition.nodes[0].behavior_version,
+            Some(1)
+        );
+        let mut fleet = json!({"format":FLEET_FORMAT,"batches":[restored.flows]});
+        assert!(decode(&fleet.to_string()).is_err());
+        fleet["format"] = json!(PINNED_FLEET);
+        assert_eq!(decode(&fleet.to_string()).unwrap().flows, pinned.flows);
+    }
 
     #[test]
     fn only_draft_imports_defer_credential_resolution() {

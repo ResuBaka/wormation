@@ -214,7 +214,7 @@ pub fn contracts(
                 .ok_or_else(|| {
                     invalid("select an enabled result node reachable from the entry trigger")
                 })?;
-            if registry.get(&result.kind).is_some()
+            if registry.resolve(result).is_some()
                 && !registry.output_ports(result).contains(&entry.result_port)
             {
                 return Err(invalid("the selected result port is unavailable"));
@@ -333,7 +333,10 @@ pub fn member_is_supported(registry: &Registry, member: &bundles::Workflow) -> R
                 "move inline secrets to credentials before sharing",
             ));
         }
-        if let Some(implementation) = registry.get(&node.kind) {
+        if node.behavior_version.is_some() {
+            registry.check_node(node).map_err(Error::Invalid)?;
+        }
+        if let Some(implementation) = registry.resolve(node) {
             for field in implementation.descriptor().credentials {
                 let value = &node.config[field.field];
                 if !value.is_null()
@@ -389,10 +392,20 @@ impl Artifact {
     }
 
     pub fn validate(&self, registry: &Registry) -> Result<()> {
+        if !registry.versioned_writes && bundles::pinned(&self.members) {
+            return Err(Error::Invalid(
+                "versioned packages require a coordinated cutover".into(),
+            ));
+        }
         name(&self.package)?;
         version(&self.version)?;
         draft(&self.draft)?;
-        if self.format != FORMAT
+        if self.format
+            != (if bundles::pinned(&self.members) {
+                2
+            } else {
+                FORMAT
+            })
             || !(1..=50).contains(&self.members.len())
             || self.draft.entries.is_empty()
             || self.dependencies.len() > 16
@@ -438,7 +451,7 @@ impl Artifact {
                 .definition
                 .nodes
                 .iter()
-                .all(|node| registry.get(&node.kind).is_some())
+                .all(|node| registry.resolve(node).is_some())
             {
                 flows::validate(registry, &member.definition)?;
             }

@@ -71,6 +71,7 @@ pub fn compare(before: Option<&Version>, after: &Version, include_pins: bool) ->
         };
         let presentation = |node: &wormation_engine::Node| {
             let mut value = json!({"name":node.name,"type":node.kind,"disabled":node.disabled,"settings":node.settings,"position":node.position});
+            value["behaviorVersion"] = json!(node.behavior_version);
             if include_pins {
                 value["pinData"] = json!(node.pin_data);
             }

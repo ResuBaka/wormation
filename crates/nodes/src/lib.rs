@@ -376,7 +376,11 @@ pub struct BuiltinOptions {
 
 #[derive(Clone, Default)]
 pub struct Registry {
+    pub versioned_writes: bool,
     nodes: HashMap<Cow<'static, str>, Arc<dyn Node>>,
+    // Only built-ins have integer versions. `nodes` always holds the legacy
+    // implementation (or the sole artifact-selected plugin implementation).
+    versions: HashMap<Cow<'static, str>, BTreeMap<u32, Arc<dyn Node>>>,
     /// Known but switched-off types, with the reason shown to users.
     disabled: HashMap<&'static str, String>,
 }
@@ -389,8 +393,91 @@ impl Registry {
     }
 
     pub fn register(&mut self, node: Arc<dyn Node>) {
-        self.register_all(vec![node])
+        self.register_version(1, node)
             .expect("built-in node kind must be unique");
+    }
+
+    pub fn register_version(&mut self, version: u32, node: Arc<dyn Node>) -> Result<(), String> {
+        let descriptor = node.descriptor();
+        let kind = descriptor.kind;
+        if version == 1 {
+            self.register_all(vec![node.clone()])?;
+        } else {
+            let Some(versions) = self.versions.get(&kind) else {
+                return Err(format!("register built-in `{kind}` v1 first"));
+            };
+            if version == 0 || versions.contains_key(&version) {
+                return Err(format!("invalid or duplicate `{kind}` behavior v{version}"));
+            }
+            if descriptor.trigger
+                || versions[&1].descriptor().trigger
+                || matches!(
+                    kind.as_ref(),
+                    "core.wait"
+                        | "core.deduplicate"
+                        | "ai.agent"
+                        | wormation_engine::APPROVAL_KIND
+                        | wormation_triggers::subflow::EXECUTE_KIND
+                )
+            {
+                return Err(format!(
+                    "`{kind}` requires version-aware runtime dispatch first"
+                ));
+            }
+        }
+        self.versions.entry(kind).or_default().insert(version, node);
+        Ok(())
+    }
+
+    pub fn lookup(&self, kind: &str, version: Option<u32>) -> Option<Arc<dyn Node>> {
+        match version {
+            None => self.get(kind),
+            Some(v) => self.versions.get(kind)?.get(&v).cloned(),
+        }
+    }
+
+    pub fn resolve(&self, node: &wormation_engine::Node) -> Option<Arc<dyn Node>> {
+        self.lookup(&node.kind, node.behavior_version)
+    }
+
+    pub fn latest(&self, kind: &str) -> Option<u32> {
+        self.versions.get(kind)?.keys().next_back().copied()
+    }
+
+    pub fn insertion_version(&self, kind: &str) -> Option<u32> {
+        self.versioned_writes.then(|| self.latest(kind)).flatten()
+    }
+
+    /// Process-wide catalog only; tenant artifacts are resolved per run.
+    pub fn capabilities(&self) -> Vec<String> {
+        let mut keys = Vec::new();
+        for kind in self.nodes.keys() {
+            if let Some(versions) = self.versions.get(kind) {
+                keys.extend(versions.keys().map(|version| format!("{kind}@{version}")));
+            } else {
+                keys.push(kind.to_string());
+            }
+        }
+        keys.sort_unstable();
+        keys
+    }
+
+    pub fn versioned_descriptors(&self) -> Vec<(NodeDescriptor, Option<u32>, bool)> {
+        let mut result = Vec::new();
+        for descriptor in self.descriptors() {
+            if let Some(versions) = self.versions.get(&descriptor.kind) {
+                for (&version, implementation) in versions {
+                    result.push((
+                        parameters::describe(implementation.descriptor()),
+                        Some(version),
+                        Some(version) == self.latest(&descriptor.kind),
+                    ));
+                }
+            } else {
+                result.push((descriptor, None, true));
+            }
+        }
+        result
     }
 
     /// Validate every kind before adding any node from a component.
@@ -414,9 +501,11 @@ impl Registry {
 
     pub fn disable(&mut self, kind: &'static str, reason: impl Into<String>) {
         self.nodes.remove(kind);
+        self.versions.remove(kind);
         self.disabled.insert(kind, reason.into());
     }
 
+    /// Compatibility lookup for unversioned callers. Never follows the latest version.
     pub fn get(&self, kind: &str) -> Option<Arc<dyn Node>> {
         self.nodes.get(kind).cloned()
     }
@@ -468,7 +557,10 @@ impl Registry {
         node: &wormation_engine::Node,
     ) -> Result<Vec<wormation_credentials::Reference>, String> {
         let mut references = Vec::new();
-        if let Some(implementation) = self.nodes.get(node.kind.as_str()) {
+        if node.behavior_version.is_some() {
+            self.check_node(node)?;
+        }
+        if let Some(implementation) = self.resolve(node) {
             for field in implementation.credential_fields(&node.config) {
                 let value = node.config.get(field.field);
                 let id = value.and_then(Value::as_str).filter(|s| !s.is_empty());
@@ -500,6 +592,18 @@ impl Registry {
 }
 
 impl NodeCatalog for Registry {
+    fn check_node(&self, node: &wormation_engine::Node) -> Result<(), String> {
+        self.check(&node.kind)?;
+        if let Some(version) = node.behavior_version
+            && self.resolve(node).is_none()
+        {
+            return Err(format!(
+                "unavailable behavior v{version} for `{}`; install a compatible build. Plugins use their artifact identity only",
+                node.kind
+            ));
+        }
+        Ok(())
+    }
     fn check(&self, kind: &str) -> Result<(), String> {
         self.unavailable(kind).map_or(Ok(()), Err)
     }
@@ -526,14 +630,12 @@ impl NodeCatalog for Registry {
                 "Approval requires On error set to Stop and Retry on failure disabled".into(),
             );
         }
-        self.nodes
-            .get(node.kind.as_str())
-            .map_or(Ok(()), |implementation| {
-                if node.settings.retry.is_some() && !implementation.allows_automatic_retry() {
-                    return Err("this node requires Retry on failure to be disabled".into());
-                }
-                parameters::validate(implementation.as_ref(), &node.config)
-            })
+        self.resolve(node).map_or(Ok(()), |implementation| {
+            if node.settings.retry.is_some() && !implementation.allows_automatic_retry() {
+                return Err("this node requires Retry on failure to be disabled".into());
+            }
+            parameters::validate(implementation.as_ref(), &node.config)
+        })
     }
 
     fn is_trigger(&self, kind: &str) -> bool {
@@ -541,15 +643,13 @@ impl NodeCatalog for Registry {
     }
 
     fn input_ports(&self, node: &wormation_engine::Node) -> Vec<String> {
-        self.nodes
-            .get(node.kind.as_str())
+        self.resolve(node)
             .map(|n| n.input_ports(&node.config))
             .unwrap_or_default()
     }
 
     fn declared_output_ports(&self, node: &wormation_engine::Node) -> Vec<String> {
-        self.nodes
-            .get(node.kind.as_str())
+        self.resolve(node)
             .map(|n| n.output_ports(&node.config))
             .unwrap_or_default()
     }

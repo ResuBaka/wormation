@@ -242,6 +242,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         wormation_integrations::SshCommands::from_file(config.ssh_commands_file.as_deref())
             .map_err(anyhow::Error::msg)
             .context("loading SSH command approvals")?;
+    registry.versioned_writes = wormation_db::versioned_writes(&pool).await?;
     wormation_integrations::register(&mut registry, pool.clone(), ssh_commands, &network);
     wormation_plugin_host::load_directory(&mut registry, network.clone())
         .context("loading worker plugin directory")?;
@@ -329,6 +330,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
             .map(|key| key.public().id())
             .unwrap_or_default(),
         registration_shutdown.clone(),
+        registry.capabilities(),
     ));
 
     let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(config.concurrency));

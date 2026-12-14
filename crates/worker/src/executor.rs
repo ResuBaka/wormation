@@ -429,7 +429,7 @@ impl Execution<'_> {
         }
         let implementation = self
             .registry
-            .get(&node.kind)
+            .resolve(node)
             .ok_or_else(|| anyhow!("unknown node type `{}`", node.kind))?;
         let allows_retry = implementation.allows_automatic_retry();
         if !allows_retry && previous.is_some_and(|state| state.status == RunStatus::Running) {

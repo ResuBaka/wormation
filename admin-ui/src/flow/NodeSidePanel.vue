@@ -33,6 +33,7 @@ const props = defineProps<{
   nodeId: string
   warning?: string
   nodeType?: NodeType
+  latestVersion?: number
   config: Config
   maxWidth: number
   settings?: NodeSettings
@@ -64,6 +65,7 @@ const props = defineProps<{
   paused?: boolean
 }>()
 const emit = defineEmits<{
+  upgrade: []
   'flush-note': []
   'update:config': [Config]; 'update:settings': [NodeSettings]; 'update:name': [string]
   run: [action: 'input' | 'test']; pin: [port: string, items: unknown[]]; unpin: []
@@ -331,7 +333,18 @@ const usage = computed(() => {
         />
         <div class="flex min-w-0 flex-1 flex-col">
           <strong>{{ name || note?.type.title || nodeType?.displayName || 'Unknown node' }}</strong>
-          <small class="text-xs text-muted-foreground">{{ nodeId }}</small>
+          <small class="text-xs text-muted-foreground">
+            {{ nodeId }}
+            <template v-if="nodeType?.behaviorVersion"> · Behavior v{{ nodeType.behaviorVersion }}{{ nodeType.deprecated ? ' (deprecated)' : '' }}</template>
+          </small>
+          <Button
+            v-if="nodeType?.deprecated && latestVersion && !readonly"
+            variant="link"
+            size="sm"
+            class="self-start px-0"
+            :disabled="busy"
+            @click="emit('upgrade')"
+          >Preview upgrade to v{{ latestVersion }}</Button>
         </div>
         <StatusBadge
           v-if="!note && nodeState"

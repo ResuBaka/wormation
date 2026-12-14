@@ -7,6 +7,19 @@ import { fromGraph, nextNodeId, toGraph } from './convert'
 import { bypassPort, defaultConfig, fields, isVisible, outputPorts, portLabel } from './schema'
 
 describe('flow conversion', () => {
+  it('preserves implicit legacy nodes, explicit versions and qualified artifacts independently', () => {
+    const flow = create(FlowSchema, { nodes: [
+      { id: 'legacy', type: 'core.log' },
+      { id: 'pinned', type: 'core.log', behaviorVersion: 1 },
+      { id: 'current', type: 'core.log', behaviorVersion: 2 },
+      { id: 'guest', type: `tenantpkg.sample.example.transform@1.2.0:${'a'.repeat(64)}` },
+    ] })
+    const graph = toGraph(flow)
+    graph.nodes[0].position.x = 5
+    const saved = fromGraph(graph.nodes, graph.edges)
+    expect(saved.nodes.map(n => n.behaviorVersion)).toEqual([undefined, 1, 2, undefined])
+    expect(saved.nodes[3].type).toBe(flow.nodes[3].type)
+  })
   it('keeps auto height implicit and preserves all note overrides', () => {
     const configs = [{ text: 'old' }, { kind: 'todo', color: '#AABBCC', width: 423, height: 190, fontSize: 'lg', showTitle: false, text: '- [x] Done' }]
     const flow = create(FlowSchema, { nodes: configs.map((config, i) => ({ id: String(i), type: 'core.note', configJson: JSON.stringify(config) })) })

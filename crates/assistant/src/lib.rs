@@ -109,7 +109,8 @@ pub fn prompt(registry: &Registry, request: &Request) -> std::result::Result<Str
     if request.prompt.trim().is_empty() || request.prompt.len() > MAX_PROMPT_BYTES {
         return Err(Error::Prompt);
     }
-    let catalogue: Vec<_> = registry.descriptors().into_iter().map(|node| json!({
+    let catalogue: Vec<_> = registry.versioned_descriptors().into_iter().filter(|(node,version,_)| *version == registry.insertion_version(&node.kind).or_else(||registry.latest(&node.kind).map(|_|1))).map(|(node,version,_)| json!({
+        "behaviorVersion": version,
         "type": node.kind, "name": node.display_name, "inputs": node.inputs, "outputs": node.outputs,
         "fields": node.config_schema["fields"].as_array().map(|fields| {
             fields.iter().map(|field| json!({
@@ -123,7 +124,7 @@ pub fn prompt(registry: &Registry, request: &Request) -> std::result::Result<Str
         .iter()
         .map(|node| {
             json!({
-                "id": node.id, "type": node.kind, "name": node.name, "config": node.config,
+                "id": node.id, "type": node.kind, "name": node.name, "config": node.config, "behaviorVersion": node.behavior_version,
                 "disabled": node.disabled, "settings": node.settings, "position": node.position,
             })
         })
@@ -179,7 +180,7 @@ pub fn proposal(
 ) -> std::result::Result<(String, FlowDefinition), Error> {
     let mut name = name.to_owned();
     let mut draft = draft.clone();
-    flows::apply(&mut name, &mut draft, operations)?;
+    flows::apply_versioned(registry, &mut name, &mut draft, operations)?;
     flows::validate(registry, &draft)?;
     registry
         .credential_references(&draft)

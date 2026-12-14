@@ -22,6 +22,54 @@ with its first publication. Updating an existing flow writes a draft; use
 production controls. In MCP, use `publish_flow` with the reviewed version numbers.
 `activate_flow` can publish and enable a newly created flow on first activation.
 
+== Node behavior versions
+
+When versioned writes are enabled, new built-in nodes select the latest supported
+behavior. Earlier nodes without `behaviorVersion` always use v1. A flow can
+contain both versions of the same kind. Copies, restores and retries keep their
+original selection. Tenant plugins use only their package version and component
+digest; directory plugins require the same binary on each replica.
+
+Open the node panel and choose *Preview upgrade* to review a deprecated
+behavior. The editor checks the proposed configuration and connected ports.
+Upgrade the draft, test it, and publish when ready. Undo reverts the draft
+change. Log v1 includes item contents at debug level. Log v2 logs counts by
+default; upgrading an existing Log sets *Include item contents* to preserve
+its previous behavior. Turn this off to omit payloads.
+
+=== Coordinated cutover
+
+. Start from Wormation 0.16.0. Review older workflows on that build first,
+  particularly MySQL TIMESTAMP values, which changed from naive to UTC
+  between 0.15 and 0.16. Back up PostgreSQL and all directory components.
+. Deploy the migration and compatible binaries in legacy mode. Run
+  `wormation-server node-versions --tenant default` for each tenant. Review
+  unavailable implementations and worker mismatches. Keep old implementations,
+  immutable package artifacts and plugin versions while any draft, restorable
+  history, package or retained run references them. Emergency disable still
+  blocks execution. Deletion requires disabling and retiring all references.
+. Pause ingress and scheduling, drain running work, stop all replicas, and
+  take a consistent recovery backup. Revoke the old deployment's database
+  credentials and supply fresh ones only to compatible replicas. As database
+  owner run `SELECT activate_node_behavior_versions();` once. The transaction
+  rejects live workers and running work. Do not mix builds or use transaction
+  pooling that discards session settings.
+. Start upgraded workers and servers. Check the inventory again. All live
+  workers must report support for explicitly pinned nodes before publication
+  or manual execution. Both database and external-broker claims fence old
+  sessions. Refresh browsers and update API clients before resuming ingress.
+. To roll back after cutover, stop all replicas and recover with a compatible
+  build, or restore the complete pre-cutover backup and matching components.
+  Reconcile any work since the backup before restarting. Never strip pins,
+  modify published snapshots, or downgrade against the live database.
+
+Clients that preserve node versions send `x-wormation-node-versions: 1`
+on definition writes and draft runs. Request `include_behavior_versions`
+on `ListNodeTypes` to discover exact descriptors and insertion defaults.
+MCP draft runs require `preserves_behavior_versions: true`. Versioned single
+and fleet bundles use formats 3 and 4; versioned flow packages use format 2.
+Legacy bundles and releases keep their old formats and hashes.
+
 == Flow icons
 
 For a standalone flow, choose *Edit icon* from its row actions in *Flows*, or

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Pin built-in node behavior after a coordinated cutover. Preview draft upgrades, audit references and worker support with `node-versions`, and choose count-only logging with Log v2.
 - Publish Rust, JavaScript and Python starter plugins as verified GitHub Release assets with `wormation/plugin-release-action`.
 
 ## [0.16.0] - 2026-12-14

@@ -28,6 +28,7 @@ export function isCurrentRequestError(error: ConnectError): boolean {
 
 // The session cookie stays out of JavaScript. Only the CSRF proof is readable.
 const auth: Interceptor = (next) => async (req) => {
+  req.header.set('x-wormation-node-versions', '1')
   const token = csrfToken()
   if (token) req.header.set('x-csrf-token', token)
   try {

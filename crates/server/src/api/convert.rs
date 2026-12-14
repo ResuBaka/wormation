@@ -40,6 +40,7 @@ pub fn definition_to_pb(def: FlowDefinition) -> (Vec<pb::FlowNode>, Vec<pb::Flow
         .map(|n| {
             let pos = n.position.unwrap_or(Position { x: 0.0, y: 0.0 });
             pb::FlowNode {
+                behavior_version: n.behavior_version,
                 id: n.id,
                 r#type: n.kind,
                 config_json: if n.config.is_null() {
@@ -165,7 +166,11 @@ pub fn node_from_pb(n: &pb::FlowNode) -> Result<Node, Status> {
             Status::invalid_argument(format!("node `{}`: invalid config_json: {e}", n.id))
         })?
     };
+    if n.behavior_version == Some(0) {
+        return Err(Status::invalid_argument("behaviorVersion must be positive"));
+    }
     Ok(Node {
+        behavior_version: n.behavior_version,
         id: n.id.clone(),
         kind: n.r#type.clone(),
         config,
@@ -235,6 +240,9 @@ pub fn node_type_to_pb(d: NodeDescriptor) -> pb::NodeType {
         hint: contract.hint.into(),
     });
     pb::NodeType {
+        behavior_version: None,
+        insertion_default: false,
+        deprecated: false,
         r#type: d.kind.into(),
         display_name: d.display_name.into(),
         category: d.category.into(),

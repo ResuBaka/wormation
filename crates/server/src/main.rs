@@ -54,6 +54,11 @@ enum Command {
     Serve,
     /// Run the API server and worker together.
     All,
+    /// Inventory pinned and legacy node references before retiring implementations.
+    NodeVersions {
+        #[arg(long, default_value = "default")]
+        tenant: String,
+    },
     /// Package or test a WASM node locally without a database.
     Plugin {
         #[command(subcommand)]
@@ -296,6 +301,64 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             let apps = strava_webhooks::Apps::load(cli.serve.strava_apps_file.as_deref())?;
             strava_webhooks::athlete_command(&pool, &apps, application_id, athlete_id, action).await
         }
+        Some(Command::NodeVersions { tenant }) => {
+            let id = wormation_db::users::tenant_by_slug(&pool, &tenant)
+                .await?
+                .context("tenant not found")?;
+            let registry = server_registry(&pool, &cli.serve).await?;
+            let installed: Vec<String> = sqlx::query_scalar(
+                "SELECT unnest(kinds) FROM plugin_versions WHERE tenant_id=$1 AND enabled AND digest=sha256(component)"
+            ).bind(id).fetch_all(&pool).await?;
+            let workers: Vec<(String, Option<Vec<String>>)> = sqlx::query_as(
+                "SELECT worker_id,node_capabilities FROM worker_registrations
+                 WHERE NOT stopped AND last_seen_at > now() - interval '30 seconds'",
+            )
+            .fetch_all(&pool)
+            .await?;
+            if workers.is_empty() {
+                println!("No live worker reports; compatibility unverified");
+            }
+            let required = registry.capabilities();
+            for (worker, keys) in workers {
+                match keys {
+                    None => println!("worker={worker} incompatible: missing capability report"),
+                    Some(keys) => {
+                        for key in &required {
+                            if keys.binary_search(key).is_err() {
+                                println!("worker={worker} missing={key}");
+                            }
+                        }
+                    }
+                }
+            }
+            println!(
+                "tenant={tenant} versioned_writes={}",
+                registry.versioned_writes
+            );
+            let rows: Vec<(String,String,Option<i64>,i64)> = sqlx::query_as(
+                "SELECT source,kind,behavior,uses FROM node_behavior_references($1) ORDER BY kind,behavior,source"
+            ).bind(id).fetch_all(&pool).await?;
+            for (source, kind, version, uses) in rows {
+                let version = version.map(u32::try_from).transpose()?;
+                let state = if registry.lookup(&kind, version).is_none()
+                    && !(version.is_none() && installed.contains(&kind))
+                {
+                    "unavailable"
+                } else if registry
+                    .latest(&kind)
+                    .is_some_and(|latest| latest > version.unwrap_or(1))
+                {
+                    "deprecated"
+                } else {
+                    "supported"
+                };
+                println!(
+                    "{source}\t{kind}\t{}\t{state}\t{uses}",
+                    version.map_or_else(|| "implicit/artifact".into(), |v| format!("v{v}"))
+                );
+            }
+            Ok(())
+        }
         Some(Command::Concurrency {
             tenant,
             max_running,
@@ -393,6 +456,11 @@ async fn serve(
         );
     }
 
+    let registry = server_registry(&pool, &config).await?;
+    serve_with_registry(pool, config, shutdown, registry).await
+}
+
+async fn server_registry(pool: &PgPool, config: &ServeArgs) -> anyhow::Result<Registry> {
     let mut registry = Registry::with_builtins(&BuiltinOptions {
         enable_shell: config.enable_shell_node,
         enable_vector_store: config.enable_vector_store,
@@ -401,6 +469,7 @@ async fn serve(
         ))),
         ..Default::default()
     });
+    registry.versioned_writes = wormation_db::versioned_writes(pool).await?;
     let ssh_commands =
         wormation_integrations::SshCommands::from_file(config.ssh_commands_file.as_deref())
             .map_err(anyhow::Error::msg)
@@ -418,6 +487,15 @@ async fn serve(
         },
     )
     .context("loading server plugin directory")?;
+    Ok(registry)
+}
+
+async fn serve_with_registry(
+    pool: PgPool,
+    config: ServeArgs,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+    registry: Registry,
+) -> anyhow::Result<()> {
     let public_url = non_empty(&config.public_base_url)
         .map(url::Url::parse)
         .transpose()?;

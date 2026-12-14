@@ -11,6 +11,7 @@ import { noteSize } from './stickyNote'
 export type NodeData = {
   /** Node type id, e.g. "core.set". */
   type: string
+  behaviorVersion?: number
   config: Config
   disabled: boolean
   settings?: NodeSettings
@@ -74,6 +75,7 @@ export function toGraph(flow: Pick<Flow, 'nodes' | 'edges'>): { nodes: Node<Node
         position: { x: n.x, y: n.y },
         data: {
           type: n.type, config, disabled: n.disabled, name: n.name, pinData: n.pinDataJson,
+          behaviorVersion: n.behaviorVersion,
           ...(n.settings ? { settings: n.settings } : {}),
         },
       }
@@ -89,6 +91,7 @@ export function fromGraph(nodes: Node<NodeData>[], edges: Edge<EdgeData>[]) {
       create(FlowNodeSchema, {
         id: n.id,
         type: n.data?.type ?? '',
+        behaviorVersion: n.data?.behaviorVersion,
         configJson: n.data && Object.keys(n.data.config).length ? JSON.stringify(n.data.config) : '',
         settings: n.data?.settings,
         name: n.data?.name,

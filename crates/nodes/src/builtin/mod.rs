@@ -58,7 +58,10 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(subflow::CallPackage));
     registry.register(Arc::new(basic::NoOp));
     registry.register(Arc::new(basic::Note));
-    registry.register(Arc::new(basic::Log));
+    registry.register(Arc::new(basic::Log { legacy: true }));
+    registry
+        .register_version(2, Arc::new(basic::Log { legacy: false }))
+        .expect("unique Log v2");
     registry.register(Arc::new(set::Set));
     registry.register(Arc::new(mapping::MapFields));
     registry.register(Arc::new(conditional::If));

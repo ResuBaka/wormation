@@ -232,7 +232,9 @@ fn sticky_note_contract() {
 }
 
 /// Logs the item count on the worker and passes items through.
-pub struct Log;
+pub struct Log {
+    pub legacy: bool,
+}
 
 #[async_trait]
 impl Node for Log {
@@ -241,10 +243,29 @@ impl Node for Log {
             "core.log",
             "Log",
             "Utility",
-            "Writes the items to the worker log and passes them through.",
+            if self.legacy {
+                "Writes the items to the worker log and passes them through."
+            } else {
+                "Logs the item count. Enable item contents to include payloads at debug level."
+            },
             "scroll-text",
-            schema::form(vec![]),
+            schema::form(if self.legacy {
+                vec![]
+            } else {
+                vec![schema::field(
+                    "includeItems",
+                    "Include item contents",
+                    "boolean",
+                )]
+            }),
         )
+    }
+
+    fn check_config(&self, config: &serde_json::Value) -> Result<(), String> {
+        if !self.legacy && config.get("includeItems").is_some_and(|v| !v.is_boolean()) {
+            return Err("includeItems must be a boolean".into());
+        }
+        Ok(())
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
@@ -255,8 +276,10 @@ impl Node for Log {
             count = items.len(),
             "core.log"
         );
-        for item in &items {
-            tracing::debug!(node = ctx.node_id, %item, "core.log item");
+        if self.legacy || ctx.config["includeItems"] == true {
+            for item in &items {
+                tracing::debug!(node = ctx.node_id, %item, "core.log item");
+            }
         }
         Ok(NodeResult::main(items))
     }
@@ -269,6 +292,70 @@ mod tests {
     use super::*;
     use crate::builtin::test_support::{ctx, port};
     use crate::{PortItems, RunInfo};
+
+    #[test]
+    fn behavior_resolution_preserves_legacy_and_rejects_artifact_versions() {
+        use crate::Registry;
+        use std::sync::Arc;
+        use wormation_engine::{Node as Saved, NodeCatalog};
+
+        let mut registry = Registry::default();
+        registry.register(Arc::new(Log { legacy: true }));
+        registry
+            .register_version(2, Arc::new(Log { legacy: false }))
+            .unwrap();
+        assert!(
+            registry
+                .register_version(2, Arc::new(Log { legacy: false }))
+                .is_err()
+        );
+        assert!(
+            registry
+                .register_all(vec![Arc::new(NoOp), Arc::new(Log { legacy: true })])
+                .is_err()
+        );
+        assert!(registry.get(&NoOp.descriptor().kind).is_none());
+        let mut saved: Saved = serde_json::from_value(
+            json!({"id":"logger","type":"core.log","config":{"includeItems":42}}),
+        )
+        .unwrap();
+        assert!(
+            serde_json::to_value(&saved)
+                .unwrap()
+                .get("behaviorVersion")
+                .is_none()
+        );
+        assert!(registry.check_config(&saved).is_ok());
+        saved.behavior_version = Some(2);
+        assert!(registry.check_config(&saved).is_err());
+        assert_eq!(registry.versioned_descriptors().len(), 2);
+        assert_eq!(registry.descriptors().len(), 1);
+        saved.behavior_version = Some(3);
+        assert!(registry.check_node(&saved).is_err());
+        assert!(registry.node_credentials(&saved).is_err());
+        assert!(registry.output_ports(&saved).is_empty());
+        registry.register_all(vec![Arc::new(NoOp)]).unwrap();
+        saved.kind = NoOp.descriptor().kind.into_owned();
+        saved.behavior_version = Some(1);
+        assert!(registry.check_node(&saved).is_err());
+        saved.behavior_version = None;
+        assert!(registry.check_node(&saved).is_ok());
+        for invalid in [
+            json!(0),
+            json!(-1),
+            json!(1.5),
+            Value::Null,
+            json!("1"),
+            json!(4294967296u64),
+        ] {
+            assert!(
+                serde_json::from_value::<Saved>(
+                    json!({"id":"n","type":"core.log","behaviorVersion":invalid})
+                )
+                .is_err()
+            );
+        }
+    }
 
     #[tokio::test]
     async fn start_emits_run_input() {

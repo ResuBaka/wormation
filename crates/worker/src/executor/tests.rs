@@ -502,6 +502,7 @@ const LIMITS: Limits = Limits {
 fn node(id: &str, kind: &str, config: Value) -> Node {
     Node {
         id: id.into(),
+        behavior_version: None,
         kind: kind.into(),
         name: String::new(),
         pin_data: Default::default(),

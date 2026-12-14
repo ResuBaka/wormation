@@ -6,7 +6,15 @@ import type { Flow, NodeType } from '@/gen/wormation/v1/flow_pb'
 
 export const useFlowStore = defineStore('flows', () => {
   const flows = ref<Flow[]>([])
-  const nodeTypes = ref<NodeType[]>([])
+  const descriptors = ref<NodeType[]>([])
+  const nodeTypes = computed(() => descriptors.value.filter((t) => t.insertionDefault || t.behaviorVersion === undefined))
+  const versions = computed(() => new Map(descriptors.value.map((t) => [`${t.type}:${t.behaviorVersion ?? 1}`, t])))
+  function resolve(data?: { type: string; behaviorVersion?: number }) {
+    if (!data) return undefined
+    const type = versions.value.get(`${data.type}:${data.behaviorVersion ?? 1}`)
+    if (data.behaviorVersion !== undefined && type?.behaviorVersion !== data.behaviorVersion) return undefined
+    return type
+  }
   const loading = ref(false)
   const typeMap = computed(() => new Map(nodeTypes.value.map((t) => [t.type, t])))
 
@@ -21,9 +29,9 @@ export const useFlowStore = defineStore('flows', () => {
 
   async function loadNodeTypes() {
     if (nodeTypes.value.length === 0) {
-      nodeTypes.value = (await flowClient.listNodeTypes({})).types
+      descriptors.value = (await flowClient.listNodeTypes({ includeBehaviorVersions: true })).types
     }
   }
 
-  return { flows, nodeTypes, typeMap, loading, load, loadNodeTypes }
+  return { flows, descriptors, nodeTypes, typeMap, resolve, loading, load, loadNodeTypes }
 })

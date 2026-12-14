@@ -28,7 +28,7 @@ const quickAdd = inject(quickAddKey, undefined)
 const target = computed(() => quickAdd?.connectTarget.value?.nodeId === props.id ? quickAdd.connectTarget.value : undefined)
 const showStub = (port: string) => !!quickAdd?.enabled.value && !quickAdd.connectedOutputs.value.has(outputKey(props.id, port))
 
-const type = computed(() => flows.typeMap.get(props.data.type))
+const type = computed(() => flows.resolve(props.data))
 const name = computed(() => props.data.name || type.value?.displayName || props.data.type)
 const isNote = computed(() => props.data.type === 'core.note')
 const conversion = computed(() => {

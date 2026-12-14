@@ -48,7 +48,7 @@ pub async fn credentials_for_nodes<'a>(
 fn missing_label<'a>(registry: &Registry, node: &'a Node) -> Option<&'a str> {
     let label = |value: &'a serde_json::Value| value.as_str()?.strip_prefix(UNRESOLVED);
     registry
-        .get(&node.kind)?
+        .resolve(node)?
         .credential_fields(&node.config)
         .iter()
         .find_map(|f| label(&node.config[f.field]))
@@ -64,7 +64,7 @@ fn missing_label<'a>(registry: &Registry, node: &'a Node) -> Option<&'a str> {
 }
 
 pub fn check_config(registry: &Registry, node: &Node) -> std::result::Result<(), String> {
-    registry.check(&node.kind)?;
+    registry.check_node(node)?;
     node.settings.validate()?;
     if node.disabled {
         return Ok(());
@@ -80,7 +80,7 @@ pub fn check_config(registry: &Registry, node: &Node) -> std::result::Result<(),
     if node.kind == wormation_engine::internal_table::KIND {
         wormation_engine::internal_table::Config::parse(&node.config)?;
     }
-    if let Some(implementation) = registry.get(&node.kind) {
+    if let Some(implementation) = registry.resolve(node) {
         implementation.check_editor_config(&node.config)?;
     }
     Ok(())

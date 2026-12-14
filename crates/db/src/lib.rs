@@ -145,8 +145,24 @@ impl RunStatus {
 pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool> {
     Ok(PgPoolOptions::new()
         .max_connections(max_connections)
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SET wormation.behavior_epoch = '1'")
+                    .execute(connection)
+                    .await?;
+                Ok(())
+            })
+        })
         .connect(database_url)
         .await?)
+}
+
+pub async fn versioned_writes(pool: &PgPool) -> Result<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM node_behavior_epoch)")
+            .fetch_one(pool)
+            .await?,
+    )
 }
 
 pub async fn migrate(pool: &PgPool) -> Result<()> {

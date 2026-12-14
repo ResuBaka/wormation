@@ -13,7 +13,7 @@ export function useNodeDiagnostics(nodes: Ref<Node<NodeData>[]>) {
   // Ignore selection, positions and pinned payloads. Validate edits in batches
   // and discard replies for a canvas that has since changed.
   const inputs = () => nodes.value.flatMap(({ id, data }) => data ? [{
-    id, type: data.type, configJson: JSON.stringify(data.config),
+    id, type: data.type, behaviorVersion: data.behaviorVersion, configJson: JSON.stringify(data.config),
     disabled: data.disabled, settings: data.settings,
   }] : [])
   let checked = new Map<string, string>()

@@ -29,6 +29,9 @@ fn authorized<T>(message: T, token: &str) -> Result<Request<T>> {
         .map_err(|_| Failure::Input("invalid bearer token"))?;
     value.set_sensitive(true);
     request.metadata_mut().insert("authorization", value);
+    request
+        .metadata_mut()
+        .insert("x-wormation-node-versions", "1".parse().unwrap());
     Ok(request)
 }
 

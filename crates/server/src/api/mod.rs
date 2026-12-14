@@ -91,6 +91,20 @@ fn app_err(err: wormation_app::Error) -> Status {
     }
 }
 
+fn require_behavior_client<T>(req: &tonic::Request<T>, active: bool) -> Result<(), Status> {
+    if active
+        && req
+            .metadata()
+            .get("x-wormation-node-versions")
+            .is_none_or(|value| value != "1")
+    {
+        return Err(Status::failed_precondition(
+            "Reload the editor or update the client to preserve node behavior versions",
+        ));
+    }
+    Ok(())
+}
+
 fn parse_id(id: &str) -> Result<Uuid, Status> {
     id.parse()
         .map_err(|_| Status::invalid_argument("invalid id"))

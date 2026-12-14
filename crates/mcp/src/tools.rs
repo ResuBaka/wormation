@@ -677,6 +677,7 @@ impl DocumentPreview {
 
 #[derive(Deserialize, JsonSchema)]
 struct NodeType {
+    behavior_version: Option<u32>,
     /// The node type ID returned by list_node_types, for example core.set.
     r#type: String,
     /// Optional draft configuration, used to describe Sub-flow input schema fields.
@@ -718,6 +719,8 @@ struct Validate {
 
 #[derive(Deserialize, JsonSchema)]
 struct Start {
+    /// Set true only when preserving behaviorVersion on all draft nodes.
+    preserves_behavior_versions: Option<bool>,
     flow_id: String,
     /// Optional JSON object or array received by the trigger.
     input: Option<Value>,
@@ -1530,7 +1533,8 @@ impl Mcp {
         let tenant = tenant(&parts, Scope::FlowsRead)?;
         let registry = self.tenant_nodes(tenant).await?;
         output(
-            json!({"node_types": registry.descriptors().into_iter().map(|node| json!({
+            json!({"node_types": registry.versioned_descriptors().into_iter().map(|(node,version,default)| json!({
+            "behavior_version": version, "insertion_default": if registry.versioned_writes { default } else { version.unwrap_or(1)==1 },
             "type": node.kind, "name": node.display_name, "category": node.category, "trigger": node.trigger,
             "inputs": node.inputs, "outputs": node.outputs,
             "trigger_input": node.trigger_input(),
@@ -1548,7 +1552,9 @@ impl Mcp {
         Parameters(query): Parameters<NodeType>,
     ) -> Tool {
         let tenant = tenant(&parts, Scope::FlowsRead)?;
-        let mut description = self.node_type(tenant, &query.r#type).await?;
+        let mut description = self
+            .node_type(tenant, &query.r#type, query.behavior_version)
+            .await?;
         if let Some(config) = query.config
             && let Some(contract) =
                 wormation_triggers::sample::draft_contract(&query.r#type, &config)
@@ -2276,8 +2282,11 @@ impl Mcp {
         let tenant = tenant(&parts, Scope::FlowsWrite)?;
         let mut name = input.name;
         let mut definition = flows::default_definition();
-        flows::apply(&mut name, &mut definition, input.operations).map_err(app_error)?;
         let registry = self.tenant_nodes(tenant).await?;
+        definition.nodes[0].behavior_version =
+            registry.insertion_version(&definition.nodes[0].kind);
+        flows::apply_versioned(&registry, &mut name, &mut definition, input.operations)
+            .map_err(app_error)?;
         let flow = flows::save_version(
             &self.pool,
             &registry,
@@ -2488,6 +2497,12 @@ impl Mcp {
         let tenant = tenant(&parts, Scope::RunsExecute)?;
         if input.draft.is_some() {
             crate::tenant(&parts, Scope::FlowsWrite)?;
+            if self.registry.versioned_writes && input.preserves_behavior_versions != Some(true) {
+                return Err(ErrorData::invalid_params(
+                    "preserve behaviorVersion and set preserves_behavior_versions for draft execution",
+                    None,
+                ));
+            }
         }
         if input.wait_seconds.unwrap_or_default() > 0 {
             crate::tenant(&parts, Scope::RunsRead)?;
@@ -3120,6 +3135,7 @@ impl Mcp {
         &self,
         tenant: wormation_db::Uuid,
         kind: &str,
+        version: Option<u32>,
     ) -> Result<Value, ErrorData> {
         let only = [kind].into_iter().collect();
         let registry = self
@@ -3130,13 +3146,15 @@ impl Mcp {
                 tracing::warn!(%error, %tenant, "could not load MCP tenant plugin");
                 ErrorData::internal_error("could not load tenant plugin version", None)
             })?;
-        let node = registry.get(kind).ok_or_else(|| {
+        let node = registry.lookup(kind, version).ok_or_else(|| {
             ErrorData::invalid_params(format!("node type `{kind}` is unavailable"), None)
         })?;
         let descriptor = node.descriptor();
         let mut output = serde_json::to_value(&descriptor).map_err(|_| {
             ErrorData::internal_error("node descriptor could not be serialized", None)
         })?;
+        output["behaviorVersion"] = json!(version.or_else(|| registry.latest(kind).map(|_| 1)));
+        output["insertionVersion"] = json!(registry.insertion_version(kind));
         if let Some(contract) = descriptor.trigger_input() {
             output["triggerInput"] = json!(contract);
         }

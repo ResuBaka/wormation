@@ -46,6 +46,14 @@ pub struct Node {
     /// Node type, resolved against the node registry (e.g. `core.set`).
     #[serde(rename = "type")]
     pub kind: String,
+    /// Omitted for legacy built-ins (fixed v1) and artifact-selected plugins.
+    #[serde(
+        default,
+        rename = "behaviorVersion",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "behavior_version"
+    )]
+    pub behavior_version: Option<u32>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     #[serde(default)]
@@ -65,6 +73,10 @@ pub struct Node {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub pin_data: BTreeMap<String, Vec<serde_json::Value>>,
+}
+
+fn behavior_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    std::num::NonZeroU32::deserialize(d).map(|version| Some(version.get()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -111,6 +123,12 @@ impl Edge {
 pub trait NodeCatalog {
     /// `Err(reason)` if the type is unknown or disabled on this installation.
     fn check(&self, kind: &str) -> Result<(), String>;
+    fn check_node(&self, node: &Node) -> Result<(), String> {
+        if node.behavior_version.is_some() {
+            return Err("catalog does not support behavior versions".into());
+        }
+        self.check(&node.kind)
+    }
     fn check_config(&self, _node: &Node) -> Result<(), String> {
         Ok(())
     }
@@ -320,7 +338,7 @@ impl FlowDefinition {
                     reason,
                 })?;
             catalog
-                .check(&node.kind)
+                .check_node(node)
                 .map_err(|reason| ValidationError::InvalidType {
                     node: node.id.clone(),
                     reason,
@@ -437,6 +455,7 @@ mod tests {
     fn node(id: &str, kind: &str) -> Node {
         Node {
             id: id.into(),
+            behavior_version: None,
             kind: kind.into(),
             name: String::new(),
             pin_data: Default::default(),

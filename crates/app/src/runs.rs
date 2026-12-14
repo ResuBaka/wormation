@@ -181,6 +181,7 @@ pub async fn start_authorized(
     } else {
         flows::validate(registry, definition)?;
     }
+    flows::require_capabilities(pool, definition).await?;
     if definition
         .nodes
         .iter()
@@ -350,6 +351,7 @@ pub async fn start_authorized(
             .zip(source.definition.node(target))
             .is_some_and(|(current, old)| {
                 current.kind == old.kind
+                    && current.behavior_version == old.behavior_version
                     && registry.input_ports(current) == registry.input_ports(old)
             });
         if !same_target {
@@ -449,6 +451,7 @@ fn compatible(
             return false;
         };
         a.kind == b.kind
+            && a.behavior_version == b.behavior_version
             && a.disabled == b.disabled
             && a.config == b.config
             && a.settings == b.settings

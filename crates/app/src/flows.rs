@@ -38,6 +38,16 @@ pub async fn list_page(
 }
 
 pub fn validate(registry: &Registry, definition: &FlowDefinition) -> Result<()> {
+    if !registry.versioned_writes
+        && definition
+            .nodes
+            .iter()
+            .any(|node| node.behavior_version.is_some())
+    {
+        return Err(Error::Invalid(
+            "node behavior versions require a coordinated cutover".into(),
+        ));
+    }
     definition
         .validate(registry)
         .map(|_| ())
@@ -174,6 +184,7 @@ pub fn prepare(
 pub fn default_definition() -> FlowDefinition {
     FlowDefinition {
         nodes: vec![Node {
+            behavior_version: None,
             id: "start".into(),
             kind: wormation_triggers::MANUAL.into(),
             name: String::new(),
@@ -185,6 +196,27 @@ pub fn default_definition() -> FlowDefinition {
         }],
         edges: Vec::new(),
     }
+}
+
+pub(crate) async fn require_capabilities(pool: &PgPool, definition: &FlowDefinition) -> Result<()> {
+    let pins: Vec<_> = definition
+        .nodes
+        .iter()
+        .filter_map(|node| node.behavior_version.map(|v| format!("{}@{v}", node.kind)))
+        .collect();
+    if pins.is_empty() {
+        return Ok(());
+    }
+    let compatible:bool=sqlx::query_scalar(
+        "SELECT coalesce(bool_and(coalesce(node_capabilities @> $1::text[],false)),false)
+         FROM worker_registrations WHERE NOT stopped AND last_seen_at > now() - interval '30 seconds'"
+    ).bind(pins).fetch_one(pool).await?;
+    if !compatible {
+        return Err(Error::Conflict(
+            "No compatible worker fleet. Check live workers with wormation-server node-versions before publishing or running this flow.",
+        ));
+    }
+    Ok(())
 }
 
 pub async fn publish(
@@ -216,6 +248,7 @@ pub async fn publish(
         Some(&draft.settings.0),
     )?;
     crate::workflow_chat::validate_publication(&draft.definition.0)?;
+    require_capabilities(pool, &draft.definition.0).await?;
     let access = crate::internal_tables::check_execution(
         pool,
         draft.tenant_id,
@@ -361,7 +394,12 @@ pub async fn patch(
     authority: wormation_db::internal_tables::Authority,
 ) -> Result<store::FlowRow> {
     let mut original = get(pool, tenant, id).await?;
-    apply(&mut original.name, &mut original.definition.0, updates)?;
+    apply_versioned(
+        registry,
+        &mut original.name,
+        &mut original.definition.0,
+        updates,
+    )?;
     if let Some(enabled) = parallel_nodes {
         original.settings.0.parallel_nodes = enabled;
     }
@@ -390,6 +428,15 @@ pub async fn patch(
 /// Apply ordered edits to a private draft. The save operation validates the
 /// resulting graph and writes it only if its revision is still current.
 pub fn apply(
+    name: &mut String,
+    definition: &mut FlowDefinition,
+    updates: Vec<Patch>,
+) -> Result<()> {
+    apply_versioned(&Registry::default(), name, definition, updates)
+}
+
+pub fn apply_versioned(
+    registry: &Registry,
     name: &mut String,
     definition: &mut FlowDefinition,
     updates: Vec<Patch>,
@@ -436,6 +483,7 @@ pub fn apply(
                     });
                 definition.nodes.push(Node {
                     id,
+                    behavior_version: registry.insertion_version(&kind),
                     kind,
                     name: String::new(),
                     pin_data: Default::default(),

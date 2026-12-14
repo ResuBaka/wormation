@@ -141,7 +141,8 @@ pub async fn activate(
 /// in each qualified kind, so a reinstall cannot replace a pinned implementation.
 pub async fn delete(pool: &PgPool, tenant: Uuid, package: &str, version: &str) -> Result<bool> {
     let result = sqlx::query(
-        "DELETE FROM plugin_versions WHERE tenant_id = $1 AND package = $2 AND version = $3 AND NOT enabled",
+        "DELETE FROM plugin_versions WHERE tenant_id = $1 AND package = $2 AND version = $3 AND NOT enabled
+         AND NOT EXISTS (SELECT FROM node_behavior_references($1) ref WHERE ref.kind = ANY(plugin_versions.kinds))",
     ).bind(tenant).bind(package).bind(version).execute(pool).await?;
     Ok(result.rows_affected() != 0)
 }

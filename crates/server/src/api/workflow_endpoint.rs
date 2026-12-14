@@ -133,7 +133,7 @@ impl WorkflowEndpointService for WorkflowEndpointApi {
         for node in definition.nodes.iter().filter(|node| !node.disabled) {
             let name = if node.name.is_empty() {
                 registry
-                    .get(&node.kind)
+                    .resolve(node)
                     .map(|node| node.descriptor().display_name.into_owned())
                     .unwrap_or_else(|| node.id.clone())
             } else {

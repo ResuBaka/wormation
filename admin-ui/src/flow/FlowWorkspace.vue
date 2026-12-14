@@ -332,7 +332,7 @@ const selectedTriggerPanel = computed(() => {
   return undefined
 })
 const typeOf = (nodeId: string | null | undefined) =>
-  store.typeMap.get(nodes.value.find((n) => n.id === nodeId)?.data?.type ?? '')
+  store.resolve(nodes.value.find((n) => n.id === nodeId)?.data)
 const triggerIds = computed(() => nodes.value
   .filter((node) => node.data && store.typeMap.get(node.data.type)?.trigger)
   .map((node) => node.id))
@@ -349,7 +349,7 @@ const portRequests = new Map<string, { key: string; abort: AbortController; outp
 onUnmounted(() => portRequests.forEach(({ abort }) => abort.abort()))
 watch(() => nodes.value.flatMap((node) =>
   node.data && hasRuntimePorts(typeOf(node.id))
-    ? [{ id: node.id, type: node.data.type, configJson: JSON.stringify(node.data.config) }]
+    ? [{ id: node.id, type: node.data.type, behaviorVersion: node.data.behaviorVersion, configJson: JSON.stringify(node.data.config) }]
     : [],
 ), (pending) => {
   const ids = new Set(pending.map(({ id }) => id))
@@ -359,8 +359,8 @@ watch(() => nodes.value.flatMap((node) =>
       portRequests.delete(id)
     }
   }
-  for (const { id, type, configJson } of pending) {
-    const key = JSON.stringify([type, configJson])
+  for (const { id, type, behaviorVersion, configJson } of pending) {
+    const key = JSON.stringify([type, behaviorVersion, configJson])
     const previous = portRequests.get(id)
     if (previous?.key === key) {
       if (previous.outputs && !nodes.value.find((node) => node.id === id)?.data?.runtimePorts) {
@@ -372,7 +372,7 @@ watch(() => nodes.value.flatMap((node) =>
     const abort = new AbortController()
     const request: { key: string; abort: AbortController; outputs?: string[] } = { key, abort }
     portRequests.set(id, request)
-    void flowClient.inspectNodePorts({ type, configJson }, { signal: abort.signal }).then(({ outputs }) => {
+    void flowClient.inspectNodePorts({ type, behaviorVersion, configJson }, { signal: abort.signal }).then(({ outputs }) => {
       if (abort.signal.aborted) return
       request.outputs = outputs
       setRuntimePorts(id, outputs)
@@ -799,7 +799,7 @@ async function insertNode(type: string, position: XY, link?: QuickAddLink) {
   const connection = link ? quickAddConnection(nodeType, config, id, link) : undefined
   batching = true
   try {
-    nodes.value = [...nodes.value, { id, type: NODE_COMPONENT, position, ...(type === 'core.note' ? noteSize(config) : {}), data: { type, config, disabled: false } }]
+    nodes.value = [...nodes.value, { id, type: NODE_COMPONENT, position, ...(type === 'core.note' ? noteSize(config) : {}), data: { type, behaviorVersion: nodeType?.behaviorVersion, config, disabled: false } }]
     showDetails(id)
     if (connection) {
       // The edge waits a tick until Vue Flow knows the new node.
@@ -1034,7 +1034,7 @@ function isCanvasFocus(target: EventTarget | null) {
 
 function validConnection(c: Connection | Edge): boolean {
   const data = nodes.value.find((node) => node.id === c.target)?.data
-  const target = store.typeMap.get(data?.type ?? '')
+  const target = store.resolve(data)
   return !!target && !target.trigger && inputPorts(target, data?.config).includes(port(c.targetHandle))
     && connectionAvailable(c, edges.value)
 }
@@ -1213,7 +1213,7 @@ async function insertOnEdge(type: string, state: EdgeQuickAdd) {
     state = { ...state, inspection }
     quickAdd.value = state
     try {
-      const { outputs } = await flowClient.inspectNodePorts({ type, configJson: JSON.stringify(config) }, { signal: inspection.signal })
+      const { outputs } = await flowClient.inspectNodePorts({ type, behaviorVersion: nodeType.behaviorVersion, configJson: JSON.stringify(config) }, { signal: inspection.signal })
       runtimePorts = outputs
     } catch (error) {
       if (quickAdd.value === state) {
@@ -1249,7 +1249,7 @@ async function insertOnEdge(type: string, state: EdgeQuickAdd) {
   // Both refs change in the same tick; the snapshot watcher records one edit.
   nodes.value = [
     ...nodes.value.map((node) => node.selected ? { ...node, selected: false } : node),
-    { id, type: NODE_COMPONENT, position, data: { type, config, runtimePorts, disabled: false }, selected: true },
+    { id, type: NODE_COMPONENT, position, data: { type, behaviorVersion: nodeType.behaviorVersion, config, runtimePorts, disabled: false }, selected: true },
   ]
   edges.value = nextEdges.map((edge) => edge.selected ? { ...edge, selected: false } : edge)
   showDetails(id)
@@ -1273,6 +1273,38 @@ function updateConfig(config: Config) {
     ? { ...n, data: { ...n.data, config, pinData: pinsOnPorts(n.data.pinData, ports) } } : n))
   edges.value = edges.value.filter((e) => (e.source !== id || ports.includes(port(e.sourceHandle)))
     && (e.target !== id || !inputs || inputs.includes(port(e.targetHandle))))
+}
+
+async function upgradeBehavior() {
+  const node = selected.value
+  const data = node?.data
+  if (!node || !data || readonly.value || paused.value || runBusy.value) return
+  const target = store.typeMap.get(data.type)
+  const version = target?.behaviorVersion
+  if (!target || !version || !store.resolve(data)?.deprecated) return
+  const migrateLog = data.type === 'core.log' && version === 2
+  const config = migrateLog ? { ...data.config, includeItems: true } : data.config
+  const accepted = await confirm({
+    title: `Upgrade ${target.displayName} to v${version}?`,
+    message: (migrateLog ? 'Set Include item contents to on to preserve debug logging.' : 'Keep the current configuration.')
+      + ' This changes only the draft. Test it before publishing or use Undo to revert.',
+    confirmLabel: 'Upgrade draft',
+  })
+  if (!accepted || selected.value?.data !== data || readonly.value || runBusy.value) return
+  try {
+    const ports = await flowClient.inspectNodePorts({ type: data.type, behaviorVersion: version, configJson: JSON.stringify(config) })
+    if (selected.value?.data !== data || readonly.value || runBusy.value) return
+    const outputs = outputPorts(target, config, data.settings, ports.outputs)
+    if (edges.value.some((edge) => (edge.source === node.id && !outputs.includes(port(edge.sourceHandle)))
+      || (edge.target === node.id && !ports.inputs.includes(port(edge.targetHandle))))) {
+      notifyError('Upgrade would disconnect a port')
+      return
+    }
+    nodes.value = nodes.value.map((n) => n.id === node.id
+      ? { ...n, data: { ...data, behaviorVersion: version, config, runtimePorts: undefined } } : n)
+  } catch (error) {
+    notifyError('Could not validate the upgrade', { error })
+  }
 }
 
 function updateNodeSettings(settings: NodeSettings) {
@@ -1337,7 +1369,7 @@ function setNodeMenuOpen(id: string, open: boolean) {
 }
 
 function canToggleNode(data: NodeData | undefined) {
-  return !!data && (data.disabled || !!bypassPort(store.typeMap.get(data.type), data.config, data.runtimePorts))
+  return !!data && (data.disabled || !!bypassPort(store.resolve(data), data.config, data.runtimePorts))
 }
 
 function toggleNodeDisabled(id: string) {
@@ -2679,7 +2711,9 @@ registerQuickActions('Flow editor actions', [
       ref="nodePanel"
       :node-id="selected.id"
       :warning="nodeWarnings.get(selected.id)"
-      :node-type="store.typeMap.get(selected.data.type)"
+      :node-type="store.resolve(selected.data)"
+      :latest-version="store.typeMap.get(selected.data.type)?.behaviorVersion"
+      @upgrade="upgradeBehavior"
       :config="selected.data.config"
       :max-width="maxNodePanelWidth"
       :settings="selected.data.settings"

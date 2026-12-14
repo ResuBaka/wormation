@@ -165,6 +165,7 @@ message InspectNodeConfigsResponse {
 message InspectNodePortsRequest {
   string type = 1;
   string config_json = 2;
+  optional uint32 behavior_version = 3;
 }
 
 message InspectNodePortsResponse {
@@ -421,6 +422,7 @@ message FlowNode {
   string pin_data_json = 8;
   // Skip execution and forward incoming items unchanged.
   bool disabled = 9;
+  optional uint32 behavior_version = 10;
 }
 
 message NodeSettings {
@@ -479,6 +481,9 @@ message NodeType {
   string config_schema_json = 10;
   repeated NodeCredentialField credentials = 11;
   TriggerInputContract trigger_input = 12;
+  optional uint32 behavior_version = 13;
+  bool insertion_default = 14;
+  bool deprecated = 15;
 }
 
 message TriggerInputContract {
@@ -813,7 +818,9 @@ message FlowPurgeResult {
 message PurgeArchivedFlowsRequest { repeated FlowPurgeSelection selections = 1; }
 message PurgeArchivedFlowsResponse { repeated FlowPurgeResult results = 1; }
 
-message ListNodeTypesRequest {}
+message ListNodeTypesRequest {
+  bool include_behavior_versions = 1;
+}
 
 message ListNodeTypesResponse {
   repeated NodeType types = 1;

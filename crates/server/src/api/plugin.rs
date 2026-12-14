@@ -134,7 +134,7 @@ impl PluginService for PluginApi {
             .map_err(db_err)?
         {
             return Err(Status::failed_precondition(
-                "disable the installed plugin before removing it",
+                "disable the plugin and retire all referencing drafts, revisions, packages and run snapshots before removal",
             ));
         }
         Ok(Response::new(pb::DeletePluginResponse {}))

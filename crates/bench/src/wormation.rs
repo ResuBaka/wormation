@@ -284,6 +284,9 @@ pub fn with_auth<T>(auth: &AsciiMetadataValue, message: T) -> Request<T> {
     let mut request = Request::new(message);
     request.metadata_mut().insert("authorization", auth.clone());
     request
+        .metadata_mut()
+        .insert("x-wormation-node-versions", "1".parse().unwrap());
+    request
 }
 
 async fn observe(db: PgPool, tenant: Uuid, flow: Uuid, mut receiver: mpsc::Receiver<Pending>) {

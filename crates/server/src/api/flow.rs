@@ -481,6 +481,12 @@ impl FlowService for FlowApi {
         &self,
         req: Request<pb::CreateFlowRequest>,
     ) -> Result<Response<pb::CreateFlowResponse>, Status> {
+        super::require_behavior_client(&req, self.state.registry.versioned_writes)?;
+        let mut definition = application::default_definition();
+        definition.nodes[0].behavior_version = self
+            .state
+            .registry
+            .insertion_version(&definition.nodes[0].kind);
         let principal = auth::principal(&req)?.clone();
         let tenant = principal.tenant_id;
         let name = req.get_ref().name.trim();
@@ -496,7 +502,7 @@ impl FlowService for FlowApi {
             application::Save {
                 id: None,
                 name,
-                definition: &application::default_definition(),
+                definition: &definition,
                 enabled: true,
                 settings: None,
                 expected_updated_at: None,
@@ -519,6 +525,7 @@ impl FlowService for FlowApi {
         &self,
         req: Request<pb::SaveFlowRequest>,
     ) -> Result<Response<pb::SaveFlowResponse>, Status> {
+        super::require_behavior_client(&req, self.state.registry.versioned_writes)?;
         let principal = auth::principal(&req)?.clone();
         let tenant = principal.tenant_id;
         let input = req.into_inner();
@@ -723,11 +730,25 @@ impl FlowService for FlowApi {
         let tenant = auth::tenant(&req)?;
         let registry = self.state.tenant_nodes(tenant, None).await?;
         Ok(Response::new(pb::ListNodeTypesResponse {
-            types: registry
-                .descriptors()
-                .into_iter()
-                .map(node_type_to_pb)
-                .collect(),
+            types: if req.get_ref().include_behavior_versions && registry.versioned_writes {
+                registry
+                    .versioned_descriptors()
+                    .into_iter()
+                    .map(|(d, version, default)| {
+                        let mut ty = node_type_to_pb(d);
+                        ty.behavior_version = version;
+                        ty.insertion_default = default;
+                        ty.deprecated = !default;
+                        ty
+                    })
+                    .collect()
+            } else {
+                registry
+                    .descriptors()
+                    .into_iter()
+                    .map(node_type_to_pb)
+                    .collect()
+            },
         }))
     }
 
@@ -795,7 +816,7 @@ impl FlowService for FlowApi {
         let kinds = [input.r#type.as_str()].into_iter().collect();
         let registry = self.state.tenant_nodes(tenant, Some(&kinds)).await?;
         let node = registry
-            .get(&input.r#type)
+            .lookup(&input.r#type, input.behavior_version)
             .ok_or_else(|| Status::not_found("unknown node type"))?;
         if input.config_json.len() > 1024 * 1024 {
             return Err(Status::invalid_argument("node configuration exceeds 1 MiB"));
@@ -815,13 +836,17 @@ impl FlowService for FlowApi {
             .map_err(|_| Status::resource_exhausted("too many node port requests"))?;
         let ports = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            pb::InspectNodePortsResponse {
+            if input.behavior_version.is_some() {
+                node.check_config(&config)
+                    .map_err(Status::invalid_argument)?;
+            }
+            Ok::<_, Status>(pb::InspectNodePortsResponse {
                 inputs: node.input_ports(&config),
                 outputs: node.output_ports(&config),
-            }
+            })
         })
         .await
-        .map_err(|_| Status::internal("could not inspect node ports"))?;
+        .map_err(|_| Status::internal("could not inspect node ports"))??;
         Ok(Response::new(ports))
     }
 
@@ -910,6 +935,7 @@ impl FlowService for FlowApi {
         &self,
         req: Request<pb::ListenForWebhookRequest>,
     ) -> Result<Response<pb::ListenForWebhookResponse>, Status> {
+        super::require_behavior_client(&req, self.state.registry.versioned_writes)?;
         let caller = auth::principal(&req)?;
         let (tenant, user) = (caller.tenant_id, auth::session_user(&req)?);
         let table_authority = caller.internal_table_authority();
@@ -1017,6 +1043,7 @@ impl FlowService for FlowApi {
         &self,
         req: Request<pb::PrepareTriggerSampleRequest>,
     ) -> Result<Response<pb::PrepareTriggerSampleResponse>, Status> {
+        super::require_behavior_client(&req, self.state.registry.versioned_writes)?;
         use pb::prepare_trigger_sample_request::Action;
         use wormation_app::trigger_samples as samples;
 

@@ -37,7 +37,7 @@ async function perform(action: () => Promise<unknown>) {
   error.value = ''
   try {
     await action()
-    flowStore.nodeTypes = []
+    flowStore.descriptors = []
     await load()
   } catch (failure) {
     error.value = errorMessage(failure)

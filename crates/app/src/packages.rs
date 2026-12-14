@@ -650,7 +650,11 @@ async fn seal(
         );
     }
     let artifact = Artifact {
-        format: format::FORMAT,
+        format: if bundles::pinned(&members) {
+            2
+        } else {
+            format::FORMAT
+        },
         package: package.into(),
         version,
         draft,

@@ -79,6 +79,22 @@ pub async fn heartbeat(
     Ok(())
 }
 
+pub async fn report_capabilities(
+    pool: &PgPool,
+    instance: Uuid,
+    capabilities: &[String],
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE worker_registrations SET node_capabilities=$2
+                 WHERE instance_id=$1 AND node_capabilities IS NULL",
+    )
+    .bind(instance)
+    .bind(capabilities)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn stop(pool: &PgPool, instance_id: Uuid) -> Result<()> {
     sqlx::query("UPDATE worker_registrations SET stopped = true WHERE instance_id = $1")
         .bind(instance_id)

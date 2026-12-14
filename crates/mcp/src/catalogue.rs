@@ -103,7 +103,7 @@ impl ServerHandler for Mcp {
         } else if let Some(kind) = uri.strip_prefix(NODE_TYPE) {
             (
                 "application/json",
-                self.node_type(tenant, kind).await?.to_string(),
+                self.node_type(tenant, kind, None).await?.to_string(),
             )
         } else if let Some(flow) = uri.strip_prefix(FLOW) {
             let flow = flows::get(&self.pool, tenant, id(flow)?)

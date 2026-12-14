@@ -11,6 +11,7 @@ pub async fn report(
     backend: String,
     credential_key_id: String,
     shutdown: CancellationToken,
+    capabilities: Vec<String>,
 ) {
     let version = env!("CARGO_PKG_VERSION");
     let build_commit = option_env!("WORMATION_COMPILED_COMMIT");
@@ -33,7 +34,13 @@ pub async fn report(
             Some((&backend, "postgres")),
         );
         match timeout(query_timeout, report).await {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                if let Err(error) =
+                    workers::report_capabilities(&pool, instance_id, &capabilities).await
+                {
+                    tracing::warn!(%error, %worker_id, "could not report node capabilities");
+                }
+            }
             Ok(Err(error)) => {
                 tracing::warn!(%error, %worker_id, "could not report worker heartbeat")
             }

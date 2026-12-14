@@ -190,11 +190,11 @@ export default {
       title: 'Insert or upsert rows in PostgreSQL, MariaDB, or MySQL',
       id: 'database-writes',
       steps: [
-        'Choose Insert row or Upsert row. Select a credential, schema or database, and table. Fields lists the columns. If browsing is unavailable, type a column name and choose Add column.',
+        'Choose Insert row or Upsert row. Select a credential, schema or database, and table. Under Fields, choose Add column, then Select column. Pick a column and set its value. Repeat for each column you want to write. If browsing is unavailable, type the name and choose Add.',
         'Drop id from Input onto customer_id, or choose Expression and enter {{ $json.id }}. Type new into status. Choose Number, True or False for typed values. Text keeps leading zeros such as 007.',
-        'Leave created_at on Omit to use its database default on insert. NULL writes an explicit null; Text with no characters writes an empty string. Omit generated columns.',
+        'Leave created_at out to use its database default on insert. Use × to remove a column. NULL writes an explicit null; Text with no characters writes an empty string.',
         'For Upsert row, check Conflict key beside each mapped key column or enter the names separated by commas. PostgreSQL uses those columns for conflict detection. MySQL and MariaDB detect conflicts using their unique indexes.',
-        'Choose JSON for a whole object, including {{ $json }} in Expression mode. Existing JSON stays in this mode. If switching requires a reset, choose Cancel to keep your work. Running the node writes once per incoming item.',
+        'Fields opens by default, including for an empty JSON object. Choose JSON for a whole object, including {{ $json }} in Expression mode. Populated JSON stays in this mode. If switching requires a reset, choose Cancel to keep your work. Running the node writes once per incoming item.',
       ],
     },
     {

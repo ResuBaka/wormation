@@ -452,8 +452,10 @@ To read a table without writing SQL, choose *Select Rows*:
 
 For *Insert row* and *Upsert row*, choose a table and set *Column values*:
 
-* *Fields* (new writes): drop an input field onto a column or enter a typed value.
-  Use *Add column* if the catalog is unavailable. *Omit* leaves a column out of
+* *Fields* (default for new writes and empty JSON objects): choose *Add column*,
+  then *Select column*. Pick a writable column, then drop an input field onto it
+  or enter a typed value. Repeat for each column. Enter names manually if the
+  catalog is unavailable. Removing a column leaves it out of
   the statement, allowing insert defaults and preserving existing values on update.
   *NULL* and empty text are explicit values. Omit generated columns.
 * *JSON* (existing configurations): supply `values` as a JSON object template

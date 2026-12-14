@@ -15,6 +15,7 @@ function expressionCatalog() {
 
 <script setup lang="ts">
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
+import { CircleHelp } from '@lucide/vue'
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { bracketMatching } from '@codemirror/language'
 import { Compartment } from '@codemirror/state'
@@ -29,7 +30,7 @@ import ExpressionHelp from './ExpressionHelp.vue'
 import { Button } from '@/components/ui/button'
 
 type Range = { from: number; to: number }
-const props = defineProps<{ label: string; inputId?: string; expanded?: boolean; raw?: boolean; range?: Range; initialSelection?: Range }>()
+const props = defineProps<{ label: string; inputId?: string; expanded?: boolean; compact?: boolean; raw?: boolean; range?: Range; initialSelection?: Range }>()
 const model = defineModel<string>({ required: true })
 const emit = defineEmits<{ focus: []; catalogError: [message: string]; selection: [range: Range] }>()
 const input = inject(expressionInputPage)
@@ -179,7 +180,7 @@ watch(container, (parent) => {
         interactionDelay: 0,
       }),
       placeholder('Text or {{ $json.field }}'),
-      EditorView.lineWrapping,
+      props.compact ? [] : EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': props.label, ...(props.inputId ? { id: props.inputId } : {}) }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) model.value = update.state.doc.toString()
@@ -232,7 +233,10 @@ onBeforeUnmount(() => {
     class="grid min-w-0 gap-1"
     @keydown.esc="dismiss() && $event.stopPropagation()"
   >
-    <div class="flex h-8 min-w-0 items-center gap-2">
+    <div
+      v-if="!compact"
+      class="flex h-8 min-w-0 items-center gap-2"
+    >
       <code
         class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-xs text-muted-foreground"
         :tabindex="hint ? 0 : undefined"
@@ -285,11 +289,41 @@ onBeforeUnmount(() => {
         Close
       </Button>
     </div>
-    <div
-      ref="container"
-      class="expression-editor rounded-md border bg-background"
-      :class="{ expanded }"
-    />
+    <div :class="compact ? 'flex min-w-0 items-start gap-0.5' : 'contents'">
+      <div
+        ref="container"
+        class="expression-editor rounded-md border bg-background"
+        :class="{ expanded, compact, 'min-w-0 flex-1': compact }"
+      />
+      <template v-if="compact">
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Expression help"
+          :aria-expanded="help"
+          title="Expression help (F1)"
+          @click="help ? dismiss() : openHelp()"
+        >
+          <CircleHelp />
+        </Button>
+        <slot name="actions" />
+      </template>
+    </div>
+    <code
+      v-if="compact && hint"
+      class="overflow-x-auto whitespace-nowrap text-xs text-muted-foreground"
+      tabindex="0"
+    >{{ hint }}</code>
+    <Button
+      v-if="compact && failed"
+      type="button"
+      size="sm"
+      variant="outline"
+      @click="load"
+    >
+      Retry loading functions
+    </Button>
     <p
       v-if="notice"
       role="status"
@@ -316,6 +350,13 @@ onBeforeUnmount(() => {
 }
 .expression-editor :deep(.cm-editor) {
   max-height: 9rem;
+}
+.expression-editor.compact :deep(.cm-editor) {
+  height: calc(2rem - 2px);
+}
+.expression-editor.compact :deep(.cm-content) {
+  padding: 0.3rem 0.15rem;
+  line-height: 1.25rem;
 }
 .expression-editor.expanded :deep(.cm-editor) {
   height: clamp(7rem, 20dvh, 14rem);

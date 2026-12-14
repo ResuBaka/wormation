@@ -7,6 +7,10 @@ import DatabaseWriteField from './DatabaseWriteField.vue'
 import { switchWriteMode } from './databaseWrite'
 import { tableFields, type Field } from './mapping'
 
+vi.mock('@/api/client', () => ({
+  flowClient: { listExpressionFunctions: async () => ({ functions: [] }) },
+  errorMessage: String,
+}))
 vi.mock('./mapping', async importOriginal => ({
   ...await importOriginal<typeof import('./mapping')>(),
   tableFields: vi.fn(),
@@ -34,14 +38,47 @@ function editor(initial: Config, driver = 'integration.postgres') {
   return { wrapper, config }
 }
 
+test('column expressions render highlighted tokens in the shared editor', async () => {
+  const wrapper = mount(DatabaseWriteField, {
+    props: { nodeId: 'write', config: { operation: 'insert', writeFields: [{ column: 'id', expression: '{{ $json.id }}' }] } },
+  })
+  await vi.dynamicImportSettled()
+  await flushPromises()
+  expect(wrapper.get('.cm-content').text()).toContain('$json.id')
+  expect(wrapper.findAll('.cm-line span').some(token => token.text().includes('$json'))).toBe(true)
+})
+
+test.each([undefined, '{}', ' {  } ', ''])('defaults empty writes (%j) to Fields and allows explicit JSON editing', async values => {
+  const { wrapper, config } = editor({ operation: 'upsert', values })
+  expect(wrapper.get('[aria-pressed="true"]').text()).toBe('Fields')
+  expect(wrapper.emitted('change')).toBeUndefined()
+  await wrapper.get('[aria-pressed="false"]').trigger('click')
+  expect(wrapper.get('textarea').element.value).toBe('{}')
+  await wrapper.get('textarea').setValue('')
+  expect(wrapper.find('textarea').exists()).toBe(true)
+  await wrapper.get('[aria-pressed="false"]').trigger('click')
+  await wrapper.get('[aria-label="Add column"]').trigger('click')
+  await wrapper.get('[aria-label="Column name"]').setValue('id')
+  await wrapper.get('[aria-label="Column name"]').trigger('keydown.enter')
+  expect(config.value).not.toHaveProperty('values')
+  expect(config.value.writeFields).toEqual([{ column: 'id', literal: '' }])
+})
+
 test.each(['integration.postgres', 'integration.mysql', 'integration.mariadb'])('%s maps typed values and composite keys without writing omitted columns', async driver => {
   vi.mocked(tableFields).mockResolvedValue(columns)
-  const { wrapper, config } = editor({ ...target, operation: 'insert' }, driver)
+  const { wrapper, config } = editor({ ...target, operation: 'insert', values: '{}' }, driver)
   await flushPromises()
+  expect(wrapper.find('[aria-label="id"]').exists()).toBe(false)
+  await wrapper.get('[aria-label="Add column"]').trigger('click')
   expect(wrapper.text()).toContain('DB default')
-  expect(wrapper.find('[aria-label="derived"]').exists()).toBe(false)
+  expect(wrapper.find('option[value="derived"]').exists()).toBe(false)
   expect(wrapper.emitted('change')).toBeUndefined()
+  await wrapper.get('[aria-label="Select column"]').setValue('id')
   await wrapper.get('[aria-label="id"]').trigger('drop', { dataTransfer: { getData: (key: string) => key === DATA_FIELD ? '{{ $json.id }}' : '' } })
+  expect(config.value).not.toHaveProperty('values')
+  await wrapper.get('[aria-label="Add column"]').trigger('click')
+  expect(wrapper.find('[aria-label="Select column"] option[value="id"]').exists()).toBe(false)
+  await wrapper.get('[aria-label="Select column"]').setValue('code')
   await wrapper.get('[aria-label="code"]').setValue('007')
   expect(config.value.writeFields).toEqual([{ column: 'id', expression: '{{ $json.id }}' }, { column: 'code', literal: '007' }])
   await wrapper.setProps({ config: { ...config.value, operation: 'upsert' } })
@@ -55,8 +92,15 @@ test.each(['integration.postgres', 'integration.mysql', 'integration.mariadb'])(
   expect(config.value.writeFields).toEqual([{ column: 'id', expression: '{{ $json.id }}' }])
   await wrapper.get('[aria-label="Value type for id"]').setValue('number')
   await wrapper.get('[aria-label="id"]').setValue('42')
+  await wrapper.get('[aria-label="Add column"]').trigger('click')
+  await wrapper.get('[aria-label="Select column"]').setValue('code')
   await wrapper.get('[aria-label="Value type for code"]').setValue('false')
   expect(config.value.writeFields).toEqual([{ column: 'id', literal: 42 }, { column: 'code', literal: false }])
+  await wrapper.get('[aria-label="Column id"]').setValue('created')
+  expect(config.value.keys).toBe('created')
+  expect(config.value.writeFields).toContainEqual({ column: 'created', literal: 42 })
+  await wrapper.get('[aria-label="Remove column created"]').trigger('click')
+  expect(config.value.keys).toBe('')
   await wrapper.setProps({ config: { ...config.value, $expressions: { keys: '{{ $json.keys }}' } } })
   expect(wrapper.find('[aria-label="Conflict key id"]').exists()).toBe(false)
   expect(tableFields).toHaveBeenCalledTimes(1)
@@ -67,6 +111,8 @@ test('manual fields survive failed discovery and a stale response cannot retarge
   const pending = new Promise<Field[]>(resolve => { resolveColumns = resolve })
   vi.mocked(tableFields).mockReturnValueOnce(pending).mockRejectedValueOnce(new Error('Offline'))
   const { wrapper, config } = editor({ ...target, operation: 'insert' })
+  await wrapper.get('[aria-label="Add column"]').trigger('click')
+  await wrapper.get('button.justify-self-start').trigger('click')
   await wrapper.get('[aria-label="Column name"]').setValue('customer')
   await wrapper.get('[aria-label="Column name"]').trigger('keydown.enter')
   await wrapper.get('[aria-label="customer"]').setValue('Sam')
@@ -89,6 +135,8 @@ test('converts static JSON in one edit, reopens and restores the original config
   expect(JSON.parse(String(switchWriteMode(config.value)?.values))).toEqual(JSON.parse(initial.values))
   await wrapper.setProps({ config: initial })
   expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe(initial.values)
+  await wrapper.get('textarea').setValue('{}')
+  expect(wrapper.find('textarea').exists()).toBe(true)
 })
 
 test('whole-object JSON requires explicit reset and cancel preserves the original', async () => {

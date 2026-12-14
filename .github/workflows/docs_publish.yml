@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - "release/**"
     tags:
       - "v*"
   workflow_dispatch:
@@ -22,7 +21,7 @@ jobs:
   build:
     if: >-
       !github.event.deleted &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || github.ref_type == 'tag')
+      (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,7 +30,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Tags trigger a rebuild; Antora versions still come from branches.
+          # Run the current playbook on main, including all tagged snapshots.
           ref: ${{ github.ref_type == 'tag' && 'refs/heads/main' || '' }}
           fetch-depth: 0
           persist-credentials: false

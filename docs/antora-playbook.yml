@@ -1,7 +1,5 @@
-# Builds every docs version from this repository: main (next) and all
-# release/X.Y branches, plus the checked-out branch read from the worktree
-# (uncommitted changes included). Only LOCAL branches are picked up: in CI run
-# `just docs-ci`, which creates local branches for origin/main and origin/release/* first.
+# Build main (next) and the checked-out worktree. release-tags.js adds the
+# newest stable patch tag for each Wormation minor version.
 site:
   title: Wormation
   start_page: wormation::index.adoc # latest released version
@@ -17,7 +15,7 @@ urls:
 content:
   sources:
     - url: ..
-      branches: [HEAD, main, release/*]
+      branches: [HEAD, main]
       start_path: docs
 
 ui:
@@ -59,6 +57,7 @@ ui:
 
 antora:
   extensions:
+    - ./release-tags.js
     - ./supplemental-ui/extensions/mermaid-asset.js
 
 asciidoc:

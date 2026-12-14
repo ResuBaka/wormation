@@ -238,7 +238,7 @@ jobs:
     name: Docs (Antora, all versions)
     runs-on: ubuntu-latest
     steps:
-      # Antora builds main, release/* and the checked-out branch from git history.
+      # Antora needs main, stable version tags and the checked-out worktree.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -97,7 +97,6 @@ All tasks go through `just` (run `just` to list recipes). Binaries and `just` re
 | Regenerate TS API client | `just proto` |
 | New migration / apply | `just migration <name>` / `just migrate` |
 | Docs site (all versions) | `just docs` (output in `docs/build/site`); CI: `just docs-ci` |
-| Cut a release branch | `just docs-release <X.Y>` |
 | Full Docker stack | `just stack` (UI on :8000, API on :8080) |
 | List local URLs | `just dev-urls` |
 | CI (GitHub Actions) | `.github/workflows/ci.yml` mirrors `just lint`, `just test-db`, `just licenses`, `just gitleaks`, `just docs-ci`; keep both in sync |
@@ -115,5 +114,5 @@ All tasks go through `just` (run `just` to list recipes). Binaries and `just` re
 - **DB tests** use `#[sqlx::test(migrator = "wormation_db::MIGRATOR")]` plus `#[ignore = "needs Postgres (just test-db)"]`, so `just test` runs without a database.
 - **Docs** are AsciiDoc in Antora's module layout: `docs/antora.yml`, `docs/modules/ROOT/pages/*.adoc`, and `nav.adoc`. Diagrams use `[mermaid]` listing blocks.
 - **In-app User Guide:** Describe every new feature in the [English User Guide](admin-ui/src/help/README.md) in the same change. Update the article for the page where users discover or use the feature, refresh any screenshots the change makes inaccurate, and add an article and a contextual **Help** link for every new Admin UI page.
-- **Docs versioning:** the docs are versioned in this repo by git branch, with no separate docs repo or version folders. `docs/antora.yml` maps `main` to version `next` (a prerelease) and `release/X.Y` to `X.Y`; any other branch is published under its branch name. The playbook builds `main`, every `release/*` branch and the checked-out branch, which it reads from the worktree, so uncommitted edits show up. The latest release is published under `/wormation/latest/` and `main` under `/wormation/next/`. Document a feature on the same branch as the code, so docs for unreleased features land in `next`. Backport doc fixes to `release/X.Y`. Antora ignores remote-only branches, so CI must use `just docs-ci` with full history (`fetch-depth: 0`). `just docs-release X.Y` cuts the branch and removes `prerelease` there.
+- **Docs versioning:** Document changes alongside the code. Push a stable `vX.Y.Z` tag to publish a release; do not create release branches. `docs/release-tags.js` selects the highest patch per minor line since Wormation 0.6. Antora serves the newest line at `/wormation/latest/`, older lines at `/wormation/X.Y/` and `main` at `/wormation/next/`. Corrections to published docs ship in a new patch tag. `just docs` also previews the checked-out worktree, including uncommitted edits. Use `git fetch --tags` locally and full history (`fetch-depth: 0`) with `just docs-ci` in CI.
 - Use Conventional Commits for commit messages: type(scope): description, with an optional scope. Examples: feat: add a product screenshot and fix(styles): prevent mobile overflow.

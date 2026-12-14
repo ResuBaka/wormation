@@ -251,23 +251,12 @@ migrate:
 docs start_page="next@wormation::index.adoc":
     pnpm -C docs build --start-page '{{start_page}}'
 
-# CI docs build: create local main and release/* branches, then build
+# Build the published docs from main and stable tags (requires full history)
 docs-ci:
     #!/usr/bin/env bash
     set -euo pipefail
-    for ref in $(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin/main refs/remotes/origin/release/); do
-      git show-ref --verify --quiet "refs/heads/$ref" || git branch --quiet --track "$ref" "origin/$ref"
-    done
+    git show-ref --verify --quiet refs/heads/main || git branch --quiet --track main origin/main
     pnpm -C docs build
-
-# Cut release branch release/<X.Y> from HEAD and mark its docs as released
-docs-release version:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    [[ "{{version}}" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "version must be X.Y" >&2; exit 1; }
-    git switch -c "release/{{version}}"
-    sed -i.bak '/^prerelease:/d' docs/antora.yml && rm docs/antora.yml.bak
-    git commit -m "docs: release {{version}}" docs/antora.yml
 
 # Build and start the full stack in Docker (UI on :8000)
 stack:

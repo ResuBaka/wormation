@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KeyRound, Plus } from '@lucide/vue'
+import { KeyRound, Pencil, Plus } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 
 import { credentialClient, errorMessage } from '@/api/client'
@@ -57,17 +57,17 @@ function openCreate() {
   open.value = true
 }
 
-function openAuthorize() {
+function openEdit() {
   if (!selected.value) return
   editing.value = selected.value
   open.value = true
 }
 
-function selectNew(credential: Credential) {
+function onSaved(credential: Credential) {
   const index = credentials.value.findIndex((item) => item.id === credential.id)
   if (index >= 0) credentials.value[index] = credential
   else credentials.value.push(credential)
-  model.value = credential.id
+  if (!editing.value) model.value = credential.id
 }
 </script>
 
@@ -76,10 +76,22 @@ function selectNew(credential: Credential) {
     <SimpleSelect
       :id="inputId"
       v-model="model"
+      class="min-w-0 flex-1 [&_[data-slot=select-value]]:truncate"
       :options="options"
       :disabled="disabled || loading"
       placeholder="Select credential…"
     />
+    <Button
+      v-if="auth.administrator && selected && !missing && !disabled"
+      type="button"
+      variant="outline"
+      size="icon-sm"
+      aria-label="Edit credential"
+      :title="`Edit credential: ${selected.name}`"
+      @click="openEdit"
+    >
+      <Pencil />
+    </Button>
     <Button
       type="button"
       variant="outline"
@@ -110,7 +122,7 @@ function selectNew(credential: Credential) {
       variant="outline"
       size="sm"
       class="h-6 px-2 text-xs"
-      @click="openAuthorize"
+      @click="openEdit"
     >
       <KeyRound aria-hidden="true" /> {{ oauthNotice.action }}
     </Button>
@@ -120,6 +132,6 @@ function selectNew(credential: Credential) {
     :credential="editing"
     :allowed-types="types"
     :node-type="nodeType"
-    @saved="selectNew"
+    @saved="onSaved"
   />
 </template>

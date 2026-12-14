@@ -6,6 +6,37 @@ use wormation_nodes::{NodeContext, PortItems, RunInfo, execute_with_parameters};
 
 use super::*;
 
+#[tokio::test]
+async fn postgres_tls_never_falls_back_to_plaintext() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut credential = TestCredential {
+        db: Database::Postgres,
+        port: listener.local_addr().unwrap().port().to_string(),
+    }
+    .resolved();
+    for mode in [None, Some("verify-full"), Some("require")] {
+        credential.public.remove("tls");
+        if let Some(mode) = mode {
+            credential.public.insert("tls".into(), mode.into());
+        }
+        let server = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert_eq!(socket.read_u32().await.unwrap(), 8);
+            assert_eq!(socket.read_u32().await.unwrap(), 80877103);
+            socket.write_all(b"N").await.unwrap();
+            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
+        };
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(test(&credential), server)
+        })
+        .await
+        .unwrap();
+        assert!(result.unwrap_err().contains("server does not support TLS"));
+    }
+}
+
 struct TestCredential {
     db: Database,
     port: String,

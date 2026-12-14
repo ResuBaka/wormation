@@ -100,19 +100,21 @@ impl Database {
             .secrets
             .get("password")
             .ok_or("database password is missing")?;
-        let tls = super::tls(credential)?;
         let connection = match self {
             Self::Postgres => {
+                use wormation_credentials::descriptor::PostgresTls;
+                let tls = PostgresTls::parse(credential.public.get("tls").map(String::as_str))
+                    .map_err(|error| error.to_string())?;
                 let options = PgConnectOptions::new()
                     .host(host)
                     .port(super::port(credential, 5432)?)
                     .username(user)
                     .password(password)
                     .database(database)
-                    .ssl_mode(if tls {
-                        PgSslMode::VerifyFull
-                    } else {
-                        PgSslMode::Disable
+                    .ssl_mode(match tls {
+                        PostgresTls::VerifyFull => PgSslMode::VerifyFull,
+                        PostgresTls::Require => PgSslMode::Require,
+                        PostgresTls::Disable => PgSslMode::Disable,
                     });
                 PgConnection::connect_with(&options)
                     .await
@@ -125,7 +127,7 @@ impl Database {
                     .username(user)
                     .password(password)
                     .database(database)
-                    .ssl_mode(if tls {
+                    .ssl_mode(if super::tls(credential)? {
                         MySqlSslMode::VerifyIdentity
                     } else {
                         MySqlSslMode::Disabled

@@ -58,6 +58,24 @@ const PASSWORD: Field = field("password", "Password", true, true);
 pub const MQTT_PROTOCOL_VERSION: &str = "protocolVersion";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PostgresTls {
+    VerifyFull,
+    Require,
+    Disable,
+}
+
+impl PostgresTls {
+    pub fn parse(value: Option<&str>) -> Result<Self, Error> {
+        match value {
+            None | Some("" | "verify-full") => Ok(Self::VerifyFull),
+            Some("require") => Ok(Self::Require),
+            Some("disable") => Ok(Self::Disable),
+            Some(_) => Err(Error::InvalidPostgresTls),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MqttVersion {
     V31,
     V311,
@@ -228,7 +246,7 @@ pub const TYPES: &[CredentialType] = &[
             USERNAME,
             PASSWORD,
             field("database", "Database", false, true),
-            field("tls", "TLS (verify-full or disable)", false, false),
+            field("tls", "TLS mode", false, false),
         ],
     },
     CredentialType {
@@ -440,6 +458,9 @@ impl CredentialType {
                 return Err(Error::RequiredField(field.name));
             } else {
                 let value = value.trim();
+                if self.id == "postgres" && field.name == "tls" {
+                    PostgresTls::parse(Some(value))?;
+                }
                 if field.name == MQTT_PROTOCOL_VERSION {
                     MqttVersion::parse(Some(value))?;
                 }
@@ -513,6 +534,21 @@ fn validate_url(field: &'static str, text: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn postgres_tls_rejects_unknown_modes_and_defaults_to_verification() {
+        let kind = by_id("postgres").unwrap();
+        for value in [None, Some("")] {
+            assert!(matches!(
+                PostgresTls::parse(value),
+                Ok(PostgresTls::VerifyFull)
+            ));
+        }
+        assert!(matches!(
+            kind.split(BTreeMap::from([("tls".into(), "prefer".into())]), false),
+            Err(Error::InvalidPostgresTls)
+        ));
+    }
 
     #[test]
     fn mqtt_protocol_version_is_optional_public_metadata_with_closed_values() {

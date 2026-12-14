@@ -454,7 +454,7 @@ impl CredentialService for CredentialApi {
             }));
         }
         let verifier = inbound_verifier(kind, &secrets, &public_meta).await?;
-        check_fixed_fields(&public_meta, &current.public_meta.0)?;
+        check_fixed_fields(kind.id, &public_meta, &current.public_meta.0, &secrets)?;
         // An SFTP test may have pinned a key since we read the credential.
         public_meta.remove("fingerprint");
         let sealed_fields = key
@@ -636,7 +636,7 @@ impl CredentialService for CredentialApi {
             )
             .map_err(invalid_field)?;
         if let Some(existing) = &current {
-            check_fixed_fields(&public_meta, &existing.public_meta.0)?;
+            check_fixed_fields(kind.id, &public_meta, &existing.public_meta.0, &secrets)?;
             public_meta.remove("fingerprint");
         } else {
             apply_preset_id(&mut public_meta, kind.id, input.preset_id.as_deref())?;
@@ -1283,8 +1283,10 @@ fn invalid_field(err: Error) -> Status {
 }
 
 fn check_fixed_fields(
+    kind: &str,
     incoming: &credentials::PublicMeta,
     current: &credentials::PublicMeta,
+    secrets: &SecretFields,
 ) -> Result<(), Status> {
     for field in [
         "origin",
@@ -1304,6 +1306,14 @@ fn check_fixed_fields(
         if let Some(new) = incoming.get(field)
             && new != current.get(field).map_or("", String::as_str)
         {
+            if kind == "postgres" && field == "tls" {
+                if secrets.get("password").is_none() {
+                    return Err(Status::invalid_argument(
+                        "re-enter the password to change PostgreSQL TLS mode",
+                    ));
+                }
+                continue;
+            }
             return Err(Status::invalid_argument(
                 "create a new credential to change its destination",
             ));
@@ -1464,6 +1474,20 @@ mod tests {
     use wormation_db::{DEFAULT_TENANT_ID, PgPool, users};
 
     use super::*;
+
+    #[test]
+    fn postgres_tls_change_requires_fresh_password_and_keeps_destination_fixed() {
+        let current = BTreeMap::new();
+        let mut fields = BTreeMap::from([("tls".into(), "require".into())]);
+        let secrets = SecretFields::default();
+        assert!(check_fixed_fields("postgres", &fields, &current, &secrets).is_err());
+        let secrets =
+            SecretFields::from_strings(BTreeMap::from([("password".into(), "replacement".into())]));
+        assert!(check_fixed_fields("postgres", &fields, &current, &secrets).is_ok());
+        assert!(check_fixed_fields("mysql", &fields, &current, &secrets).is_err());
+        fields.insert("host".into(), "other.example".into());
+        assert!(check_fixed_fields("postgres", &fields, &current, &secrets).is_err());
+    }
 
     #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
     #[ignore = "needs Postgres (just test-db)"]

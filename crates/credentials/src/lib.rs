@@ -110,6 +110,8 @@ pub enum Error {
     InvalidTestPath,
     #[error("choose MQTT protocol version 3.1, 3.1.1, or 5.0")]
     InvalidMqttVersion,
+    #[error("choose verify-full, require or disable for PostgreSQL TLS")]
+    InvalidPostgresTls,
     #[error("choose OAuth token authentication method post or basic")]
     InvalidTokenAuthMethod,
     #[error("unknown credential preset or incompatible credential type")]

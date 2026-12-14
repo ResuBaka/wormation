@@ -4,6 +4,13 @@ export default {
   intro: 'Store connection details a workflow can use without putting passwords or tokens into its definition.',
   sections: [
     {
+      title: 'Choose a PostgreSQL TLS mode',
+      paragraphs: [
+        'The default (verify-full) encrypts the connection and verifies the server certificate and hostname. Encrypt without verification (require) still requires TLS but does not check the server’s identity. Disable TLS (disable) uses an unencrypted connection.',
+        'To change the mode on a saved credential, re-enter the password in Wormation before testing or saving. To keep an external or managed password source, create a new credential with that source and the desired mode.',
+      ],
+    },
+    {
       title: 'Find credentials and the flows that use them',
       steps: [
         'Type folders start collapsed. Expand a folder to see its credentials and column headings, or choose Flat list to see credentials together. Searching or filtering opens folders with matching credentials.',

@@ -8,12 +8,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Administrators can edit the selected credential directly from a node’s settings.
+- Choose PostgreSQL TLS mode from a dropdown, including encryption without certificate or hostname verification (`require`).
 - Align flow nodes left to right or top to bottom. Shift+drag selects whole nodes to move, disable or delete together.
 - Drag an input field onto **Add field** in **Edit Fields** to create a named expression mapping. Reorder fields by dragging their grips or using the up and down arrow keys.
 - Shift dates with `sub`, `minus` and `plus`, for example `{{ $now.minus(15, "minutes") }}`. The expression editor’s **Ask AI** can write, explain or fix a selection and preview the result before insertion.
 
 ### Fixed
 
+- Keep the credential editor open when you click outside it so you don’t lose unsaved changes.
 - Keep the expression editor steady as function hints, preview results and errors change while typing.
 
 ## [0.12.1] - 2026-12-13

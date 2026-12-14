@@ -12,6 +12,12 @@ export default {
       ],
     },
     {
+      title: 'Edit a credential from a node',
+      paragraphs: [
+        'In the node settings, select a credential and click the pencil beside it. Administrators can test and save changes without leaving the flow. Saving updates the shared credential for every flow that uses it. To use different settings for this node only, click the plus button to create a credential instead.',
+      ],
+    },
+    {
       title: 'Use the Flow assistant',
       steps: [
         'Select the Flow assistant sparkles button in the toolbar. If it is missing, ask a tenant administrator to enable the assistant in Admin settings → Flow assistant.',

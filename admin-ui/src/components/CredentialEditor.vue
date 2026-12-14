@@ -71,6 +71,13 @@ const fixedFields = new Set([
   'host', 'port', 'database', 'tls', 'bucket', 'fingerprint',
 ])
 const mqttVersions = ['3.1', '3.1.1', '5.0'].map((version) => ({ value: version, label: version }))
+const postgresTlsModes = [
+  { value: 'verify-full', label: 'Verify certificate and hostname (default)' },
+  { value: 'require', label: 'Encrypt without verification' },
+  { value: 'disable', label: 'Disable TLS (unencrypted)' },
+]
+const postgresTlsChanged = computed(() => typeId.value === 'postgres' && !!activeCredential.value
+  && (values.value.tls || 'verify-full') !== (activeCredential.value.publicMeta.tls || 'verify-full'))
 const tokenAuthMethods = [
   { value: 'post', label: 'POST body (default)' },
   { value: 'basic', label: 'HTTP Basic header' },
@@ -367,9 +374,12 @@ async function copyRedirectUri() {
 
 function buildDraftPayload() {
   const credential = activeCredential.value
+  if (postgresTlsChanged.value && (sources.value.password === 'external' || sources.value.password === 'managed' || !values.value.password)) {
+    throw new Error('Re-enter the password in Wormation to change PostgreSQL TLS mode.')
+  }
   const fields = Object.fromEntries(editableFields.value.flatMap((field) => {
     if (usingOAuthApp.value && (field.name === 'clientId' || field.name === 'clientSecret')) return []
-    if (credential && fixedFields.has(field.name)) return []
+    if (credential && fixedFields.has(field.name) && !(field.name === 'tls' && postgresTlsChanged.value)) return []
     if (sources.value[field.name] === 'external' || sources.value[field.name] === 'managed') return []
     const value = values.value[field.name]
     if (credential && field.name === 'protocolVersion'
@@ -579,7 +589,10 @@ async function submit() {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="sm:max-w-lg">
+    <DialogContent
+      class="sm:max-w-lg"
+      @pointer-down-outside.prevent
+    >
       <DialogHeader>
         <DialogTitle>{{ replacingSecrets ? 'Re-enter credential secrets' : activeCredential ? 'Edit credential' : 'New credential' }}</DialogTitle>
         <DialogDescription v-if="replacingSecrets">
@@ -853,6 +866,13 @@ async function submit() {
             />
           </template>
           <SimpleSelect
+            v-else-if="field.name === 'tls' && typeId === 'postgres'"
+            :id="`credential-${field.name}`"
+            :model-value="values.tls || 'verify-full'"
+            :options="postgresTlsModes"
+            @update:model-value="setFieldValue(field.name, $event || 'verify-full')"
+          />
+          <SimpleSelect
             v-else-if="field.name === 'protocolVersion'"
             :id="`credential-${field.name}`"
             :model-value="values[field.name] ?? '3.1.1'"
@@ -875,9 +895,15 @@ async function submit() {
             :autocomplete="field.secret ? 'new-password' : 'off'"
             :required="!!activeCredential?.managedFields[field.name] || !!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
             :disabled="!!activeCredential && fixedFields.has(field.name)"
-            :placeholder="activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
+            :placeholder="field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
             @update:model-value="setFieldValue(field.name, String($event))"
           />
+          <span
+            v-if="field.name === 'tls' && postgresTlsChanged"
+            class="text-xs font-normal text-muted-foreground"
+          >
+            Re-enter the password in Wormation before testing or saving this change.
+          </span>
           <span
             v-if="field.name === 'fingerprint' && !values[field.name]"
             class="text-xs font-normal text-muted-foreground"

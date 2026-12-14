@@ -185,6 +185,13 @@ test('illustrated guide tasks preserve editor, library, and table context', asyn
   await limit.fill('1')
   const nodePanel = page.locator('aside').filter({ has: page.getByRole('tab', { name: 'Parameters', exact: true }) })
   await screenshot(page, 'flow-parameters.png', nodePanel, 500, 465)
+  if (capture && (!captureOnly || captureOnly === 'flow-canvas-actions.png')) {
+    await page.getByRole('region', { name: 'Flow canvas' }).press('Shift+F10')
+    const actions = page.getByRole('menu', { name: 'Canvas actions' })
+    await expect(actions).toBeVisible()
+    await screenshot(page, 'flow-canvas-actions.png', actions, 260, 200)
+    await page.keyboard.press('Escape')
+  }
   const runInput = page.getByRole('dialog', { name: 'Run input' })
   await page.getByRole('button', { name: 'Run input', exact: true }).click()
   await runInput.getByLabel('Run input JSON').fill('{"order":"A-104","status":"ready"}')

@@ -47,9 +47,27 @@ export default {
     {
       title: 'Run an editor action from the keyboard',
       paragraphs: [
-        'Press Ctrl+K (⌘+K on macOS) to open the Quick menu. Flow editor actions can open the node picker, tidy the layout, save the current draft, or execute or test it when the equivalent editor control is available.',
+        'Press Ctrl+K (⌘+K on macOS) to open the Quick menu. Flow editor actions can open the node picker, align nodes, save the current draft, or execute or test it when the equivalent editor control is available.',
         'Choose Search canvas in the Quick menu or press Ctrl+Shift+F (⌘+Shift+F on macOS) from the canvas. Search canvas finds nodes and commands in the open flow. Typing in the Quick menu searches resources in the active tenant.',
       ],
+    },
+    {
+      title: 'Arrange and edit groups of nodes',
+      id: 'canvas-actions',
+      paragraphs: [
+        'Right-click empty canvas and choose Add sticky note to write a note there. With the canvas focused, Shift+F10 or the Context Menu key opens Canvas actions at the center of the view.',
+        'Choose Align nodes in the footer, Canvas actions or Search canvas. Left to right arranges steps in columns; Top to bottom arranges them in rows. Both arrange the whole draft and leave notes in place. You need at least two nodes other than notes.',
+        'Drag empty space to pan. Shift+drag selects only nodes fully inside the rectangle. Shift+click adds or removes a node. Click empty space to clear the selection.',
+        'Drag a selected node or the selection box to move the group. Hold it near an edge or corner to keep panning. Release to drop the group.',
+        'With the canvas focused, press D to disable selected steps, or enable them if all are disabled. Triggers, notes and steps without a bypass stay unchanged. Delete or Backspace removes selected nodes and their connections unless that would remove every trigger. Ctrl+Z (⌘+Z on macOS) undoes a group edit in one step.',
+      ],
+      figures: [{
+        file: 'flow-canvas-actions.png',
+        width: 160,
+        height: 135,
+        alt: 'Canvas actions with Left to right, Top to bottom and Add sticky note.',
+        caption: 'Right-click empty space to arrange the flow or add a note at that spot.',
+      }],
     },
     {
       title: 'Configure a node',

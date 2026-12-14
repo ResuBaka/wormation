@@ -1,0 +1,275 @@
+import { createClient } from '@connectrpc/connect'
+import { createGrpcWebTransport } from '@connectrpc/connect-web'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { AuthService } from '../src/gen/wormation/v1/auth_pb'
+import { FlowService } from '../src/gen/wormation/v1/flow_pb'
+import { TeamService } from '../src/gen/wormation/v1/team_pb'
+
+const canvas = (page: Page) => page.getByRole('region', { name: 'Flow canvas' })
+const node = (page: Page, id: string) => page.locator(`.vue-flow__node[data-id="${id}"]`)
+const selected = (page: Page) => page.locator('.vue-flow__node.selected')
+const transform = (element: Locator) => element.evaluate(el => getComputedStyle(el).transform)
+const viewport = (page: Page) => transform(page.locator('.vue-flow__viewport'))
+// Draft coordinates are integer flow units, independent of the viewport.
+const positions = (page: Page) => page.locator('.vue-flow__node').evaluateAll(nodes =>
+  nodes.map(el => {
+    const matrix = new DOMMatrix(getComputedStyle(el).transform)
+    return [Math.round(matrix.e), Math.round(matrix.f)]
+  }))
+
+async function box(element: Locator) {
+  const bounds = await element.boundingBox()
+  if (!bounds) throw new Error('Missing canvas element')
+  return bounds
+}
+
+async function open(page: Page, baseUrl: string | undefined, role?: 'editor' | 'viewer') {
+  if (!baseUrl) throw new Error('Missing base URL')
+  const transport = createGrpcWebTransport({ baseUrl })
+  const password = 'browser-smoke-password'
+  let email = 'smoke@example.test'
+  const { token } = await createClient(AuthService, transport).login({ email, password })
+  const caller = { headers: { Authorization: `Bearer ${token}` } }
+  const { flow } = await createClient(FlowService, transport).saveFlow({
+    flow: {
+      name: `Canvas ${crypto.randomUUID()}`,
+      nodes: [
+        { id: 'start', type: 'trigger.start' },
+        { id: 'a', type: 'core.noop', x: 250 },
+        { id: 'b', type: 'core.noop', x: 500 },
+        { id: 'note', type: 'core.note', y: 240 },
+      ],
+      edges: [{ from: 'start', to: 'a' }, { from: 'a', to: 'b' }],
+    },
+  }, caller)
+  if (!flow) throw new Error('Missing test flow')
+  if (role) {
+    const team = createClient(TeamService, transport)
+    email = `canvas-${crypto.randomUUID()}@example.test`
+    const invitation = await team.invite({ email, role }, caller)
+    await team.redeemInvitation({ token: invitation.token, displayName: role, password })
+  }
+  // WebKit requires HTTPS even on loopback for the __Host- session cookies.
+  let origin = baseUrl
+  if (page.context().browser()?.browserType().name() === 'webkit') {
+    origin = 'https://canvas.test'
+    await page.route(`${origin}/**`, async route => {
+      const url = route.request().url().replace(origin, baseUrl)
+      await route.fulfill({ response: await route.fetch({ url }) })
+    })
+  }
+  await page.goto(`${origin}/flows/${flow.id}`)
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(node(page, 'b')).toBeInViewport()
+  await expect(page.locator('.vue-flow__edge')).toHaveCount(2)
+}
+
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, shift = false) {
+  if (shift) await page.keyboard.down('Shift')
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: 8 })
+  await page.mouse.up()
+  if (shift) await page.keyboard.up('Shift')
+}
+
+async function selectSteps(page: Page) {
+  const a = await box(node(page, 'a'))
+  const b = await box(node(page, 'b'))
+  await drag(page, { x: a.x - 20, y: a.y - 20 }, { x: b.x + b.width + 20, y: b.y + b.height + 20 }, true)
+  await expect(selected(page)).toHaveCount(2)
+}
+
+test('editor aligns, saves, and adds notes from canvas actions', async ({ page, baseURL }) => {
+  await open(page, baseURL, 'editor')
+  const align = page.getByRole('button', { name: 'Align nodes' })
+  const menu = page.getByRole('menu', { name: 'Canvas actions' })
+  await canvas(page).press('Shift+F10')
+  await expect(menu).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('End')
+  await expect(menu.getByRole('menuitem', { name: 'Add sticky note' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(canvas(page)).toBeFocused()
+  await align.click()
+  await page.getByRole('menuitem', { name: 'Top to bottom' }).click()
+  await expect.poll(async () => (await box(node(page, 'b'))).y).toBeGreaterThan((await box(node(page, 'a'))).y)
+  const aligned = await positions(page)
+  await page.getByRole('button', { name: 'Save draft*', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
+  await page.reload()
+  await expect.poll(() => positions(page)).toEqual(aligned)
+  await canvas(page).press('ControlOrMeta+Shift+f')
+  await page.getByRole('button', { name: 'Align nodes: Left to right' }).click()
+  await expect.poll(() => positions(page)).not.toEqual(aligned)
+  const pane = page.locator('.vue-flow__pane')
+  const edge = await box(pane)
+  await pane.click({ button: 'right', position: { x: edge.width - 6, y: 5 } })
+  await expect(menu).toBeInViewport({ ratio: 1 })
+  await menu.getByText('Top to bottom').click()
+  await expect.poll(() => positions(page)).toEqual(aligned)
+  await page.getByRole('button', { name: 'Zoom Out', exact: true }).click()
+  await canvas(page).hover()
+  const before = await viewport(page)
+  await page.mouse.wheel(80, 90)
+  await expect.poll(() => viewport(page)).not.toBe(before)
+  const panned = await viewport(page)
+  await align.click()
+  await page.getByRole('menuitem', { name: 'Top to bottom' }).click()
+  expect(await viewport(page)).toBe(panned)
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
+  const point = { x: 110, y: 120 }
+  await canvas(page).click({ button: 'right', position: point })
+  await menu.getByText('Add sticky note').click()
+  const note = page.locator('.vue-flow__node').last()
+  await expect(page.locator('.rm-node.note')).toHaveCount(2)
+  const bounds = await box(canvas(page))
+  await expect.poll(async () => Math.abs((await box(note)).x - bounds.x - point.x)).toBeLessThan(2)
+  expect(Math.abs((await box(note)).y - bounds.y - point.y)).toBeLessThan(2)
+  await expect(page.locator('.vue-flow__edge')).toHaveCount(2)
+  await canvas(page).press('ControlOrMeta+z')
+  await expect(page.locator('.rm-node.note')).toHaveCount(1)
+  await expect.poll(() => positions(page)).toEqual(aligned)
+})
+
+test('viewer can inspect but cannot mutate selected nodes', async ({ page, baseURL }) => {
+  await open(page, baseURL, 'viewer')
+  await expect(page.getByRole('button', { name: 'Align nodes' })).toHaveCount(0)
+  await node(page, 'a').click()
+  await expect(selected(page)).toHaveCount(1)
+  for (const key of ['d', 'Backspace', 'Delete']) await page.keyboard.press(key)
+  await expect(node(page, 'a')).toBeVisible()
+  await expect(page.locator('.rm-node.is-disabled')).toHaveCount(0)
+})
+
+test('only explicit edge deletion and incident edges are removed', async ({ page, baseURL }) => {
+  await open(page, baseURL)
+  const edge = page.locator('.vue-flow__edge').first()
+  await edge.focus()
+  await page.keyboard.press('Enter')
+  await expect(edge).toHaveClass(/selected/)
+  await node(page, 'b').click({ modifiers: ['Shift'] })
+  await expect(edge).toHaveClass(/selected/)
+  await canvas(page).press('Delete')
+  await expect(page.locator('.vue-flow__edge')).toHaveCount(1)
+  await expect(node(page, 'b')).toHaveCount(0)
+  await edge.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('.vue-flow__edge')).toHaveCount(0)
+})
+
+test('rectangle containment, Shift clicks, batch toggle, deletion and trigger protection', async ({ page, baseURL }) => {
+  await open(page, baseURL)
+  for (const zoom of [false, true]) {
+    if (zoom) await page.getByRole('button', { name: 'Zoom Out', exact: true }).click()
+    const pane = await box(canvas(page))
+    const before = await viewport(page)
+    await drag(page, { x: pane.x + 90, y: pane.y + 90 }, { x: pane.x + 130, y: pane.y + 130 })
+    expect(await viewport(page)).not.toBe(before)
+    const a = await box(node(page, 'a'))
+    const b = await box(node(page, 'b'))
+    await drag(page, { x: a.x - 20, y: a.y - 20 }, { x: b.x + 25, y: b.y + b.height + 20 }, true)
+    await expect(selected(page)).toHaveCount(1)
+    await node(page, 'b').click({ modifiers: ['Shift'] })
+    await expect(selected(page)).toHaveCount(2)
+    await node(page, 'b').click({ modifiers: ['Shift'] })
+    await expect(selected(page)).toHaveCount(1)
+    await canvas(page).click({ position: { x: 120, y: 130 } })
+    await expect(selected(page)).toHaveCount(0)
+  }
+  await selectSteps(page)
+  await page.keyboard.down('Shift')
+  await node(page, 'a').click()
+  await expect(selected(page)).toHaveCount(1)
+  await node(page, 'a').click()
+  await page.keyboard.up('Shift')
+  await expect(selected(page)).toHaveCount(2)
+  const disabled = page.locator('.rm-node.is-disabled')
+  await canvas(page).press('Shift+F10')
+  await expect(page.getByRole('menu', { name: 'Canvas actions' })).toBeInViewport()
+  for (const key of ['d', 'Backspace', 'Delete', 'Escape']) await page.keyboard.press(key)
+  const name = page.getByRole('textbox', { name: 'Flow name' })
+  for (const key of ['d', 'Backspace', 'Delete']) await name.press(key)
+  await expect(selected(page)).toHaveCount(2)
+  await expect(disabled).toHaveCount(0)
+  await canvas(page).focus()
+  await page.keyboard.press('d')
+  await expect(disabled).toHaveCount(2)
+  await page.keyboard.press('d')
+  await expect(disabled).toHaveCount(0)
+  for (const key of ['Delete', 'Backspace']) {
+    await selectSteps(page)
+    await page.keyboard.press(key)
+    await expect(page.locator('.vue-flow__node')).toHaveCount(2)
+    await expect(page.locator('.vue-flow__edge')).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(page.locator('.vue-flow__edge')).toHaveCount(2)
+  }
+  await node(page, 'a').click({ modifiers: ['Shift'] })
+  await page.keyboard.press('d')
+  await expect(disabled).toHaveCount(1)
+  for (const id of ['start', 'note', 'b']) await node(page, id).click({ modifiers: ['Shift'] })
+  await page.keyboard.press('Delete')
+  await expect(page.getByText(/Keep at least one trigger/)).toBeVisible()
+  await expect(selected(page)).toHaveCount(4)
+  await page.keyboard.press('d')
+  await expect(disabled).toHaveCount(2)
+  await page.keyboard.press('d')
+  await expect(disabled).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(disabled).toHaveCount(1)
+})
+
+for (const path of ['single', 'node', 'bounds']) {
+  test(`edge pan and one-step undo via ${path}`, async ({ page, baseURL }) => {
+    await open(page, baseURL)
+    if (path === 'bounds') await selectSteps(page)
+    if (path === 'node') {
+      for (const id of ['a', 'b']) await node(page, id).click({ modifiers: ['Shift'] })
+    }
+    const pane = await box(canvas(page))
+    const source = await box(path === 'bounds' ? page.locator('.vue-flow__nodesselection-rect') : node(page, 'a'))
+    const original = await positions(page)
+    const minimap = page.locator('.vue-flow__minimap-svg')
+    const initial = await minimap.getAttribute('viewBox')
+    await page.mouse.move(source.x + source.width / 2, source.y + 36)
+    await page.mouse.down()
+    const x = pane.x + (path === 'bounds' ? 4 : pane.width - 4)
+    const y = pane.y + (path === 'single' ? 200 : path === 'bounds' ? pane.height - 4 : 4)
+    await page.mouse.move(x, y, { steps: 10 })
+    const moving = await viewport(page)
+    await expect.poll(() => viewport(page)).not.toBe(moving)
+    await expect.poll(() => minimap.getAttribute('viewBox')).not.toBe(initial)
+    const held = await box(node(page, 'a'))
+    await expect.poll(() => viewport(page)).not.toBe(await viewport(page))
+    const later = await box(node(page, 'a'))
+    expect(Math.abs(later.x - held.x)).toBeLessThan(20)
+    expect(Math.abs(later.y - held.y)).toBeLessThan(20)
+    if (path === 'node') await page.keyboard.press('Escape')
+    if (path === 'single') await page.mouse.move(pane.x + pane.width - 190, y, { steps: 4 })
+    if (path !== 'bounds') {
+      const idle = await viewport(page)
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      expect(await viewport(page)).toBe(idle)
+    }
+    await page.mouse.up()
+    const moved = await positions(page)
+    const stopped = await viewport(page)
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    expect(await viewport(page)).toBe(stopped)
+    expect(moved).not.toEqual(original)
+    if (path !== 'single') {
+      const a = await box(node(page, 'a'))
+      const b = await box(node(page, 'b'))
+      expect(b.x - a.x).toBeCloseTo(250, 0)
+      expect(b.y).toBeCloseTo(a.y, 0)
+    }
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(() => positions(page)).toEqual(original)
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    await expect.poll(() => positions(page)).toEqual(moved)
+  })
+}

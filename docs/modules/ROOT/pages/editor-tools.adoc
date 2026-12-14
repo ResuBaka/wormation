@@ -91,7 +91,7 @@ its connection is one step for Ctrl+Z or Cmd+Z.
 |`/` |Search the palette
 |Ctrl+B / Cmd+B |Collapse or expand the palette
 |Tab |Open the quick-add popup
-|Ctrl+K / Cmd+K |Search the canvas
+|Ctrl+Shift+F / Cmd+Shift+F |Search the canvas
 |===
 
 == Edit connections
@@ -269,7 +269,13 @@ view and the nodes, and shrinks again when neither needs the extra space. Use
 Give a node a *Display name* under *Parameters*. Connections and expressions still use
 the node's stable ID. To annotate the canvas, right-click an empty spot and choose
 *Add sticky note*. The note appears where you clicked, and its details open for editing.
-You can also add a *Sticky Note* from the palette.
+With the canvas focused, press Shift+F10 or the Context Menu key to open *Canvas actions*
+at the center of the visible canvas. You can also add a *Sticky Note* from the palette.
+
+Choose *Align nodes* in the footer, the empty canvas menu or canvas search.
+*Left to right* places successive steps in columns; *Top to bottom* places them in rows.
+Both arrange the whole draft, regardless of selection, and leave notes in place.
+You need at least two nodes other than notes. The canvas fits the new layout when it changes.
 
 Right-click a node or use its *Node actions* (`…`) button to open its details, copy it,
 duplicate it, or delete it. The menu applies to that node even when other nodes are
@@ -278,8 +284,18 @@ connections, and the last trigger is protected from deletion. Use Ctrl+Z or Cmd+
 undo a deletion, and click *Save draft* to keep your edits. In read-only views, the
 menu offers *Open details*.
 
-Open canvas search with Ctrl+K or Cmd+K to find nodes, tidy the layout, toggle the minimap,
-or run editing actions. Select multiple nodes with Shift+click. Use the usual copy, paste,
+Drag empty space to pan. Shift+drag replaces the selection with the nodes fully inside
+the rectangle. Shift+click adds or removes a node; click empty space to clear the selection.
+Drag a selected node or the selection box to move the group. Hold it near an edge or
+corner to keep panning until you have room to drop it.
+
+With the canvas focused, press D to disable eligible selected steps, or enable them
+if all are disabled. Triggers, notes and steps without a bypass stay unchanged.
+Delete or Backspace removes the selected nodes and their connections together.
+If that would remove every trigger, nothing is deleted. Undo reverses a group edit in one step.
+
+Open canvas search with Ctrl+Shift+F or Cmd+Shift+F to find nodes, toggle the minimap,
+or run editing actions. Use the usual copy, paste,
 undo and redo shortcuts when the canvas has focus; Ctrl+D or Cmd+D duplicates the selection.
 
 Set a folder and comma-separated tags in *Flow settings*. The Flows page can filter by

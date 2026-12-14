@@ -73,17 +73,30 @@ export function duplicateGraph(graph: Pick<Flow, 'nodes' | 'edges'>, taken: Iter
   return { nodes, edges }
 }
 
-export function layoutGraph(graph: Pick<Flow, 'nodes' | 'edges'>) {
-  const degree = new Map(graph.nodes.map((node) => [node.id, 0]))
+export const layouts = [
+  { axis: 'x', label: 'Left to right' },
+  { axis: 'y', label: 'Top to bottom' },
+] as const
+export type LayoutAxis = typeof layouts[number]['axis']
+
+export function layoutGraph(
+  graph: Pick<Flow, 'nodes' | 'edges'>,
+  axis: LayoutAxis = 'x',
+  measure: (id: string) => { width?: number; height?: number } | undefined = () => undefined,
+) {
+  const steps = graph.nodes.filter(node => node.type !== 'core.note')
+  if (steps.length < 2) return graph.nodes
+  const degree = new Map(steps.map((node) => [node.id, 0]))
   const children = new Map<string, string[]>()
   const depth = new Map<string, number>()
   for (const edge of graph.edges) {
+    if (!degree.has(edge.from) || !degree.has(edge.to)) continue
     degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1)
     const siblings = children.get(edge.from) ?? []
     siblings.push(edge.to)
     children.set(edge.from, siblings)
   }
-  const ready = graph.nodes.filter((node) => degree.get(node.id) === 0).map((node) => node.id)
+  const ready = steps.filter((node) => degree.get(node.id) === 0).map((node) => node.id)
   for (const id of ready) {
     for (const child of children.get(id) ?? []) {
       depth.set(child, Math.max(depth.get(child) ?? 0, (depth.get(id) ?? 0) + 1))
@@ -92,12 +105,29 @@ export function layoutGraph(graph: Pick<Flow, 'nodes' | 'edges'>) {
       if (count === 0) ready.push(child)
     }
   }
-  const nextRow = new Map<number, number>()
+  // Populate ranks in draft order, independent of edge traversal order.
+  const levels: (typeof steps)[] = []
+  for (const node of steps) {
+    const rank = depth.get(node.id) ?? 0
+    ;(levels[rank] ??= []).push(node)
+  }
+  const positions = new Map<string, { x: number; y: number }>()
+  let start = 60
+  for (const level of levels) {
+    let cross = 60
+    let extent = 0
+    for (const node of level) {
+      const size = measure(node.id)
+      const width = Math.ceil(size?.width || 108)
+      const height = Math.ceil(size?.height || 150)
+      positions.set(node.id, axis === 'x' ? { x: start, y: cross } : { x: cross, y: start })
+      cross += (axis === 'x' ? height : width) + 72
+      extent = Math.max(extent, axis === 'x' ? width : height)
+    }
+    start += extent + 144
+  }
   return graph.nodes.map((node) => {
-    if (node.type === 'core.note') return node
-    const column = depth.get(node.id) ?? 0
-    const row = nextRow.get(column) ?? 0
-    nextRow.set(column, row + 1)
-    return create(FlowNodeSchema, { ...node, x: 60 + column * 310, y: 80 + row * 150 })
+    const position = positions.get(node.id)
+    return position ? create(FlowNodeSchema, { ...node, ...position }) : node
   })
 }

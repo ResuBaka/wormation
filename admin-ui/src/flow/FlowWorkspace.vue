@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { clone, create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
-import { Background, type Connection, ConnectionLineType, Controls, type Edge, type EdgeMouseEvent, type FinalConnectionState, MiniMap, type Node, type NodeMouseEvent, type OnBeforeDelete, PanOnScrollMode, VueFlow, useConnection, useVueFlow } from '@xyflow/vue'
-import { Archive, ArrowLeft, Bug, ChevronDown, FileClock, FileJson, History, Info, Play, Save, Search, Settings, Sparkles, Square, StickyNote, TriangleAlert } from '@lucide/vue'
-import { useElementBounding, useWindowSize } from '@vueuse/core'
-import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot } from 'reka-ui'
+import { Background, type Connection, ConnectionLineType, Controls, type Edge, type EdgeMouseEvent, type FinalConnectionState, MiniMap, type Node, type NodeMouseEvent, type OnBeforeDelete, PanOnScrollMode, SelectionMode, VueFlow, useConnection, useVueFlow, useVueFlowStore } from '@xyflow/vue'
+import { Archive, ArrowDown, ArrowLeft, ArrowRight, Bug, ChevronDown, CircleHelp, FileClock, FileJson, History, Info, Play, Save, Search, Settings, Sparkles, Square, StickyNote, TriangleAlert } from '@lucide/vue'
+import { useElementBounding, useEventListener, useWindowSize } from '@vueuse/core'
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuPortal, ContextMenuRoot, ContextMenuTrigger } from 'reka-ui'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, useId, watch, watchEffect } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -32,6 +32,7 @@ import { useFlowStore } from '@/stores/flows'
 import { useAuthStore } from '@/stores/auth'
 import { useRunStore } from '@/stores/run'
 
+import CanvasFooter from './CanvasFooter.vue'
 import DebugPanel from './DebugPanel.vue'
 import RunTracePanel from './RunTracePanel.vue'
 import ExecutionError from './ExecutionError.vue'
@@ -58,7 +59,7 @@ import { editorEnvironment } from './environment'
 import { type AssistantEntry, editorAssistant, expressionDraft } from './assistant'
 import { mappingContext, mappingNeighbors } from './fields/mapping'
 import { connectionAvailable, insertionPorts, sameConnection, splitEdge } from './connections'
-import { copyGraph, duplicateGraph, EditorHistory, layoutGraph, preservesTrigger } from './editorCommands'
+import { copyGraph, duplicateGraph, EditorHistory, layoutGraph, layouts, type LayoutAxis, preservesTrigger } from './editorCommands'
 import { type Config, DRAG_TYPE, bypassPort, defaultConfig, hasRuntimePorts, inputPorts, outputPorts } from './schema'
 import type { PortNeed } from './nodeSearch'
 import { flowPackage } from './packageContext'
@@ -74,7 +75,8 @@ const run = useRunStore()
 const { screenToFlowPosition, flowToScreenPosition, fitView, getViewport, setViewport, setCenter, getInternalNode, addSelectedNodes, addSelectedEdges, deleteElements } = useVueFlow<Node<NodeData>, Edge<EdgeData>>()
 const auth = useAuthStore()
 const confirm = useConfirm()
-const DELETE_KEYS = ['Delete', 'Backspace']
+const flowState = useVueFlowStore()
+const multiSelectKeys = ['Shift', 'Meta', 'Control']
 const ZOOM_KEYS = ['Meta', 'Control']
 const FIT_VIEW_OPTIONS = { maxZoom: 1 }
 const arrowId = `flow-arrow-${useId()}`
@@ -139,10 +141,6 @@ const { left: canvasLeft } = useElementBounding(canvas, { windowScroll: false })
 const maxNodePanelWidth = computed(() => Math.max(0, Math.floor((windowWidth.value - canvasLeft.value) * 0.8)))
 const nodeMenu = ref<{ id: string; point?: { x: number; y: number } }>()
 const canvasMenuPoint = ref<XY>()
-const canvasMenuReference = computed(() => {
-  const point = canvasMenuPoint.value
-  return point ? { getBoundingClientRect: () => new DOMRect(point.x, point.y) } : undefined
-})
 const saving = ref(false)
 const starting = ref(false)
 const showExecutions = ref(false)
@@ -394,10 +392,21 @@ function recordHistory() {
   history.record(toJsonString(FlowSchema, draft()))
 }
 
+// Selection-box drags also emit the node drag events.
 function dragStop() {
+  if (!dragging) return
   dragging = false
+  canvas.value?.focus({ preventScroll: true })
   if (!readonly.value) recordHistory()
 }
+
+// D3 ends mouse drags on mouseup. A cancelled pointer or lost window can
+// otherwise leave its animation frame panning indefinitely at the last edge.
+function finishCancelledDrag() {
+  if (dragging) canvas.value?.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, view: window }))
+}
+useEventListener(window, 'blur', finishCancelledDrag)
+useEventListener(window, 'pointercancel', finishCancelledDrag)
 
 async function restoreHistory(value: string | undefined) {
   if (!value || readonly.value) return
@@ -453,6 +462,7 @@ function onUnload(e: BeforeUnloadEvent) {
 }
 
 function onKey(e: KeyboardEvent) {
+  if (dragging && e.key === 'Escape') finishCancelledDrag()
   if (e.defaultPrevented || auth.tenantContextStale || nodeMenu.value || canvasMenuPoint.value || quickAdd.value) return
   const inField = e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]')
   if (e.target instanceof Element && e.target.closest('[data-quick-menu]')) return
@@ -586,10 +596,23 @@ function duplicateSelection(nodeId?: string) {
   appendGraph(selectedGraph(nodeId))
 }
 
-function tidy() {
-  if (readonly.value) return
-  const graph = draft()
-  applyAssistantDraft({ ...graph, nodes: layoutGraph(graph) })
+const canAlign = computed(() => loaded.value && !readonly.value &&
+  nodes.value.filter(node => node.data?.type !== 'core.note').length >= 2)
+
+function alignNodes(axis: LayoutAxis) {
+  if (!canAlign.value) return
+  const aligned = layoutGraph(draft(), axis, id => getInternalNode(id)?.measured)
+  let changed = false
+  const next = nodes.value.map((node, index) => {
+    const target = aligned[index]
+    if (!target || target.type === 'core.note' ||
+      (target.x === node.position.x && target.y === node.position.y)) return node
+    changed = true
+    return { ...node, position: { x: target.x, y: target.y } }
+  })
+  if (!changed) return
+  nodes.value = next
+  void nextTick(() => fitView(FIT_VIEW_OPTIONS))
 }
 
 function openCanvasSearch() {
@@ -613,8 +636,12 @@ const canvasResults = computed(() => {
     { label: minimap.value ? 'Hide minimap' : 'Show minimap', invoke: () => { minimap.value = !minimap.value } },
   ]
   if (!readonly.value) {
+    if (canAlign.value) {
+      for (const { label, axis } of layouts) {
+        actions.push({ label: `Align nodes: ${label}`, invoke: () => alignNodes(axis) })
+      }
+    }
     actions.push(
-      { label: 'Tidy up', invoke: tidy },
       { label: 'Copy selected nodes', invoke: () => void copySelection() },
       { label: 'Paste nodes', invoke: () => void pasteSelection() },
       { label: 'Duplicate selected nodes', invoke: duplicateSelection },
@@ -701,15 +728,15 @@ function addNode(type: string, position?: XY) {
   const fromPort = from && from.data
     ? outputPorts(typeOf(from.id), from.data.config, from.data.settings, from.data.runtimePorts)[0]
     : undefined
-  const pos = position ?? (from ? freeSpot(from.position.x + 280, from.position.y) : canvasCenterInFlow())
+  const pos = position ?? (from ? freeSpot(from.position.x + 280, from.position.y) : screenToFlowPosition(canvasCenter()))
   return insertNode(type, pos, from && fromPort ? { nodeId: from.id, port: fromPort, side: 'source' } : undefined)
 }
 
-function canvasCenterInFlow() {
+function canvasCenter() {
   const rect = canvas.value?.getBoundingClientRect()
-  return screenToFlowPosition(rect
+  return rect
     ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-    : { x: window.innerWidth / 2, y: window.innerHeight / 2 })
+    : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
 }
 
 /**
@@ -987,12 +1014,46 @@ function selectEdge(id: string) {
 }
 
 function onEdgeClick({ edge }: EdgeMouseEvent<Edge<EdgeData>>) {
+  canvas.value?.focus({ preventScroll: true })
   selectEdge(edge.id)
 }
 
+function onNodeClick({ node, event }: NodeMouseEvent<Node<NodeData>>) {
+  clearConnectionActions()
+  canvas.value?.focus({ preventScroll: true })
+  if (!event.shiftKey) selectedId.value = node.id
+}
+
 function onCanvasKey(event: KeyboardEvent) {
-  if (readonly.value || quickAdd.value || event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.defaultPrevented || !loaded.value || auth.tenantContextStale ||
+    quickAdd.value || nodeMenu.value || canvasMenuPoint.value || event.altKey || event.ctrlKey || event.metaKey) return
   const target = event.target
+  if (!(target instanceof Element) || !(isCanvasFocus(target) ||
+    target.matches('.vue-flow__node, .vue-flow__edge, .vue-flow__nodesselection-rect'))) return
+  // WebKit can navigate back on Backspace even when a read-only node has focus.
+  if (event.key === 'Backspace') event.preventDefault()
+  if (readonly.value) return
+  if (isCanvasFocus(target) && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    event.preventDefault()
+    openCanvasMenu(canvasCenter())
+    return
+  }
+  if (!event.shiftKey && ['d', 'delete', 'backspace'].includes(event.key.toLowerCase())) {
+    if (dragging || event.isComposing || document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return
+    event.preventDefault()
+    if (event.repeat) return
+    const selection = nodes.value.filter(node => node.selected)
+    if (event.key.toLowerCase() === 'd') {
+      const eligible = selection.filter(node => canToggleNode(node.data))
+      const disabled = eligible.some(node => !node.data?.disabled)
+      setDisabled(eligible, disabled)
+    } else if (selection.length) {
+      void deleteElements({ nodes: selection })
+    } else if (activeEdge.value) {
+      void removeConnection(activeEdge.value.id)
+    }
+    return
+  }
   if (!(target instanceof SVGElement) || !target.matches('.vue-flow__edge')) return
   const id = target.dataset.id
   if (!id) return
@@ -1122,11 +1183,21 @@ function pinsOnPorts(pinData: string | undefined, ports: string[]) {
 }
 
 function openCanvasContextMenu(event: MouseEvent) {
-  if (!canAddStickyNote.value) return
+  if (!(event.target instanceof Element) || !event.target.matches('.vue-flow__pane') || readonly.value) return
   event.preventDefault()
+  openCanvasMenu({ x: event.clientX, y: event.clientY })
+}
+
+function openCanvasMenu(point: XY) {
+  if (dragging || flowState.userSelectionActive || flowState.paneDragging || connection.value.inProgress) return
   nodeMenu.value = undefined
   clearConnectionActions()
-  canvasMenuPoint.value = { x: event.clientX, y: event.clientY }
+  canvasMenuPoint.value = point
+}
+
+function dismissCanvasMenu() {
+  canvasMenuPoint.value = undefined
+  void nextTick(() => canvas.value?.focus({ preventScroll: true }))
 }
 
 function addStickyNote() {
@@ -1152,9 +1223,15 @@ function canToggleNode(data: NodeData | undefined) {
 }
 
 function toggleNodeDisabled(id: string) {
-  if (readonly.value) return
-  nodes.value = nodes.value.map((node) => node.id === id && node.data && canToggleNode(node.data)
-    ? { ...node, data: { ...node.data, disabled: !node.data.disabled } } : node)
+  const node = nodes.value.find(node => node.id === id)
+  if (node && canToggleNode(node.data)) setDisabled([node], !node.data?.disabled)
+}
+
+function setDisabled(selection: Node<NodeData>[], disabled: boolean) {
+  if (readonly.value || !selection.length) return
+  const ids = new Set(selection.map(node => node.id))
+  nodes.value = nodes.value.map(node => ids.has(node.id) && node.data
+    ? { ...node, data: { ...node.data, disabled } } : node)
 }
 
 function openNodeDetails(id: string) {
@@ -1164,8 +1241,12 @@ function openNodeDetails(id: string) {
   selectedId.value = id
 }
 
-const beforeDelete: OnBeforeDelete<Node<NodeData>, Edge<EdgeData>> = async ({ nodes: removed }) =>
-  !readonly.value && preservesTrigger(triggerIds.value, removed.map((node) => node.id))
+const beforeDelete: OnBeforeDelete<Node<NodeData>, Edge<EdgeData>> = async ({ nodes: removed }) => {
+  if (readonly.value) return false
+  if (preservesTrigger(triggerIds.value, removed.map(node => node.id))) return true
+  toast.info('Keep at least one trigger in the flow. Nothing was deleted.')
+  return false
+}
 
 function onNodesDeleted(removed: Node<NodeData>[]) {
   if (removed.some((node) => node.id === selectedId.value)) selectedId.value = undefined
@@ -1825,7 +1906,9 @@ registerQuickActions('Flow editor actions', [
   { id: 'canvas-search', label: 'Search canvas', available: () => loaded.value, run: openCanvasSearch },
   { id: 'save-draft', label: 'Save draft', available: () => loaded.value && !readonly.value && !saving.value && !archivingFlow.value, run: save },
   { id: 'add-node', label: 'Add node', available: () => loaded.value && !readonly.value, run: async () => { await palette.value?.focusSearch() } },
-  { id: 'tidy', label: 'Tidy up', available: () => loaded.value && !readonly.value, run: tidy },
+  ...layouts.map(({ axis, label }) => ({
+    id: `align-${axis}`, label: `Align nodes: ${label}`, available: () => canAlign.value, run: () => alignNodes(axis),
+  })),
   {
     id: 'execute', label: 'Execute',
     available: () => loaded.value && !readonly.value && !packageName.value && auth.operator && !stash.value
@@ -2241,13 +2324,14 @@ registerQuickActions('Flow editor actions', [
         }"
         role="region"
         aria-label="Flow canvas"
-        tabindex="-1"
+        tabindex="0"
         @dragover="onDragOver"
         @dragleave="onDragLeave"
         @drop="onDrop"
         @pointermove="trackPointer"
         @pointerleave="lastPointer = undefined"
         @keydown="onCanvasKey"
+        @contextmenu="openCanvasContextMenu"
       >
         <div
           v-if="dropPreview"
@@ -2296,7 +2380,11 @@ registerQuickActions('Flow editor actions', [
           elements-selectable
           nodes-focusable
           edges-focusable
-          :delete-key-code="readonly || nodeMenu || canvasMenuPoint || quickAdd ? null : DELETE_KEYS"
+          :delete-key-code="null"
+          selection-key-code="Shift"
+          :multi-selection-key-code="multiSelectKeys"
+          :selection-mode="SelectionMode.Full"
+          auto-pan-on-node-drag
           :on-before-delete="beforeDelete"
           :is-valid-connection="readonly ? null : validConnection"
           :connection-line-type="ConnectionLineType.SmoothStep"
@@ -2314,13 +2402,16 @@ registerQuickActions('Flow editor actions', [
           @connect-end="onConnectEnd"
           @viewport-change-start="closeQuickAdd(); canvasMenuPoint = undefined"
           @edge-click="onEdgeClick"
-          @node-click="({ node }) => { clearConnectionActions(); selectedId = node.id }"
+          @node-click="onNodeClick"
           @node-context-menu="openNodeContextMenu"
           @nodes-delete="onNodesDeleted"
           @node-drag-start="dragging = true"
           @node-drag-stop="dragStop"
-          @pane-click="selectedId = undefined; selectedEdgeId = undefined"
-          @pane-context-menu="openCanvasContextMenu"
+          @selection-drag-start="dragging = true"
+          @selection-drag-stop="dragStop"
+          @selection-start="clearConnectionActions"
+          @selection-end="canvas?.focus({ preventScroll: true })"
+          @pane-click="selectedId = undefined; selectedEdgeId = undefined; canvas?.focus({ preventScroll: true })"
         >
           <template #edge-smoothstep="edge">
             <FlowEdge
@@ -2334,6 +2425,7 @@ registerQuickActions('Flow editor actions', [
           <template #node-wormation="node">
             <FlowNode
               v-bind="node"
+              class="nokey"
               :warning="nodeWarnings.get(node.id)"
               :breakpoint="!readonly && breakpoints.has(node.id)"
               :paused="paused?.nodeId === node.id"
@@ -2366,7 +2458,20 @@ registerQuickActions('Flow editor actions', [
             </FlowNode>
           </template>
           <Background />
-          <Controls :fit-view-options="FIT_VIEW_OPTIONS" />
+          <Controls
+            :fit-view-options="FIT_VIEW_OPTIONS"
+            :show-interactive="!readonly"
+          >
+            <button
+              type="button"
+              class="vue-flow__controls-button"
+              aria-label="Canvas gestures"
+              title="Drag to pan · Shift+drag to select whole nodes · Shift+click to toggle a node"
+              @click="toast.info('Drag to pan. Shift+drag selects whole nodes. Shift+click adds or removes a node.')"
+            >
+              <CircleHelp class="fill-none!" />
+            </button>
+          </Controls>
           <MiniMap
             v-if="minimap"
             pannable
@@ -2377,15 +2482,35 @@ registerQuickActions('Flow editor actions', [
           :modal="false"
           @update:open="!$event && (canvasMenuPoint = undefined)"
         >
+          <ContextMenuTrigger
+            as="span"
+            aria-hidden="true"
+            class="fixed size-0"
+            :style="{ left: `${canvasMenuPoint?.x ?? 0}px`, top: `${canvasMenuPoint?.y ?? 0}px` }"
+          />
           <ContextMenuPortal>
             <ContextMenuContent
-              :reference="canvasMenuReference"
               :collision-padding="8"
               aria-label="Canvas actions"
               class="z-50 min-w-40 rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+              @keydown.backspace.prevent
+              @escape-key-down="dismissCanvasMenu"
             >
+              <ContextMenuLabel class="px-2 py-1 text-xs text-muted-foreground">
+                Align nodes
+              </ContextMenuLabel>
               <ContextMenuItem
-                class="flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-highlighted:bg-accent"
+                v-for="layout in layouts"
+                :key="layout.axis"
+                :disabled="!canAlign"
+                class="flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-disabled:opacity-50 data-highlighted:bg-accent [&_svg]:size-4"
+                @select="alignNodes(layout.axis)"
+              >
+                <component :is="layout.axis === 'x' ? ArrowRight : ArrowDown" /> {{ layout.label }}
+              </ContextMenuItem>
+              <ContextMenuItem
+                :disabled="!canAddStickyNote"
+                class="mt-1 flex cursor-default items-center gap-2 rounded-sm border-t px-2 py-1.5 outline-none data-disabled:opacity-50 data-highlighted:bg-accent"
                 @select="addStickyNote"
               >
                 <StickyNote class="size-4" /> Add sticky note
@@ -2495,24 +2620,16 @@ registerQuickActions('Flow editor actions', [
       </template>
     </NodeSidePanel>
 
-    <div
-      v-if="debugAvailable"
-      class="col-span-full min-w-0"
+    <CanvasFooter
+      v-model:show-debug="showDebug"
+      :debug-available="debugAvailable"
+      :debug-panel-id="debugPanelId"
+      :history-trace="historyTrace"
+      :editable="!readonly"
+      :can-align="canAlign"
+      @align="alignNodes"
     >
-      <div class="flex items-center border-t px-3 py-1 md:px-5">
-        <Button
-          :id="`${debugPanelId}-toggle`"
-          variant="ghost"
-          size="xs"
-          :aria-expanded="showDebug"
-          :aria-controls="showDebug ? debugPanelId : undefined"
-          @click="showDebug = !showDebug"
-        >
-          <Bug /> {{ historyTrace ? 'Trace' : 'Debug' }}
-        </Button>
-      </div>
       <DebugPanel
-        v-if="showDebug"
         :id="debugPanelId"
         :key="`${historyTrace ? 'history' : 'editor'}:${traceJump?.key ?? 0}`"
         :entries="logs"
@@ -2539,7 +2656,7 @@ registerQuickActions('Flow editor actions', [
           />
         </template>
       </DebugPanel>
-    </div>
+    </CanvasFooter>
 
     <AssistantPanel
       v-if="assistantAvailable && assistantEntry"
@@ -2929,6 +3046,10 @@ registerQuickActions('Flow editor actions', [
 .flow :deep(.vue-flow) {
   color-scheme: inherit;
   overscroll-behavior: contain;
+}
+/* Shift+click must reach nodes inside a previous selection rectangle. */
+.flow :deep(.vue-flow__pane.selection .vue-flow__nodesselection-rect) {
+  pointer-events: none;
 }
 .drop-preview {
   position: absolute;

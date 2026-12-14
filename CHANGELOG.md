@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Align flow nodes left to right or top to bottom. Shift+drag selects whole nodes to move, disable or delete together.
 - Shift dates with `sub`, `minus` and `plus`, for example `{{ $now.minus(15, "minutes") }}`. The expression editor’s **Ask AI** can write, explain or fix a selection and preview the result before insertion.
 
 ### Fixed

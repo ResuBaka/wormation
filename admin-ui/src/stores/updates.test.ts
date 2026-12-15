@@ -2,6 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, disposePinia } from 'pinia'
 import { expect, it, vi } from 'vitest'
+import { shallowRef } from 'vue'
 
 import { systemClient } from '@/api/client'
 import AdminSettingsNav from '@/components/AdminSettingsNav.vue'
@@ -15,7 +16,9 @@ vi.mock('@/api/client', () => ({
   systemClient: { getUpdateStatus: vi.fn(), checkForUpdates: vi.fn() },
   teamClient: { listTenants: async () => ({ tenants: [] }) },
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ currentRoute: shallowRef({ path: '/flows' }) }),
+}))
 
 it('gates shared update notices by active session, refreshes visible tabs and resets on logout', async () => {
   vi.useFakeTimers()

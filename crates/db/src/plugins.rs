@@ -41,17 +41,23 @@ macro_rules! columns {
 
 /// SQL condition on a recipe `r.value` and a host array: a fixed origin must be
 /// on an approved host; a credential-supplied origin needs at least one host,
-/// unless the version takes its hosts from credentials.
+/// unless the version takes its hosts from credentials. An OAuth token URL's
+/// host must be approved too.
 macro_rules! granted_origin {
     ($hosts:literal) => {
         concat!(
-            "(CASE WHEN r.value->'definition' ? 'origin'
+            "((CASE WHEN r.value->'definition' ? 'origin'
                THEN r.value->'definition'->>'origin' = ANY(SELECT 'https://' || h FROM unnest(",
             $hosts,
             ") h)
                ELSE cardinality(",
             $hosts,
-            ") > 0 OR hosts_from_credentials END)"
+            ") > 0 OR hosts_from_credentials END)
+             AND (NOT (r.value->'definition'->'auth' ? 'token_url')
+               OR substring(r.value->'definition'->'auth'->>'token_url' from '^[a-z][a-z0-9+.-]*://([^/?#:@]+)')
+                  = ANY(",
+            $hosts,
+            ")))"
         )
     };
 }

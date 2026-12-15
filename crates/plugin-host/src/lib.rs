@@ -362,6 +362,40 @@ impl host::Host for Call {
     }
 }
 
+/// For a node bound to a plugin credential type, never pass the host-owned
+/// selection (a credential UUID); pass only the public connection data of an
+/// exposed type. Other nodes keep their config unchanged.
+fn guest_config(config: &Value, bound: bool, connection: Option<Value>) -> String {
+    if !bound {
+        return config.to_string();
+    }
+    let mut clean = config.clone();
+    if let Some(fields) = clean.as_object_mut() {
+        fields.remove("credential");
+        if let Some(connection) = connection {
+            fields.insert("credential".into(), connection);
+        }
+    }
+    clean.to_string()
+}
+
+#[test]
+fn guests_see_connection_data_but_never_the_credential_selection() {
+    let config = serde_json::json!({"operation":"product.list","credential":"7f3c9a1e-0000-4000-8000-000000000001"});
+    let connection =
+        serde_json::json!({"origin":"https://shop.example","fields":{"platform":"paas"}});
+    let seen: Value =
+        serde_json::from_str(&guest_config(&config, true, Some(connection.clone()))).unwrap();
+    assert_eq!(
+        seen,
+        serde_json::json!({"operation":"product.list","credential":connection})
+    );
+    let hidden: Value = serde_json::from_str(&guest_config(&config, true, None)).unwrap();
+    assert_eq!(hidden, serde_json::json!({"operation":"product.list"}));
+    // Generic `http_credential` nodes keep their config as before.
+    assert_eq!(guest_config(&config, false, None), config.to_string());
+}
+
 struct GrantedBinding {
     pool: wormation_db::PgPool,
     tenant: wormation_db::Uuid,
@@ -381,15 +415,11 @@ struct ComponentNode {
 }
 
 impl ComponentNode {
-    fn guest_config(&self, config: &Value) -> String {
-        if self.binding.is_none() {
-            return config.to_string();
-        }
-        let mut clean = config.clone();
-        if let Some(fields) = clean.as_object_mut() {
-            fields.remove("credential");
-        }
-        clean.to_string()
+    /// The node config as the guest sees it: the host-owned `credential`
+    /// selection is replaced by the public connection data of an exposed
+    /// credential type (plan 182), or removed.
+    fn guest_config(&self, config: &Value, connection: Option<Value>) -> String {
+        guest_config(config, self.binding.is_some(), connection)
     }
 }
 
@@ -435,7 +465,7 @@ impl Node for ComponentNode {
             let ports = guest.call_output_ports(
                 &mut store,
                 &self.guest_kind,
-                &self.guest_config(config),
+                &self.guest_config(config, None),
             )?;
             validate_ports(&ports)?;
             Ok(ports)
@@ -452,6 +482,8 @@ impl Node for ComponentNode {
         // With `hosts_from_credentials`, the selected credential's host joins
         // the approved hosts for this execution only.
         let mut credential_host = None;
+        // Public connection data for exposed plugin credential types.
+        let mut connection = None;
         let credential = if self.credential || self.binding.is_some() {
             match ctx
                 .config
@@ -463,14 +495,11 @@ impl Node for ComponentNode {
                     let id = id
                         .parse()
                         .map_err(|_| NodeError::Config("select a valid HTTP credential".into()))?;
-                    let mut resolved = ctx
-                        .credentials
-                        .resolve(id)
-                        .await
-                        .map_err(|error| NodeError::Execution(error.to_string()))?;
-                    if let Some(binding) = &self.binding {
-                        if !resolved.kind.starts_with("plugin:")
-                            || !wormation_db::plugin_links::allowed(
+                    // Check the link and current grant before resolving: an
+                    // OAuth type exchanges its client secret during resolve.
+                    let grant = match &self.binding {
+                        Some(binding) => {
+                            if !wormation_db::plugin_links::allowed(
                                 &binding.pool,
                                 binding.tenant,
                                 id,
@@ -479,38 +508,55 @@ impl Node for ComponentNode {
                             .await
                             .map_err(|_| {
                                 NodeError::Execution("could not check credential link".into())
-                            })?
-                        {
+                            })? {
+                                return Err(NodeError::Config(
+                                    "incompatible plugin credential".into(),
+                                ));
+                            }
+                            Some(
+                                wormation_db::plugins::granted_recipe(
+                                    &binding.pool,
+                                    binding.tenant,
+                                    &binding.id,
+                                )
+                                .await
+                                .map_err(|_| {
+                                    NodeError::Execution("could not check plugin grant".into())
+                                })?
+                                .filter(|g| {
+                                    g.recipe
+                                        .bindings
+                                        .iter()
+                                        .any(|b| b.kinds.contains(&guest_kind))
+                                })
+                                .ok_or_else(|| {
+                                    NodeError::Config("plugin credential grant unavailable".into())
+                                })?,
+                            )
+                        }
+                        None => None,
+                    };
+                    let mut resolved = ctx
+                        .credentials
+                        .resolve(id)
+                        .await
+                        .map_err(|error| NodeError::Execution(error.to_string()))?;
+                    if let Some(grant) = grant {
+                        if !resolved.kind.starts_with("plugin:") {
                             return Err(NodeError::Config("incompatible plugin credential".into()));
                         }
-                        let grant = wormation_db::plugins::granted_recipe(
-                            &binding.pool,
-                            binding.tenant,
-                            &binding.id,
-                        )
-                        .await
-                        .map_err(|_| NodeError::Execution("could not check plugin grant".into()))?
-                        .filter(|g| {
-                            g.recipe
-                                .bindings
-                                .iter()
-                                .any(|b| b.kinds.contains(&guest_kind))
-                        })
-                        .ok_or_else(|| {
-                            NodeError::Config("plugin credential grant unavailable".into())
-                        })?;
-                        resolved = grant
-                            .recipe
-                            .definition
+                        let definition = &grant.recipe.definition;
+                        let http = definition
                             .http(&resolved, grant.destinations())
                             .map_err(NodeError::Config)?;
+                        let origin = http.public.get("origin").cloned().unwrap_or_default();
                         if grant.hosts_from_credentials {
-                            credential_host = resolved
-                                .public
-                                .get("origin")
-                                .and_then(|origin| origin.strip_prefix("https://"))
-                                .map(str::to_owned);
+                            credential_host = origin.strip_prefix("https://").map(str::to_owned);
                         }
+                        if definition.expose {
+                            connection = Some(definition.projection(&resolved, &origin));
+                        }
+                        resolved = http;
                     } else if !wormation_nodes::HTTP_CREDENTIALS.contains(&resolved.kind.as_str()) {
                         return Err(NodeError::Config("incompatible HTTP credential".into()));
                     }
@@ -534,7 +580,7 @@ impl Node for ComponentNode {
             credential,
             runtime: tokio::runtime::Handle::current(),
         };
-        let config = self.guest_config(ctx.config);
+        let config = self.guest_config(ctx.config, connection);
         let run_input = ctx.run.input.to_string();
         let mut bytes = config.len() + run_input.len();
         if bytes > MAX_INPUT_BYTES {

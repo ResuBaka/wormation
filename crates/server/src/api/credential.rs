@@ -204,6 +204,7 @@ impl CredentialService for CredentialApi {
                         label: field.label.into(),
                         secret: field.secret,
                         required: field.required,
+                        ..Default::default()
                     })
                     .collect(),
                 ..Default::default()
@@ -215,7 +216,12 @@ impl CredentialService for CredentialApi {
         {
             for (id, recipe) in version.credential_recipes {
                 let d = recipe.definition;
-                let unavailable = !version.enabled || !version.approved_types.contains(&id);
+                let unavailable = !version.enabled
+                    || !version.approved_types.contains(&id)
+                    || !d.granted(wormation_credentials::plugin::Destinations {
+                        hosts: &version.approved_hosts,
+                        from_credentials: version.hosts_from_credentials,
+                    });
                 types.push(pb::CredentialType {
                     r#type: id,
                     display_name: format!(
@@ -232,13 +238,25 @@ impl CredentialService for CredentialApi {
                             label: "Service URL".into(),
                             secret: false,
                             required: true,
+                            ..Default::default()
                         })
                         .into_iter()
-                        .chain(d.fields.iter().map(|f| pb::CredentialField {
-                            name: f.name.clone(),
-                            label: f.label.clone(),
-                            secret: f.secret,
-                            required: true,
+                        .chain(d.fields.iter().map(|f| {
+                            pb::CredentialField {
+                                name: f.name.clone(),
+                                label: f.label.clone(),
+                                secret: f.secret,
+                                required: f.required,
+                                options: f
+                                    .options
+                                    .iter()
+                                    .map(|o| pb::CredentialFieldOption {
+                                        value: o.value.clone(),
+                                        label: o.label.clone(),
+                                    })
+                                    .collect(),
+                                default_value: f.default.clone().unwrap_or_default(),
+                            }
                         }))
                         .collect(),
                     testable: !unavailable && d.test_path.is_some(),
@@ -2547,6 +2565,139 @@ mod tests {
         ))
         .await
         .unwrap();
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn plugin_connection_fields_offer_options_and_defaults(pool: PgPool) {
+        use wormation_db::plugins;
+        let (api, p, _key) = draft_api(&pool).await;
+        let tenant = p.tenant_id;
+        fn req<T>(body: T, p: &auth::Principal) -> Request<T> {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(p.clone());
+            req
+        }
+        let id = "plugin:connection";
+        let recipe = serde_json::from_value(serde_json::json!({
+            "definition":{"id":"connection","label":"Shop connection","expose":true,
+                "fields":[{"name":"token","label":"Token","secret":true},
+                    {"name":"platform","label":"Platform","secret":false,"default":"paas",
+                     "options":[{"value":"paas","label":"PaaS"},{"value":"saas","label":"SaaS"}]},
+                    {"name":"store_code","label":"Store code","secret":false,"required":false}],
+                "auth":{"kind":"bearer","token":"token"}},
+            "bindings":[{"type":"connection","kinds":["shop.api"]}]
+        }))
+        .unwrap();
+        plugins::upload(
+            &pool,
+            tenant,
+            plugins::Upload {
+                package: "connection",
+                version: "1.0.0",
+                digest: &[6; 32],
+                kinds: &["shop.api".into()],
+                hosts: &[],
+                tenant_hosts: false,
+                hosts_from_credentials: true,
+                credential: false,
+                component: b"fixture",
+                recipes: std::collections::BTreeMap::from([(id.to_owned(), recipe)]),
+                icon: "",
+                icons: serde_json::json!({}),
+            },
+        )
+        .await
+        .unwrap();
+        plugins::activate(
+            &pool,
+            tenant,
+            plugins::Activation {
+                package: "connection",
+                version: "1.0.0",
+                enabled: true,
+                hosts: &[],
+                credential: false,
+                approved_types: &[id.to_owned()],
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let types = api
+            .list_credential_types(req(pb::ListCredentialTypesRequest {}, &p))
+            .await
+            .unwrap()
+            .into_inner()
+            .types;
+        let ty = types.iter().find(|t| t.r#type == id).unwrap();
+        let platform = ty.fields.iter().find(|f| f.name == "platform").unwrap();
+        assert_eq!(platform.default_value, "paas");
+        assert_eq!(
+            platform
+                .options
+                .iter()
+                .map(|o| o.value.as_str())
+                .collect::<Vec<_>>(),
+            ["paas", "saas"]
+        );
+        assert!(
+            !ty.fields
+                .iter()
+                .find(|f| f.name == "store_code")
+                .unwrap()
+                .required
+        );
+
+        let create = |fields: &[(&str, &str)]| {
+            req(
+                pb::CreateCredentialRequest {
+                    r#type: id.into(),
+                    name: "Shop".into(),
+                    fields: fields
+                        .iter()
+                        .map(|(k, v)| ((*k).into(), (*v).into()))
+                        .collect(),
+                    ..Default::default()
+                },
+                &p,
+            )
+        };
+        let base = [("origin", "https://shop.example"), ("token", "sentinel")];
+        let saved = api
+            .create_credential(create(&base))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert_eq!(
+            saved.public_meta.get("platform").map(String::as_str),
+            Some("paas")
+        );
+        assert!(!saved.public_meta.contains_key("store_code"));
+        let error = api
+            .create_credential(create(&[base[0], base[1], ("platform", "cloud")]))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), tonic::Code::InvalidArgument);
+        let saas = api
+            .create_credential(create(&[
+                base[0],
+                base[1],
+                ("platform", "saas"),
+                ("store_code", "default"),
+            ]))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert_eq!(
+            saas.public_meta.get("store_code").map(String::as_str),
+            Some("default")
+        );
+        assert!(!saas.public_meta.contains_key("token"));
     }
 
     #[sqlx::test(migrator = "wormation_db::MIGRATOR")]

@@ -494,3 +494,20 @@ pub async fn rotate(pool: &PgPool, old: &OpenKey, new: &OpenKey) -> Result<u64> 
     tx.commit().await?;
     Ok(count)
 }
+
+/// The plugin credential type a stored credential was created with (its
+/// immutable source contract), for worker-side token refresh.
+pub async fn plugin_definition(
+    pool: &PgPool,
+    address: Address,
+) -> Result<Option<wormation_credentials::plugin::Definition>> {
+    let definition: Option<Option<sqlx::types::Json<wormation_credentials::plugin::Definition>>> =
+        sqlx::query_scalar(
+            "SELECT plugin_contract->'definition' FROM credentials WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(address.tenant)
+        .bind(address.credential)
+        .fetch_optional(pool)
+        .await?;
+    Ok(definition.flatten().map(|d| d.0))
+}

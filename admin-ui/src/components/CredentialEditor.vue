@@ -946,6 +946,13 @@ async function submit() {
             :disabled="!!activeCredential"
             @update:model-value="setFieldValue(field.name, $event ?? 'post')"
           />
+          <SimpleSelect
+            v-else-if="field.options.length"
+            :id="`credential-${field.name}`"
+            :model-value="values[field.name] || field.defaultValue || undefined"
+            :options="field.options.map(({ value, label }) => ({ value, label }))"
+            @update:model-value="setFieldValue(field.name, $event ?? '')"
+          />
           <Input
             v-else
             :id="`credential-${field.name}`"
@@ -954,7 +961,7 @@ async function submit() {
             :autocomplete="field.secret ? 'new-password' : 'off'"
             :required="!!activeCredential?.managedFields[field.name] || !!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
             :disabled="(!!activeCredential && fixedFields.has(field.name)) || (lockBaseUrl && field.name === 'baseUrl')"
-            :placeholder="field.name === 'origin' && selected?.pluginHosts.length ? `https://${selected.pluginHosts[0]}` : field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
+            :placeholder="field.name === 'origin' && selected?.pluginHosts.length ? `https://${selected.pluginHosts[0]}` : field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : field.defaultValue || undefined"
             @update:model-value="setFieldValue(field.name, String($event))"
           />
           <span

@@ -58,6 +58,8 @@ pub enum ResolveError {
     ExternalUnavailable,
     #[error("external credential field is missing or invalid")]
     ExternalInvalid,
+    #[error("no approved plugin version may use this credential and its token URL")]
+    PluginNotGranted,
     #[error(transparent)]
     OAuth(#[from] oauth::Error),
 }
@@ -106,6 +108,8 @@ pub enum Error {
         "use an https:// origin on a host approved for this plugin version, without port, path, query or user information"
     )]
     UnapprovedPluginOrigin,
+    #[error("a plugin connection field value is not allowed")]
+    InvalidPluginField,
     #[error("credential field `{0}` is required")]
     RequiredField(&'static str),
     #[error("credential field `{0}` exceeds the maximum length")]

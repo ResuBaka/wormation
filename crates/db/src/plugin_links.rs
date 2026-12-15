@@ -14,10 +14,20 @@ struct Contract {
 }
 
 fn fingerprint(d: &Definition, tenant_hosts: bool, from_credentials: bool) -> [u8; 32] {
-    let mut fields: Vec<_> = d.fields.iter().map(|f| (&f.name, f.secret)).collect();
+    // Labels, defaults and field order are presentation; required flags and
+    // option values decide which stored values are valid (plan 182).
+    let mut fields: Vec<_> = d
+        .fields
+        .iter()
+        .map(|f| {
+            let mut options: Vec<_> = f.options.iter().map(|o| &o.value).collect();
+            options.sort_unstable();
+            (&f.name, f.secret, f.required, options)
+        })
+        .collect();
     fields.sort_unstable();
     let bytes = serde_json::to_vec(&(
-        "plugin-contract-v1",
+        "plugin-contract-v2",
         &d.id,
         fields,
         &d.auth,
@@ -25,6 +35,7 @@ fn fingerprint(d: &Definition, tenant_hosts: bool, from_credentials: bool) -> [u
         tenant_hosts,
         from_credentials,
         &d.test_path,
+        d.expose,
     ))
     .expect("serializable plugin definition");
     Sha256::digest(bytes).into()

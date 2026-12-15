@@ -55,7 +55,36 @@ impl CredentialResolver for Resolver<'_> {
         if oauth::token_is_valid_for(&credential.secrets, Duration::seconds(30)) {
             return Ok(credential);
         }
+        // A plugin type with the OAuth client-credentials strategy exchanges
+        // at the token URL fixed in the credential's own (immutable) contract.
+        // Callers check the plugin grant, including the token host, first.
+        let plugin_request = if credential.kind.starts_with("plugin:") {
+            match credentials::plugin_definition(self.pool, address)
+                .await
+                .map_err(|_| ResolveError::Load)?
+            {
+                Some(definition) if definition.oauth() => {
+                    // Send the client secret only while an enabled version
+                    // with an approved token host may use this credential.
+                    let active = wormation_db::plugin_links::active(self.pool, self.tenant, &[id])
+                        .await
+                        .map_err(|_| ResolveError::Load)?;
+                    if !active.contains_key(&id) {
+                        return Err(ResolveError::PluginNotGranted);
+                    }
+                    Some(
+                        definition
+                            .token_request(&credential)
+                            .ok_or(oauth::Error::Incomplete)?,
+                    )
+                }
+                _ => return Ok(credential),
+            }
+        } else {
+            None
+        };
         let grant = match credential.kind.as_str() {
+            _ if plugin_request.is_some() => oauth::Grant::ClientCredentials,
             oauth::CLIENT_CREDENTIALS => oauth::Grant::ClientCredentials,
             oauth::AUTHORIZATION_CODE => match credential.secrets.get("refreshToken") {
                 Some(refresh) => oauth::Grant::Refresh(refresh),
@@ -67,7 +96,11 @@ impl CredentialResolver for Resolver<'_> {
             _ => return Ok(credential),
         };
         let key = self.key.ok_or(ResolveError::Unavailable)?;
-        let tokens = match self.services.exchange(&credential, grant).await {
+        let tokens = match self
+            .services
+            .exchange(plugin_request.as_ref().unwrap_or(&credential), grant)
+            .await
+        {
             Ok(tokens) => tokens,
             Err(error) => {
                 let (_, reread) = self.load(address).await?;
@@ -284,7 +317,28 @@ impl Resolver<'_> {
         if oauth::token_is_valid_for(&credential.secrets, Duration::seconds(30)) {
             return Ok(credential);
         }
+        // A plugin type with the OAuth client-credentials strategy exchanges
+        // at the token URL fixed in the credential's own (immutable) contract.
+        // Callers check the plugin grant, including the token host, first.
+        // Draft tests use the approved type being tested; it is not stored yet.
+        let plugin_request = if credential.kind.starts_with("plugin:") {
+            match wormation_db::plugins::granted_recipe(self.pool, self.tenant, &credential.kind)
+                .await
+                .map_err(|_| ResolveError::Load)?
+                .map(|grant| grant.recipe.definition)
+            {
+                Some(definition) if definition.oauth() => Some(
+                    definition
+                        .token_request(&credential)
+                        .ok_or(oauth::Error::Incomplete)?,
+                ),
+                _ => return Ok(credential),
+            }
+        } else {
+            None
+        };
         let grant = match credential.kind.as_str() {
+            _ if plugin_request.is_some() => oauth::Grant::ClientCredentials,
             oauth::CLIENT_CREDENTIALS => oauth::Grant::ClientCredentials,
             oauth::AUTHORIZATION_CODE => match credential.secrets.get("refreshToken") {
                 Some(refresh) => oauth::Grant::Refresh(refresh),
@@ -295,7 +349,10 @@ impl Resolver<'_> {
             },
             _ => return Ok(credential),
         };
-        let tokens = self.services.exchange(&credential, grant).await?;
+        let tokens = self
+            .services
+            .exchange(plugin_request.as_ref().unwrap_or(&credential), grant)
+            .await?;
         credential.secrets.extend(tokens);
         Ok(credential)
     }

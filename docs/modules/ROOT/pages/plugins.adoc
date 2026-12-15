@@ -525,14 +525,20 @@ must use the exact approved origin. Redirects and private networks are blocked.
 
 Declare up to 16 types. Each needs at least one binding. Use a unique local ID
 and field names of up to 32 lowercase letters, digits or underscores starting
-with a letter. Labels have a maximum of 80 characters. Supply exactly the fields
-referenced by the strategy. All are required:
+with a letter. Labels have a maximum of 80 characters. Declare every field the
+strategy references, with matching secrecy; those fields are required. Only
+strategy fields may be secret; see <<connection-credentials>> for additional
+public fields:
 
 * `auth = { kind = "bearer", token = "api_key" }` uses a secret `api_key`.
 * `auth = { kind = "header", name = "X-Api-Key", value = "api_key" }`
 uses a secret `api_key` and a fixed non-routing `X-` header.
 * `auth = { kind = "basic", username = "user", password = "password" }`
 uses a public `user` and secret `password`.
+* `auth = { kind = "oauth2_client_credentials", client_id = "client_id",
+client_secret = "client_secret", token_url = "https://auth.example.com/token",
+scope = "read" }` uses a public `client_id` and secret `client_secret`. See
+<<connection-credentials>>.
 
 For example, replace the `fields` and `auth` lines inside `[[credential_types]]`
 with the following pair for Basic authentication:
@@ -545,6 +551,75 @@ fields = [
 ]
 auth = { kind = "basic", username = "user", password = "password" }
 ----
+
+[#connection-credentials]
+=== Connection credentials
+
+A credential can describe a whole connection to a service, like a connection
+profile in a CLI: the destination, connection settings and the authentication.
+A node then only selects the connection. This needs Wormation v0.22.0 or later.
+
+[source,toml]
+----
+id = "shop"
+version = "2.0.0"
+kinds = ["shop.api"]
+hosts = ["ims.example.com"]          # token URL host
+hosts_from_credentials = true        # each credential stores its Service URL
+
+[[credential_types]]
+id = "connection"
+label = "Shop connection"
+expose = true
+test_path = "/rest/V1/store/storeViews"
+fields = [
+  { name = "client_id", label = "Client ID", secret = false },
+  { name = "client_secret", label = "Client secret", secret = true },
+  { name = "platform", label = "Platform", secret = false, default = "paas", options = [
+      { value = "paas", label = "Self-hosted" },
+      { value = "saas", label = "Cloud service" } ] },
+  { name = "store_code", label = "Store code", secret = false, required = false },
+]
+auth = { kind = "oauth2_client_credentials", client_id = "client_id",
+         client_secret = "client_secret",
+         token_url = "https://ims.example.com/token/v3", scope = "commerce" }
+
+[[credential_bindings]]
+type = "connection"
+kinds = ["shop.api"]
+----
+
+*Connection fields.* Besides the fields its strategy uses, a type may declare
+up to eight public fields. `required` defaults to `true`; `default` prefills new
+credentials; `options` (1 to 32 `value`/`label` pairs) turns the field into a
+select, and the stored value must be one of them. Values are at most 1 KiB.
+Connection fields cannot be secret.
+
+*Connection data for the guest.* With `expose = true`, a node with a selected
+credential of this type receives its public data in the config, in place of the
+host-owned selection:
+
+[source,json]
+----
+{"credential": {"origin": "https://shop.example.com",
+                "fields": {"client_id": "…", "platform": "paas", "store_code": "default"}}}
+----
+
+`origin` is the fixed `origin` or the credential's *Service URL*. Secrets, tokens,
+the credential ID and its name are never passed. Without `expose` the guest sees
+no `credential` key, as before. Guests build request URLs from `origin`; the host
+still applies authentication only there.
+
+*OAuth 2 client credentials.* The worker exchanges the client ID and secret at
+the publisher's fixed `token_url`, keeps the access token sealed on the credential,
+refreshes it before it expires and sends it as a Bearer token on the credential's
+origin. The token URL must be HTTPS on a host listed in `hosts`; the administrator
+approves that host together with the type, and the worker contacts the token URL
+only while an enabled version may use the credential. Connection tests obtain a
+token and then probe `test_path`. Tokens never reach the guest.
+
+Changing fields, options, `required`, `expose` or the strategy creates a new
+compatibility fingerprint for <<reuse-credentials>>; labels and defaults don't.
 
 [#configurable-destinations]
 === Destinations that depend on the installation
@@ -637,6 +712,7 @@ using these keys. Activation checks for a live worker and compatible capability
 reports from every live worker. Do not start older processes against active
 versions. Drain dependent runs and disable the versions before downgrading.
 
+[#reuse-credentials]
 === Reuse credentials on upgrade
 
 Credential sharing requires Wormation v0.21.0 or later on all servers,

@@ -9,15 +9,95 @@ pub struct Field {
     pub name: String,
     pub label: String,
     pub secret: bool,
+    /// Connection fields (not used by the auth strategy) may be optional.
+    #[serde(default = "required", skip_serializing_if = "is_true")]
+    pub required: bool,
+    /// Prefilled value for new credentials; one of `options` if both are set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    /// Allowed values, rendered as a select.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<FieldOption>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FieldOption {
+    pub value: String,
+    pub label: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Auth {
-    Bearer { token: String },
-    Header { name: String, value: String },
-    Basic { username: String, password: String },
+    Bearer {
+        token: String,
+    },
+    Header {
+        name: String,
+        value: String,
+    },
+    Basic {
+        username: String,
+        password: String,
+    },
+    /// The worker exchanges the client credentials at the publisher's fixed
+    /// token URL and applies the access token as a Bearer token.
+    #[serde(rename = "oauth2_client_credentials")]
+    OAuth2ClientCredentials {
+        client_id: String,
+        client_secret: String,
+        token_url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<String>,
+    },
 }
+
+impl Auth {
+    /// The (secret, public) field names the strategy reads.
+    fn fields(&self) -> (&str, Option<&str>) {
+        match self {
+            Auth::Bearer { token } => (token, None),
+            Auth::Header { value, .. } => (value, None),
+            Auth::Basic { username, password } => (password, Some(username)),
+            Auth::OAuth2ClientCredentials {
+                client_id,
+                client_secret,
+                ..
+            } => (client_secret, Some(client_id)),
+        }
+    }
+
+    /// The token endpoint host of an OAuth strategy, for any scheme, so a
+    /// stored URL can never bypass the host approval. Validation requires
+    /// HTTPS without a port or user information.
+    pub fn token_host(&self) -> Option<&str> {
+        match self {
+            Auth::OAuth2ClientCredentials { token_url, .. } => Some(
+                token_url
+                    .split_once("://")
+                    .map_or(token_url.as_str(), |(_, rest)| rest)
+                    .split(['/', '?', '#', ':', '@'])
+                    .next()
+                    .unwrap_or_default(),
+            ),
+            _ => None,
+        }
+    }
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+/// Maximum number of connection fields beyond the auth fields.
+pub const MAX_CONNECTION_FIELDS: usize = 8;
+/// Maximum length of a public connection field value.
+pub const MAX_PUBLIC_VALUE: usize = 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +112,10 @@ pub struct Definition {
     pub auth: Auth,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_path: Option<String>,
+    /// Pass the origin and public fields of the selected credential to the
+    /// guest as `config.credential`. Secrets are never passed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub expose: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -189,10 +273,65 @@ impl Definition {
 
     /// Whether this type can be used with the version's current grant.
     pub fn granted(&self, destinations: Destinations) -> bool {
-        match self.host() {
+        let destination = match self.host() {
             Some(host) => destinations.hosts.iter().any(|h| h == host),
             None => destinations.from_credentials || !destinations.hosts.is_empty(),
+        };
+        destination
+            && self
+                .auth
+                .token_host()
+                .is_none_or(|host| destinations.hosts.iter().any(|h| h == host))
+    }
+
+    /// Whether the worker must obtain an access token before use.
+    pub fn oauth(&self) -> bool {
+        matches!(self.auth, Auth::OAuth2ClientCredentials { .. })
+    }
+
+    /// The generic OAuth 2 client credentials form of a stored plugin
+    /// credential, for the worker's token exchange. Never passed to guests.
+    pub fn token_request(&self, source: &Resolved) -> Option<Resolved> {
+        let Auth::OAuth2ClientCredentials {
+            client_id,
+            client_secret,
+            token_url,
+            scope,
+        } = &self.auth
+        else {
+            return None;
+        };
+        let mut public = PublicMeta::from([
+            ("tokenUrl".into(), token_url.clone()),
+            ("clientId".into(), source.public.get(client_id)?.clone()),
+        ]);
+        if let Some(scope) = scope {
+            public.insert("scope".into(), scope.clone());
         }
+        let mut secrets = SecretFields::default();
+        secrets.insert("clientSecret".into(), source.secrets.get(client_secret)?);
+        Some(Resolved {
+            kind: crate::oauth::CLIENT_CREDENTIALS.into(),
+            public,
+            secrets,
+        })
+    }
+
+    /// The public connection data of a stored credential for the guest:
+    /// its effective origin and every non-secret declared field.
+    pub fn projection(&self, source: &Resolved, origin: &str) -> serde_json::Value {
+        let fields: serde_json::Map<String, serde_json::Value> = self
+            .fields
+            .iter()
+            .filter(|f| !f.secret)
+            .filter_map(|f| {
+                source
+                    .public
+                    .get(&f.name)
+                    .map(|v| (f.name.clone(), serde_json::Value::String(v.clone())))
+            })
+            .collect();
+        serde_json::json!({ "origin": origin, "fields": fields })
     }
 
     /// The destination of a stored credential under the current grant.
@@ -253,59 +392,107 @@ impl Definition {
         {
             return Err("invalid plugin credential test path");
         }
-        let (secret, public) = match &self.auth {
-            Auth::Bearer { token } => (token, None),
-            Auth::Basic { username, password } => (password, Some(username)),
-            Auth::Header { name, value } => {
-                let key = name.to_ascii_lowercase();
-                if key.len() > 80
-                    || !key.starts_with("x-")
-                    || key.len() == 2
-                    || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-                    || [
-                        "x-forward",
-                        "x-real-",
-                        "x-original",
-                        "x-rewrite",
-                        "x-http-",
-                        "x-method-",
-                        "x-proxy",
-                        "x-host",
-                        "x-envoy",
-                        "x-accel",
-                        "x-client-ip",
-                    ]
-                    .iter()
-                    .any(|prefix| key.starts_with(prefix))
-                {
-                    return Err("invalid plugin authentication header");
-                }
-                (value, None)
+        if let Auth::Header { name, .. } = &self.auth {
+            let key = name.to_ascii_lowercase();
+            if key.len() > 80
+                || !key.starts_with("x-")
+                || key.len() == 2
+                || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                || [
+                    "x-forward",
+                    "x-real-",
+                    "x-original",
+                    "x-rewrite",
+                    "x-http-",
+                    "x-method-",
+                    "x-proxy",
+                    "x-host",
+                    "x-envoy",
+                    "x-accel",
+                    "x-client-ip",
+                ]
+                .iter()
+                .any(|prefix| key.starts_with(prefix))
+            {
+                return Err("invalid plugin authentication header");
             }
-        };
-        if self.fields.len() != 1 + usize::from(public.is_some())
+        }
+        if let Auth::OAuth2ClientCredentials {
+            token_url, scope, ..
+        } = &self.auth
+        {
+            let url = url::Url::parse(token_url).map_err(|_| "invalid OAuth token URL")?;
+            let host = self.auth.token_host().unwrap_or_default();
+            if url.scheme() != "https"
+                || url.port().is_some()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.fragment().is_some()
+                || url.host_str() != Some(host)
+                || !hosts.contains(host)
+            {
+                return Err("the OAuth token URL must be HTTPS on a requested host");
+            }
+            if scope
+                .as_ref()
+                .is_some_and(|s| s.len() > MAX_PUBLIC_VALUE || s.contains(char::is_control))
+            {
+                return Err("invalid OAuth scope");
+            }
+        }
+        let (secret, public) = self.auth.fields();
+        let mut names = BTreeSet::new();
+        let mut connection = 0;
+        for f in &self.fields {
+            let auth = f.name == secret || public == Some(f.name.as_str());
+            if !identifier(&f.name)
+                || !label(&f.label)
+                || !names.insert(f.name.as_str())
+                || matches!(
+                    f.name.as_str(),
+                    "constructor"
+                        | "prototype"
+                        | "fingerprint"
+                        | "origin"
+                        | "header"
+                        | "tls"
+                        | "scope"
+                        | "model"
+                        | "host"
+                        | "port"
+                        | "database"
+                        | "bucket"
+                        | "accesstoken"
+                        | "expiresat"
+                )
+                || f.secret != (f.name == secret)
+                || (auth && (!f.required || f.default.is_some() || !f.options.is_empty()))
+            {
+                return Err("credential fields must match authentication names and secrecy");
+            }
+            if !auth {
+                connection += 1;
+                if f.options.len() > 32
+                    || f.options.iter().any(|o| {
+                        o.value.is_empty()
+                            || o.value.len() > 100
+                            || o.value.contains(char::is_control)
+                            || !label(&o.label)
+                    })
+                    || f.default.as_ref().is_some_and(|d| {
+                        d.len() > MAX_PUBLIC_VALUE
+                            || d.contains(char::is_control)
+                            || !f.options.is_empty() && !f.options.iter().any(|o| &o.value == d)
+                    })
+                {
+                    return Err("invalid connection field options or default");
+                }
+            }
+        }
+        if connection > MAX_CONNECTION_FIELDS
+            || !names.contains(secret)
+            || public.is_some_and(|p| !names.contains(p))
             || public == Some(secret)
-            || !self.fields.iter().any(|f| f.secret && &f.name == secret)
-            || public.is_some_and(|p| !self.fields.iter().any(|f| !f.secret && &f.name == p))
-            || self.fields.iter().any(|f| {
-                !identifier(&f.name)
-                    || !label(&f.label)
-                    || matches!(
-                        f.name.as_str(),
-                        "constructor"
-                            | "prototype"
-                            | "fingerprint"
-                            | "origin"
-                            | "header"
-                            | "tls"
-                            | "scope"
-                            | "model"
-                            | "host"
-                            | "port"
-                            | "database"
-                            | "bucket"
-                    )
-            })
         {
             return Err("credential fields must match authentication names and secrecy");
         }
@@ -362,6 +549,33 @@ impl Definition {
             if value.len() > 16384 {
                 return Err(Error::FieldTooLong("plugin field"));
             }
+            let (_, auth_public) = self.auth.fields();
+            let connection = !field.secret && auth_public != Some(field.name.as_str());
+            if connection {
+                let value = match (value.trim(), &field.default) {
+                    ("", Some(default)) if creating && !fields.contains_key(&field.name) => {
+                        default.as_str()
+                    }
+                    (value, _) => value,
+                };
+                if value.is_empty() {
+                    if field.required && (creating || fields.contains_key(&field.name)) {
+                        return Err(Error::RequiredField("plugin field"));
+                    }
+                    if fields.contains_key(&field.name) {
+                        public.insert(field.name.clone(), String::new());
+                    }
+                    continue;
+                }
+                if value.len() > MAX_PUBLIC_VALUE
+                    || value.contains(char::is_control)
+                    || !field.options.is_empty() && !field.options.iter().any(|o| o.value == value)
+                {
+                    return Err(Error::InvalidPluginField);
+                }
+                public.insert(field.name.clone(), value.to_owned());
+                continue;
+            }
             if value.is_empty() {
                 if creating && !external.contains_key(&field.name)
                     || !field.secret && fields.contains_key(&field.name)
@@ -372,7 +586,7 @@ impl Definition {
                 if external.contains_key(&field.name) {
                     return Err(Error::DuplicateSecretSource("plugin secret"));
                 }
-                if !matches!(self.auth, Auth::Basic { .. })
+                if matches!(self.auth, Auth::Bearer { .. } | Auth::Header { .. })
                     && (value.trim().is_empty()
                         || reqwest::header::HeaderValue::from_str(value).is_err())
                 {
@@ -381,10 +595,11 @@ impl Definition {
                 secrets.insert(field.name.clone(), value);
             } else {
                 if value.trim().is_empty()
-                    || value.contains(':')
+                    || matches!(self.auth, Auth::Basic { .. }) && value.contains(':')
                     || value.contains(char::is_control)
+                    || value.len() > MAX_PUBLIC_VALUE
                 {
-                    return Err(Error::RequiredField("Basic username"));
+                    return Err(Error::RequiredField("plugin username or client ID"));
                 }
                 public.insert(field.name.clone(), value.trim().to_owned());
             }
@@ -414,6 +629,7 @@ impl Definition {
                 );
                 ("httpBasic", "password", password)
             }
+            Auth::OAuth2ClientCredentials { .. } => ("httpBearer", "token", &"accessToken".into()),
         };
         let mut secrets = SecretFields::default();
         let value = source
@@ -593,4 +809,152 @@ fn credential_supplied_origins_follow_the_host_grant() {
         "grant withdrawn"
     );
     assert!(!fixed.granted(open), "fixed origins still need their host");
+}
+
+#[test]
+fn connection_fields_and_oauth_client_credentials() {
+    let connection = |auth: serde_json::Value, fields: serde_json::Value| -> Definition {
+        serde_json::from_value(serde_json::json!({
+            "id":"connection","label":"Shop connection","auth":auth,"fields":fields,"expose":true
+        }))
+        .unwrap()
+    };
+    let oauth = serde_json::json!({"kind":"oauth2_client_credentials","client_id":"client_id",
+        "client_secret":"client_secret","token_url":"https://ims.example/ims/token/v3","scope":"openid,commerce"});
+    let fields = serde_json::json!([
+        {"name":"client_id","label":"Client ID","secret":false},
+        {"name":"client_secret","label":"Client secret","secret":true},
+        {"name":"platform","label":"Platform","secret":false,"default":"paas",
+         "options":[{"value":"paas","label":"PaaS"},{"value":"saas","label":"SaaS"}]},
+        {"name":"store_code","label":"Store code","secret":false,"required":false}
+    ]);
+    let d = connection(oauth.clone(), fields.clone());
+    let hosts = BTreeSet::from(["ims.example".to_owned()]);
+    d.validate(&hosts, true).unwrap();
+    assert!(
+        d.validate(&BTreeSet::new(), true).is_err(),
+        "token host must be requested"
+    );
+    assert!(d.oauth() && d.expose);
+    assert_eq!(d.auth.token_host(), Some("ims.example"));
+
+    // Existing definitions serialize unchanged.
+    let plain: Definition = serde_json::from_value(serde_json::json!({
+        "id":"t","label":"T","fields":[{"name":"token","label":"Token","secret":true}],
+        "auth":{"kind":"bearer","token":"token"}}))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_string(&plain).unwrap(),
+        r#"{"id":"t","label":"T","fields":[{"name":"token","label":"Token","secret":true}],"auth":{"kind":"bearer","token":"token"}}"#
+    );
+
+    for bad in [
+        // a secret connection field
+        serde_json::json!([{"name":"client_id","label":"C","secret":false},{"name":"client_secret","label":"S","secret":true},{"name":"pin","label":"P","secret":true}]),
+        // optional auth field
+        serde_json::json!([{"name":"client_id","label":"C","secret":false,"required":false},{"name":"client_secret","label":"S","secret":true}]),
+        // default outside options
+        serde_json::json!([{"name":"client_id","label":"C","secret":false},{"name":"client_secret","label":"S","secret":true},
+            {"name":"platform","label":"P","secret":false,"default":"x","options":[{"value":"paas","label":"PaaS"}]}]),
+        // duplicate name
+        serde_json::json!([{"name":"client_id","label":"C","secret":false},{"name":"client_secret","label":"S","secret":true},{"name":"client_id","label":"D","secret":false}]),
+    ] {
+        assert!(
+            connection(oauth.clone(), bad.clone())
+                .validate(&hosts, true)
+                .is_err(),
+            "{bad}"
+        );
+    }
+    let mut http_token = oauth.clone();
+    http_token["token_url"] = "http://ims.example/token".into();
+    assert!(
+        connection(http_token, fields.clone())
+            .validate(&hosts, true)
+            .is_err()
+    );
+
+    let open = Destinations {
+        hosts: &["ims.example".to_owned()],
+        from_credentials: true,
+    };
+    let input = PublicMeta::from([
+        ("origin".into(), "https://shop.example".into()),
+        ("client_id".into(), "abc".into()),
+        ("client_secret".into(), "s3cret".into()),
+        ("store_code".into(), "default".into()),
+    ]);
+    let (public, secrets) = d
+        .split(input.clone(), true, &ExternalFields::new(), open)
+        .unwrap();
+    assert_eq!(
+        public.get("platform").map(String::as_str),
+        Some("paas"),
+        "default applied"
+    );
+    assert_eq!(public.get("client_id").map(String::as_str), Some("abc"));
+    assert!(secrets.get("client_secret").is_some() && !public.contains_key("client_secret"));
+    let mut wrong = input.clone();
+    wrong.insert("platform".into(), "cloud".into());
+    assert_eq!(
+        d.split(wrong, true, &ExternalFields::new(), open).err(),
+        Some(Error::InvalidPluginField)
+    );
+    let mut cleared = PublicMeta::from([("store_code".into(), String::new())]);
+    let (public_update, _) = d
+        .split(
+            std::mem::take(&mut cleared),
+            false,
+            &ExternalFields::new(),
+            open,
+        )
+        .unwrap();
+    assert_eq!(
+        public_update.get("store_code").map(String::as_str),
+        Some(""),
+        "optional field cleared"
+    );
+
+    let mut resolved = Resolved {
+        kind: "plugin:x".into(),
+        public,
+        secrets,
+    };
+    let token = d.token_request(&resolved).unwrap();
+    assert_eq!(token.kind, crate::oauth::CLIENT_CREDENTIALS);
+    assert_eq!(
+        token.public.get("tokenUrl").map(String::as_str),
+        Some("https://ims.example/ims/token/v3")
+    );
+    assert_eq!(
+        token.public.get("clientId").map(String::as_str),
+        Some("abc")
+    );
+    assert_eq!(
+        token.public.get("scope").map(String::as_str),
+        Some("openid,commerce")
+    );
+    assert_eq!(token.secrets.get("clientSecret"), Some("s3cret"));
+
+    assert!(d.http(&resolved, open).is_err(), "no access token yet");
+    resolved.secrets.insert("accessToken".into(), "tok");
+    let http = d.http(&resolved, open).unwrap();
+    assert_eq!(http.kind, "httpBearer");
+    assert_eq!(http.secrets.get("token"), Some("tok"));
+    assert!(
+        !d.granted(Destinations {
+            hosts: &[],
+            from_credentials: true
+        }),
+        "token host not approved"
+    );
+
+    let projection = d.projection(&resolved, "https://shop.example");
+    assert_eq!(
+        projection,
+        serde_json::json!({"origin":"https://shop.example","fields":{"client_id":"abc","platform":"paas","store_code":"default"}})
+    );
+    assert!(
+        !projection.to_string().contains("s3cret") && !projection.to_string().contains("tok\"")
+    );
 }

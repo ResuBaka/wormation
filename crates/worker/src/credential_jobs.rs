@@ -1163,4 +1163,156 @@ mod tests {
 
         server.abort();
     }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn plugin_oauth_credentials_exchange_only_while_granted(pool: PgPool) {
+        use wormation_db::plugins;
+        let router = Router::new().route(
+            "/token",
+            post(|body: String| async move {
+                if body.contains("client_id=cid")
+                    && body.contains("client_secret=plugin-secret")
+                    && body.contains("grant_type=client_credentials")
+                    && body.contains("scope=commerce")
+                {
+                    (
+                        StatusCode::OK,
+                        Json(json!({"access_token":"plugin-token","token_type":"Bearer","expires_in":1})),
+                    )
+                } else {
+                    (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad_client"})))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let tenant = DEFAULT_TENANT_ID;
+        let user = users::create(
+            &pool,
+            tenant,
+            "plugin-oauth@example.invalid",
+            "Plugin",
+            "unused",
+        )
+        .await
+        .unwrap();
+        let key = OpenKey::generate();
+        let public = key.public();
+        // Stored directly: manifest validation would require HTTPS for the token URL.
+        let recipe = serde_json::from_value(json!({
+            "definition":{"id":"connection","label":"Shop","expose":true,
+                "fields":[{"name":"client_id","label":"Client ID","secret":false},
+                          {"name":"client_secret","label":"Client secret","secret":true}],
+                "auth":{"kind":"oauth2_client_credentials","client_id":"client_id",
+                        "client_secret":"client_secret","token_url":format!("{origin}/token"),"scope":"commerce"}},
+            "bindings":[{"type":"connection","kinds":["shop.api"]}]
+        }))
+        .unwrap();
+        let id = "plugin:shop-oauth".to_owned();
+        let hosts = ["127.0.0.1".to_owned()];
+        plugins::upload(
+            &pool,
+            tenant,
+            plugins::Upload {
+                package: "shop",
+                version: "1.0.0",
+                digest: &[5; 32],
+                kinds: &["tenantpkg.shop.shop.api@1.0.0:fixture".into()],
+                hosts: &hosts,
+                tenant_hosts: false,
+                hosts_from_credentials: true,
+                credential: false,
+                component: b"fixture",
+                recipes: std::collections::BTreeMap::from([(id.clone(), recipe)]),
+                icon: "",
+                icons: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+        let activate = |hosts: Vec<String>, types: Vec<String>| {
+            let pool = pool.clone();
+            async move {
+                plugins::activate(
+                    &pool,
+                    tenant,
+                    plugins::Activation {
+                        package: "shop",
+                        version: "1.0.0",
+                        enabled: true,
+                        hosts: &hosts,
+                        credential: false,
+                        approved_types: &types,
+                    },
+                )
+                .await
+                .unwrap()
+            }
+        };
+        assert!(
+            activate(vec![], vec![id.clone()]).await.is_none(),
+            "token host must be approved"
+        );
+        activate(hosts.to_vec(), vec![id.clone()]).await.unwrap();
+
+        let address = Address {
+            tenant,
+            credential: Uuid::new_v4(),
+        };
+        credentials::create(
+            &pool,
+            credentials::Create {
+                address,
+                owner: user.id,
+                name: "Shop",
+                kind: &id,
+                key_id: &public.id(),
+                sealed_fields: &public
+                    .seal_fields(
+                        address,
+                        &SecretFields::from_strings(
+                            [("client_secret".into(), "plugin-secret".into())].into(),
+                        ),
+                    )
+                    .unwrap(),
+                public_meta: &[
+                    ("origin".into(), "https://shop.example".into()),
+                    ("client_id".into(), "cid".into()),
+                ]
+                .into(),
+                inbound_verifier: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        let services = Services::new(HttpOptions::default(), Default::default());
+        let resolver = Resolver {
+            pool: &pool,
+            tenant,
+            key: Some(&key),
+            services: &services,
+        };
+        let resolved = resolver.resolve(address.credential).await.unwrap();
+        assert_eq!(resolved.secrets.get("accessToken"), Some("plugin-token"));
+        let stored = credentials::sealed(&pool, address).await.unwrap().unwrap();
+        assert_eq!(
+            key.open_fields(address, &stored.sealed_fields.0)
+                .unwrap()
+                .get("accessToken"),
+            Some("plugin-token"),
+            "token persisted"
+        );
+
+        // Revoking the type stops any further exchange before the token URL is contacted.
+        activate(hosts.to_vec(), vec![]).await.unwrap();
+        assert!(matches!(
+            resolver.resolve(address.credential).await,
+            Err(wormation_credentials::ResolveError::PluginNotGranted)
+        ));
+        server.abort();
+    }
 }

@@ -522,6 +522,48 @@ kinds = ["shop.api"]
 }
 
 #[test]
+fn connection_credentials_validate_token_hosts_and_keep_old_ids() {
+    let mut m: Manifest = toml::from_str(
+        r#"
+id = "shop"
+version = "1.0.0"
+kinds = ["shop.api"]
+hosts = ["ims.example"]
+hosts_from_credentials = true
+
+[[credential_types]]
+id = "connection"
+label = "Shop connection"
+expose = true
+fields = [
+  { name = "client_id", label = "Client ID", secret = false },
+  { name = "client_secret", label = "Client secret", secret = true },
+  { name = "platform", label = "Platform", secret = false, default = "paas", options = [
+      { value = "paas", label = "PaaS" }, { value = "saas", label = "SaaS" } ] },
+]
+auth = { kind = "oauth2_client_credentials", client_id = "client_id", client_secret = "client_secret", token_url = "https://ims.example/ims/token/v3", scope = "commerce" }
+
+[[credential_bindings]]
+type = "connection"
+kinds = ["shop.api"]
+"#,
+    )
+    .unwrap();
+    m.validate().unwrap();
+    m.hosts.clear();
+    assert!(m.validate().is_err(), "the token host must be requested");
+
+    // A manifest without the new keys keeps its recipe ID and signed bytes.
+    let legacy: Manifest = toml::from_str(include_str!(
+        "../../../examples/plugins/hello/manifest-credential.toml"
+    ))
+    .unwrap();
+    let json = serde_json::to_string(&legacy.credential_types).unwrap();
+    assert!(!json.contains("expose") && !json.contains("options") && !json.contains("required"));
+    assert!(!json.contains("default"), "{json}");
+}
+
+#[test]
 fn signing_policy_binds_the_manifest_and_component_digest() {
     use ed25519_dalek::{Signer, SigningKey};
 

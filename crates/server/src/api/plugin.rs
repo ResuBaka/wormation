@@ -36,6 +36,14 @@ fn requests(recipes: plugins::Recipes) -> Vec<pb::PluginCredentialRequest> {
                     Auth::Bearer { .. } => "Bearer".into(),
                     Auth::Basic { .. } => "Basic".into(),
                     Auth::Header { name, .. } => format!("Header: {name}"),
+                    Auth::OAuth2ClientCredentials {
+                        token_url, scope, ..
+                    } => match scope {
+                        Some(scope) => {
+                            format!("OAuth 2 client credentials via {token_url} (scope {scope})")
+                        }
+                        None => format!("OAuth 2 client credentials via {token_url}"),
+                    },
                 },
                 fields: d
                     .fields

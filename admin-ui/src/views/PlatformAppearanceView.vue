@@ -15,7 +15,7 @@ import PlatformAppearance from '@/components/PlatformAppearance.vue'
         Platform appearance
       </h1>
       <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-        Set the color schemes and logos for this installation.
+        Set the color schemes, corner radius and logos for this installation.
       </p>
     </header>
 

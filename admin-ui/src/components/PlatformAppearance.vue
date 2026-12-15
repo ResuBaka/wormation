@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watchEffect } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, systemClient } from '@/api/client'
+import { radiusRem, type CornerRadius } from '@/appearance/preferences'
 import { darkSchemes, lightSchemes } from '@/appearance/schemes'
+import CornerRadiusSelect from '@/components/CornerRadiusSelect.vue'
 import InstanceLogoSettings from '@/components/InstanceLogoSettings.vue'
 import SchemeSelect from '@/components/SchemeSelect.vue'
 import { Button } from '@/components/ui/button'
@@ -15,7 +17,19 @@ const loading = ref(true)
 const saving = ref(false)
 const loadError = ref('')
 const saveError = ref('')
-const dirty = computed(() => draft.value.light.id !== appearance.defaults.light.id || draft.value.dark.id !== appearance.defaults.dark.id)
+const previewMode = ref<'light' | 'dark'>()
+const dirty = computed(() => draft.value.light.id !== appearance.defaults.light.id
+  || draft.value.dark.id !== appearance.defaults.dark.id
+  || draft.value.radius !== appearance.defaults.radius)
+
+watchEffect(() => {
+  appearance.platformPreview = dirty.value ? {
+    mode: previewMode.value ?? appearance.preferences.mode,
+    lightScheme: draft.value.light.id,
+    darkScheme: draft.value.dark.id,
+    radius: draft.value.radius,
+  } : undefined
+})
 
 function selectScheme(mode: 'light' | 'dark', value: string | undefined) {
   const schemes = mode === 'light' ? lightSchemes : darkSchemes
@@ -23,17 +37,24 @@ function selectScheme(mode: 'light' | 'dark', value: string | undefined) {
   if (!scheme) return
   draft.value = { ...draft.value, [mode]: scheme }
   saveError.value = ''
-  appearance.preview = dirty.value ? { mode, scheme } : undefined
+  previewMode.value = dirty.value ? mode : undefined
+}
+
+function selectRadius(radius?: CornerRadius) {
+  if (radius === undefined) return
+  draft.value = { ...draft.value, radius }
+  saveError.value = ''
+  if (!dirty.value) previewMode.value = undefined
 }
 
 function reset() {
   draft.value = appearance.defaults
   saveError.value = ''
-  appearance.preview = undefined
+  previewMode.value = undefined
 }
 
 onScopeDispose(() => {
-  appearance.preview = undefined
+  appearance.platformPreview = undefined
 })
 
 async function load() {
@@ -55,7 +76,11 @@ async function save() {
   saveError.value = ''
   try {
     const result = await systemClient.setAppearanceDefaults({
-      defaults: { lightScheme: draft.value.light.code, darkScheme: draft.value.dark.code },
+      defaults: {
+        lightScheme: draft.value.light.code,
+        darkScheme: draft.value.dark.code,
+        cornerRadiusPx: draft.value.radius,
+      },
     })
     if (!result.defaults) throw new Error('The server did not return the saved defaults.')
     appearance.setDefaults(result.defaults)
@@ -109,10 +134,10 @@ onMounted(load)
           id="color-schemes-title"
           class="font-semibold"
         >
-          Color schemes
+          Color schemes and corners
         </h2>
         <p class="mt-1 text-sm text-muted-foreground">
-          These color schemes are used at sign-in and by browsers that follow platform defaults.
+          These defaults apply at sign-in and in browsers that follow platform settings.
         </p>
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
@@ -129,6 +154,12 @@ onMounted(load)
           :schemes="darkSchemes"
           :disabled="saving"
           @update:model-value="selectScheme('dark', $event)"
+        />
+        <CornerRadiusSelect
+          label="Default corner radius"
+          :model-value="draft.radius"
+          :disabled="saving"
+          @update:model-value="selectRadius"
         />
       </div>
       <p
@@ -155,11 +186,11 @@ onMounted(load)
           Discard changes
         </Button>
         <span
-          v-if="appearance.preview"
+          v-if="dirty"
           role="status"
           class="text-sm text-muted-foreground"
         >
-          Previewing {{ appearance.preview.scheme.label }} ({{ appearance.preview.mode }}) in this tab only.
+          Previewing {{ appearance.resolved.scheme.label }} ({{ appearance.resolved.mode }}) with {{ radiusRem(draft.radius) }} corners in this tab only.
         </span>
       </div>
     </form>

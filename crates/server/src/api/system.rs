@@ -161,6 +161,7 @@ impl SystemService for SystemApi {
                 .unwrap_or(pb::LightColorScheme::Default) as i32,
             dark_scheme: dark_scheme(settings.dark_scheme).unwrap_or(pb::DarkColorScheme::Default)
                 as i32,
+            corner_radius_px: Some(settings.corner_radius_px),
         };
         let logos = settings.into_logos();
         Ok(Response::new(pb::GetAppearanceDefaultsResponse {
@@ -179,7 +180,7 @@ impl SystemService for SystemApi {
                 "installation administrator required",
             ));
         }
-        let defaults = req
+        let mut defaults = req
             .into_inner()
             .defaults
             .ok_or_else(|| Status::invalid_argument("appearance defaults are required"))?;
@@ -187,9 +188,18 @@ impl SystemService for SystemApi {
             .ok_or_else(|| Status::invalid_argument("select a valid light color scheme"))?;
         dark_scheme(defaults.dark_scheme)
             .ok_or_else(|| Status::invalid_argument("select a valid dark color scheme"))?;
-        appearance::set_defaults(&self.pool, defaults.light_scheme, defaults.dark_scheme)
-            .await
-            .map_err(db_err)?;
+        if !matches!(defaults.corner_radius_px, None | Some(0 | 2 | 4 | 6 | 8)) {
+            return Err(Status::invalid_argument("select a valid corner radius"));
+        }
+        let radius = appearance::set_defaults(
+            &self.pool,
+            defaults.light_scheme,
+            defaults.dark_scheme,
+            defaults.corner_radius_px,
+        )
+        .await
+        .map_err(db_err)?;
+        defaults.corner_radius_px = Some(radius);
         Ok(Response::new(pb::SetAppearanceDefaultsResponse {
             defaults: Some(defaults),
         }))

@@ -4,8 +4,20 @@ export const appearanceStorageKey = 'rustmation.appearance'
 export const modes = ['system', 'light', 'dark'] as const
 export type Mode = (typeof modes)[number]
 
+export const cornerRadii = [0, 2, 4, 6, 8] as const
+export type CornerRadius = (typeof cornerRadii)[number]
+
+export function cornerRadius(value: unknown) {
+  return cornerRadii.find(radius => radius === value)
+}
+
+export function radiusRem(radius: CornerRadius) {
+  return `${radius / 16}rem`
+}
+
 export interface Preferences {
   mode: Mode
+  radius?: CornerRadius
   lightScheme?: PlatformSchemes['light']['id']
   darkScheme?: PlatformSchemes['dark']['id']
 }
@@ -21,6 +33,7 @@ export function parsePreferences(raw: string | null): Preferences {
     if (!value || typeof value !== 'object') return { mode: 'system' }
     return {
       mode: modePreference('mode' in value && value.mode),
+      radius: cornerRadius('radius' in value && value.radius),
       lightScheme: lightSchemes.find(({ id }) => 'lightScheme' in value && value.lightScheme === id)?.id,
       darkScheme: darkSchemes.find(({ id }) => 'darkScheme' in value && value.darkScheme === id)?.id,
     }

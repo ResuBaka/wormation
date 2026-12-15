@@ -12,6 +12,13 @@ export default {
       ],
     },
     { title: 'Switch tenants', paragraphs: ['If you belong to several tenants, choose Switch tenant in the Quick menu and select another tenant. You can also use the existing header or account-menu switcher. Wormation opens Flows in the new tenant. Save edits before switching.'] },
-    { title: 'Change your theme or sign out', paragraphs: ['Choose Appearance to change the theme for this browser. Wormatia is available under both Light scheme and Dark scheme. Choose Log out to end the current session.'] },
+    {
+      title: 'Change your theme or sign out',
+      paragraphs: [
+        'Choose Appearance in the account menu. Set Mode to Light, Dark or System. Selecting a light or dark scheme previews it in this tab without changing your chosen mode.',
+        'Choose Corner radius to preview square or rounded corners. Choose Platform default for any setting you want to follow the installation. Reset to defaults selects System mode and follows the installation for both schemes and corners.',
+        'Select Save changes to keep your choices in this browser. Cancel or close the dialog to discard the preview. Choose Log out from the account menu to end the current session.',
+      ],
+    },
   ],
 } satisfies GuideArticle

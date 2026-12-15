@@ -3,26 +3,35 @@ import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { systemClient } from '@/api/client'
-import { appearanceStorageKey, parsePreferences, resolveAppearance, type Preferences } from '@/appearance/preferences'
-import { platformSchemes, type PlatformSchemes } from '@/appearance/schemes'
+import { appearanceStorageKey, cornerRadius, parsePreferences, radiusRem, resolveAppearance, type CornerRadius, type Preferences } from '@/appearance/preferences'
+import { platformSchemes } from '@/appearance/schemes'
 import type { AppearanceDefaults, InstanceLogo } from '@/gen/wormation/v1/system_pb'
 
 export const useAppearanceStore = defineStore('appearance', () => {
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   const prefersDark = ref(media.matches)
   const preferences = ref<Preferences>(readPreferences())
-  const defaults = ref<PlatformSchemes>(platformSchemes())
+  const defaults = ref({ ...platformSchemes(), radius: 2 as CornerRadius })
   const lightLogoSrc = ref<string>()
   const darkLogoSrc = ref<string>()
   const hasCustomLogo = computed(() => Boolean(lightLogoSrc.value || darkLogoSrc.value))
-  const preview = ref<ReturnType<typeof resolveAppearance>>()
-  const resolved = computed(() => preview.value ?? resolveAppearance(preferences.value, defaults.value, prefersDark.value))
+  // The account dialog can open on top of a pending platform preview.
+  const platformPreview = ref<Preferences>()
+  const personalPreview = ref<Preferences>()
+  const resolved = computed(() => {
+    const active = personalPreview.value ?? platformPreview.value ?? preferences.value
+    return {
+      ...resolveAppearance(active, defaults.value, prefersDark.value),
+      radius: active.radius ?? defaults.value.radius,
+    }
+  })
   const logoSrc = computed(() => resolved.value.mode === 'dark' ? darkLogoSrc.value : lightLogoSrc.value)
 
-  watch(resolved, ({ mode, scheme }) => {
+  watch(resolved, ({ mode, scheme, radius }) => {
     const root = document.documentElement
     root.classList.toggle('dark', mode === 'dark')
     root.dataset.scheme = scheme.id
+    root.style.setProperty('--radius', radiusRem(radius))
     const color = getComputedStyle(root).getPropertyValue('--theme-color').trim()
     if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color)
   }, { immediate: true, flush: 'sync' })
@@ -45,10 +54,9 @@ export const useAppearanceStore = defineStore('appearance', () => {
   })
 
   function setPreferences(next: Preferences) {
-    preview.value = undefined
     preferences.value = next
     try {
-      if (next.mode === 'system' && !next.lightScheme && !next.darkScheme) {
+      if (next.mode === 'system' && !next.lightScheme && !next.darkScheme && next.radius === undefined) {
         window.localStorage.removeItem(appearanceStorageKey)
       } else {
         window.localStorage.setItem(appearanceStorageKey, JSON.stringify(next))
@@ -59,7 +67,10 @@ export const useAppearanceStore = defineStore('appearance', () => {
   }
 
   function setDefaults(next: AppearanceDefaults) {
-    defaults.value = platformSchemes(next.lightScheme, next.darkScheme)
+    defaults.value = {
+      ...platformSchemes(next.lightScheme, next.darkScheme),
+      radius: cornerRadius(next.cornerRadiusPx) ?? 2,
+    }
   }
 
   function encode(logo: InstanceLogo | undefined) {
@@ -82,7 +93,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   }
 
   return {
-    preferences, defaults, preview, resolved, setPreferences, loadDefaults, setDefaults, setLogos,
+    preferences, defaults, platformPreview, personalPreview, resolved, setPreferences, loadDefaults, setDefaults, setLogos,
     lightLogoSrc, darkLogoSrc, logoSrc, hasCustomLogo,
   }
 })

@@ -45,4 +45,13 @@ describe('appearance preferences', () => {
     expect(platformSchemes(LightColorScheme.UNSPECIFIED, DarkColorScheme.MODERN_PULSE_DARK))
       .toMatchObject({ light: { id: 'default-light' }, dark: { id: 'modern-pulse-dark' } })
   })
+
+  it('distinguishes square corners from an absent or unsupported radius', () => {
+    expect(parsePreferences('{"mode":"system","radius":0}').radius).toBe(0)
+    for (const radius of [undefined, -1, 3, 10, '4', null]) {
+      const preferences = parsePreferences(JSON.stringify({ mode: 'dark', radius }))
+      expect(preferences.mode).toBe('dark')
+      expect(preferences.radius).toBeUndefined()
+    }
+  })
 })

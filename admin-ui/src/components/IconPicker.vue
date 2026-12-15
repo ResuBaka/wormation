@@ -82,7 +82,7 @@ watch(page, async () => {
 
 <template>
   <fieldset
-    class="min-w-0 space-y-2"
+    class="flex min-w-0 flex-col gap-2"
     :disabled="disabled"
   >
     <legend class="mb-1 text-sm font-medium">

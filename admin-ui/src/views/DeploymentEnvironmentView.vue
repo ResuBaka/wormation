@@ -78,7 +78,10 @@ onUnmounted(() => controller.abort())
         Retry
       </Button>
     </div>
-    <template v-else>
+    <div
+      v-else
+      class="flex flex-col gap-3"
+    >
       <Input
         v-model="query"
         type="search"
@@ -152,6 +155,6 @@ onUnmounted(() => controller.abort())
           </TableBody>
         </Table>
       </div>
-    </template>
+    </div>
   </section>
 </template>

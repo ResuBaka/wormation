@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-15
+
 ### Added
 
 - Set `WORMATION_PLUGIN_DEV_LINKS=true` on a development server to link any number of independent project directories per tenant in **Plugins → Development**. Rebuilds refresh the editor and subsequent runs without uploading a package. Runs show the executed SHA-256, and invalid builds leave the last good build active.
@@ -468,7 +470,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.21.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.22.0...main
+[0.22.0]: https://github.com/wormation/wormation/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/wormation/wormation/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/wormation/wormation/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/wormation/wormation/compare/v0.18.0...v0.19.0

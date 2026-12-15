@@ -344,6 +344,12 @@ impl Execution<'_> {
     ) -> anyhow::Result<Step> {
         let span = tracing::info_span!(target: "wormation", "node",
             node.id = %node.id, node.ty = %node.kind,
+            wormation.node.kind = %node.kind, wormation.node.runtime = field::Empty,
+            wormation.node.input.count = field::Empty, wormation.node.output.count = field::Empty,
+            wormation.node.error.count = field::Empty, wormation.node.wait_ms = field::Empty,
+            wormation.node.batch.count = field::Empty, wormation.node.attempt = field::Empty,
+            wormation.node.pinned = self.info.manual && !node.pin_data.is_empty(),
+            wormation.node.outcome = field::Empty, otel.status_code = field::Empty,
             input.items = field::Empty, output.items = field::Empty, output.bytes = field::Empty);
         async {
             let mut trace = trace::Capture::new(self.trace_clock.as_ref(), previous);
@@ -357,6 +363,17 @@ impl Execution<'_> {
             } else {
                 self.execute_node(node, inputs, previous, &mut trace).await
             };
+            let outcome = match &result {
+                Err(_) | Ok(Step::Failed(_) | Step::Halt(Outcome::Failed(_))) => "failed",
+                Ok(Step::Halt(Outcome::Cancelled)) => "cancelled",
+                Ok(Step::Halt(Outcome::Suspended)) => "suspended",
+                _ if node.disabled => "disabled",
+                _ => "success",
+            };
+            Span::current().record("wormation.node.outcome", outcome);
+            if outcome == "failed" {
+                Span::current().record("otel.status_code", "ERROR");
+            }
             trace.flush(self, &node.id).await;
             result
         }
@@ -392,7 +409,9 @@ impl Execution<'_> {
         }
         let input_lineage = self.input_lineage(edges).await?;
         trace.end("read_inputs", input_start);
-        Span::current().record("input.items", items.len());
+        Span::current()
+            .record("input.items", items.len())
+            .record("wormation.node.input.count", items.len() as i64);
         let output = PortItems::from([(output_port, items)]);
         let ancestry = match lineage::serialize(
             &input_lineage,
@@ -431,6 +450,7 @@ impl Execution<'_> {
             .registry
             .resolve(node)
             .ok_or_else(|| anyhow!("unknown node type `{}`", node.kind))?;
+        Span::current().record("wormation.node.runtime", implementation.runtime_kind());
         let allows_retry = implementation.allows_automatic_retry();
         if !allows_retry && previous.is_some_and(|state| state.status == RunStatus::Running) {
             return Ok(Step::Failed(
@@ -534,8 +554,12 @@ impl Execution<'_> {
             )
             .await?;
             let mut parents = PortParents::new();
-            Span::current().record("input.items", inputs.values().map(Vec::len).sum::<usize>());
+            let input_count = inputs.values().map(Vec::len).sum::<usize>();
+            Span::current()
+                .record("input.items", input_count)
+                .record("wormation.node.input.count", input_count as i64);
             let attempt = queue::node_started(self.pool, self.claim, &node.id).await?;
+            Span::current().record("wormation.node.attempt", attempt);
             if !pinned && node.kind.starts_with("devlink.") {
                 let descriptor = implementation.descriptor();
                 let digest = descriptor.config_schema["devDigest"]
@@ -612,9 +636,13 @@ impl Execution<'_> {
                 None
             };
             let execute_start = if pinned { None } else { trace.begin() };
+            let execution = tracing::info_span!(target: "wormation", "execute",
+                wormation.node.attempt = attempt, wormation.node.resumed = resumed,
+                error.type = field::Empty, otel.status_code = field::Empty);
             let (result, timed_out) = tokio::select! {
                 biased;
                 result = self.wait_for_cancel() => {
+                    execution.record("error.type", "cancelled");
                     cancellation.cancel();
                     trace.interrupt(execute_start);
                     result?;
@@ -643,8 +671,19 @@ impl Execution<'_> {
                     } else {
                         implementation.execute(context).await
                     }
-                }.instrument(tracing::info_span!(target: "wormation", "execute")) => (result, false),
+                }.instrument(execution.clone()) => (result, false),
             };
+            if let Err(error) = &result {
+                let category = match error {
+                    _ if timed_out => "timeout",
+                    NodeError::Config(_) => "configuration_error",
+                    NodeError::Execution(_) => "execution_error",
+                };
+                execution
+                    .record("error.type", category)
+                    .record("otel.status_code", "ERROR");
+            }
+            drop(execution);
             let phase = if node.kind == "core.wait"
                 && !resumed
                 && matches!(result, Ok(NodeResult::Output(_)))
@@ -769,6 +808,10 @@ impl Execution<'_> {
                     (output, Some(response), Vec::new(), None)
                 }
                 Ok(NodeResult::Suspend { until }) if !resumed => {
+                    Span::current().record(
+                        "wormation.node.wait_ms",
+                        (until - Utc::now()).num_milliseconds().max(0),
+                    );
                     trace.flush(self, &node.id).await;
                     self.delay(node, until, None, true).await?;
                     return Ok(Step::Halt(Outcome::Suspended));
@@ -971,6 +1014,7 @@ impl Execution<'_> {
                 lineage_json: ancestry.get(port).map(String::as_str),
             })
             .collect();
+        Span::current().record("wormation.node.error.count", completion.error_count);
         let saved = async {
             let completion = queue::NodeCompletion {
                 outputs: &outputs,
@@ -1010,10 +1054,10 @@ impl Execution<'_> {
             .sum::<usize>();
         metrics::node_output(bytes);
         Span::current().record("output.bytes", bytes);
-        Span::current().record(
-            "output.items",
-            outputs.iter().map(|output| output.item_count).sum::<i64>(),
-        );
+        let output_count = outputs.iter().map(|output| output.item_count).sum::<i64>();
+        Span::current()
+            .record("output.items", output_count)
+            .record("wormation.node.output.count", output_count);
         let counts = serialized
             .into_iter()
             .map(|(port, _, count)| (port, count))

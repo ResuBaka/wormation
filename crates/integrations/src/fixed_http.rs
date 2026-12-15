@@ -86,7 +86,9 @@ impl Client {
         let encoded = credential
             .map(|auth| apply_http_credential(&mut request, auth))
             .transpose()?;
-        let mut response = self.http.execute(request).await.map_err(transport_error)?;
+        let mut response = wormation_observability::http_client::execute(&self.http, request, true)
+            .await
+            .map_err(transport_error)?;
         let status = response.status();
         let headers = response.headers().clone();
         let Some(max_bytes) = max_bytes.filter(|_| status.is_success() || include_errors) else {

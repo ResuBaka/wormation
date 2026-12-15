@@ -29,6 +29,7 @@ pub mod dev;
 mod http;
 pub mod icon;
 pub mod installer;
+mod telemetry;
 pub mod tenant;
 
 wasmtime::component::bindgen!({
@@ -128,6 +129,7 @@ impl Runtime {
                 deadline: Instant::now() + limits.timeout,
                 mode: CallMode::Metadata,
                 logs: 0,
+                telemetry: telemetry::Events::default(),
                 requests: 0,
                 wasi: WasiCtx::builder()
                     .allow_ip_name_lookup(false)
@@ -290,6 +292,7 @@ struct Call {
     deadline: Instant,
     mode: CallMode,
     logs: u8,
+    telemetry: telemetry::Events,
     requests: u8,
     wasi: WasiCtx,
     resources: ResourceTable,
@@ -317,6 +320,12 @@ impl host::Host for Call {
         else {
             return;
         };
+        if matches!(level, host::LogLevel::Trace)
+            && let Some(event) = message.strip_prefix("wormation:telemetry@1 ")
+        {
+            self.telemetry.accept(event);
+            return;
+        }
         if self.logs >= 32 {
             return;
         }
@@ -354,6 +363,7 @@ impl host::Host for Call {
             return Err("plugin HTTP request limit reached".into());
         }
         self.requests += 1;
+        let _scope = self.telemetry.current().map(tracing::Span::enter);
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         runtime.block_on(async {
             tokio::select! {
@@ -431,6 +441,10 @@ impl ComponentNode {
 
 #[async_trait]
 impl Node for ComponentNode {
+    fn runtime_kind(&self) -> &'static str {
+        "wasm"
+    }
+
     fn check_config_with_bindings(
         &self,
         config: &Value,
@@ -605,6 +619,7 @@ impl Node for ComponentNode {
         if bytes > MAX_INPUT_BYTES {
             return Err(NodeError::Execution("plugin input exceeds 32 MiB".into()));
         }
+        let input_count = ctx.inputs.values().map(Vec::len).sum::<usize>();
         let mut inputs = Vec::new();
         for (port, items) in ctx.inputs {
             let items = Value::Array(items).to_string();
@@ -622,8 +637,55 @@ impl Node for ComponentNode {
             inputs,
             resumed: ctx.resumed,
         };
+        let operation = telemetry::operation(&descriptor.config_schema, ctx.config);
+        let parent = tracing::info_span!(target: "wormation", "plugin.operation",
+            wormation.plugin.kind = %guest_kind, wormation.plugin.operation = %operation,
+            wormation.plugin.input.count = input_count as i64, wormation.plugin.output.count = tracing::field::Empty,
+            wormation.plugin.request.count = tracing::field::Empty, wormation.plugin.platform = tracing::field::Empty,
+            wormation.plugin.batch = tracing::field::Empty, wormation.plugin.execute_once = tracing::field::Empty,
+            wormation.plugin.fallback.count = tracing::field::Empty, error.type = tracing::field::Empty,
+            otel.status_code = tracing::field::Empty);
         tokio::task::spawn_blocking(move || {
-            execute_component(&runtime, component, call, descriptor, &guest_kind, context)
+            let _entered = parent.enter();
+            let started = Instant::now();
+            let result = execute_component(
+                &runtime,
+                component,
+                call,
+                descriptor,
+                &guest_kind,
+                context,
+                &operation,
+            );
+            let outcome = match &result {
+                Ok(NodeResult::Output(items)) => {
+                    parent.record(
+                        "wormation.plugin.output.count",
+                        items.values().map(Vec::len).sum::<usize>() as i64,
+                    );
+                    "success"
+                }
+                Ok(_) => "suspended",
+                Err(NodeError::Config(_)) => "configuration_error",
+                Err(_) => "execution_error",
+            };
+            if result.is_err() {
+                parent
+                    .record("error.type", outcome)
+                    .record("otel.status_code", "ERROR");
+            }
+            wormation_observability::metrics::plugin_operation(
+                &operation,
+                outcome,
+                started.elapsed().as_secs_f64(),
+            );
+            tracing::debug!(
+                operation,
+                outcome,
+                traceparent = wormation_observability::trace_parent(),
+                "plugin finished"
+            );
+            result
         })
         .await
         .map_err(|error| NodeError::Execution(format!("plugin task failed: {error}")))?
@@ -637,6 +699,7 @@ fn execute_component(
     descriptor: NodeDescriptor,
     guest_kind: &str,
     context: types::Context,
+    operation: &str,
 ) -> Result<NodeResult, NodeError> {
     let mut store = runtime.metadata_store().map_err(trap)?;
     let guest = component.instantiate(&mut store).map_err(trap)?;
@@ -654,10 +717,24 @@ fn execute_component(
     store.data_mut().mode = call;
     store.data_mut().deadline = Instant::now() + runtime.execution.timeout;
     store.set_fuel(runtime.execution.fuel).map_err(trap)?;
-    match guest
-        .call_execute(&mut store, guest_kind, &context)
-        .map_err(trap)?
-    {
+    let result = guest.call_execute(&mut store, guest_kind, &context);
+    let events = &store.data().telemetry;
+    tracing::Span::current()
+        .record(
+            "wormation.plugin.request.count",
+            i64::from(store.data().requests),
+        )
+        .record(
+            "wormation.plugin.fallback.count",
+            i64::from(events.fallbacks),
+        );
+    wormation_observability::metrics::plugin_work(
+        operation,
+        store.data().requests,
+        events.fallbacks,
+        events.items,
+    );
+    match result.map_err(trap)? {
         Err(types::NodeError::Config(mut message)) => {
             message.truncate(message.floor_char_boundary(2048));
             Err(NodeError::Config(message))

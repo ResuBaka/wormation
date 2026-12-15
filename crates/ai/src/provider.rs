@@ -17,7 +17,7 @@ use crate::{
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const MAX_MODELS: usize = 200;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Provider {
     Anthropic,
     Compatible,
@@ -191,7 +191,9 @@ impl Client {
         }
         let mut response = match request.try_clone() {
             Some(first) => {
-                let result = first.send().await.map_err(|_| Error::Transport)?;
+                let result = wormation_observability::http_client::send(first)
+                    .await
+                    .map_err(|_| Error::Transport)?;
                 let wait = result
                     .headers()
                     .get(header::RETRY_AFTER)
@@ -202,12 +204,16 @@ impl Client {
                 {
                     drop(result);
                     tokio::time::sleep(Duration::from_secs(wait.unwrap_or_default())).await;
-                    request.send().await.map_err(|_| Error::Transport)?
+                    wormation_observability::http_client::send(request)
+                        .await
+                        .map_err(|_| Error::Transport)?
                 } else {
                     result
                 }
             }
-            None => request.send().await.map_err(|_| Error::Transport)?,
+            None => wormation_observability::http_client::send(request)
+                .await
+                .map_err(|_| Error::Transport)?,
         };
         if !response.status().is_success() {
             return Err(Error::Http(response.status().as_u16()));
@@ -279,6 +285,9 @@ fn contains_secret(value: &Value, key: &str) -> bool {
 
 #[async_trait::async_trait]
 impl ChatModel for Client {
+    #[tracing::instrument(target = "wormation", name = "gen_ai.chat", skip_all,
+        fields(otel.kind = "client", gen_ai.operation.name = "chat", gen_ai.provider.name = ?self.provider,
+        gen_ai.usage.input_tokens = tracing::field::Empty, gen_ai.usage.output_tokens = tracing::field::Empty))]
     async fn complete(&self, request: Chat<'_>) -> Result<Completion, Error> {
         let anthropic = self.provider == Provider::Anthropic;
         let mut messages = Vec::with_capacity(request.messages.len() + 1);
@@ -362,6 +371,9 @@ impl ChatModel for Client {
         })?;
         let mut completion = parse_completion(response, request.model, self.provider)?;
         self.estimate_cost(&mut completion.usage);
+        tracing::Span::current()
+            .record("gen_ai.usage.input_tokens", completion.usage.input_tokens)
+            .record("gen_ai.usage.output_tokens", completion.usage.output_tokens);
         Ok(completion)
     }
 }
@@ -513,6 +525,9 @@ struct EmbeddingUsage {
 
 #[async_trait::async_trait]
 impl EmbeddingModel for Client {
+    #[tracing::instrument(target = "wormation", name = "gen_ai.embeddings", skip_all,
+        fields(otel.kind = "client", gen_ai.operation.name = "embeddings", gen_ai.provider.name = ?self.provider,
+        gen_ai.usage.input_tokens = tracing::field::Empty))]
     async fn embed(&self, model: &str, input: &[String]) -> Result<Embedding, Error> {
         if self.provider == Provider::Anthropic {
             return Err(Error::NoEmbeddings);
@@ -542,6 +557,7 @@ impl EmbeddingModel for Client {
             ..Usage::default()
         };
         self.estimate_cost(&mut usage);
+        tracing::Span::current().record("gen_ai.usage.input_tokens", usage.input_tokens);
         Ok(Embedding {
             vectors: response.data.into_iter().map(|row| row.embedding).collect(),
             usage,

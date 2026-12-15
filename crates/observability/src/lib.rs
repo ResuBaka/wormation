@@ -1,3 +1,4 @@
+pub mod http_client;
 pub mod metrics;
 pub mod process;
 
@@ -12,28 +13,40 @@ use opentelemetry_sdk::{Resource, propagation::TraceContextPropagator, trace::Sd
 use tracing::{Instrument, Span, field};
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 use tracing_subscriber::{
-    EnvFilter, Layer, filter::filter_fn, layer::SubscriberExt, util::SubscriberInitExt,
+    EnvFilter, Layer, filter::dynamic_filter_fn, layer::SubscriberExt, util::SubscriberInitExt,
 };
 
 pub fn init(service: &'static str) -> anyhow::Result<Option<SdkTracerProvider>> {
-    let provider =
-        if std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").is_ok_and(|s| !s.trim().is_empty()) {
-            let exporter = opentelemetry_otlp::SpanExporter::builder()
-                .with_tonic()
-                .build()?;
-            Some(
-                SdkTracerProvider::builder()
-                    .with_resource(Resource::builder().with_service_name(service).build())
-                    .with_batch_exporter(exporter)
-                    .build(),
-            )
-        } else {
-            None
-        };
-    let otel = provider.as_ref().map(|provider| {
+    let provider = if !std::env::var("OTEL_SDK_DISABLED")
+        .is_ok_and(|s| s.eq_ignore_ascii_case("true"))
+        && std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").is_ok_and(|s| !s.trim().is_empty())
+    {
+        let exporter = opentelemetry_otlp::SpanExporter::builder()
+            .with_tonic()
+            .build()?;
+        Some(
+            SdkTracerProvider::builder()
+                .with_resource(Resource::builder().with_service_name(service).build())
+                .with_batch_exporter(exporter)
+                .build(),
+        )
+    } else {
+        None
+    };
+    subscriber(provider.as_ref(), service).try_init()?;
+    Ok(provider)
+}
+
+fn subscriber(
+    provider: Option<&SdkTracerProvider>,
+    service: &'static str,
+) -> impl tracing::Subscriber + Send + Sync {
+    let otel = provider.map(|provider| {
         tracing_opentelemetry::layer()
             .with_tracer(provider.tracer(service))
-            .with_filter(filter_fn(|metadata| {
+            // Re-evaluate the layer after enabled! probes (e.g. SQLx) that
+            // don't emit an event and can leave a stale per-layer filter bit.
+            .with_filter(dynamic_filter_fn(|metadata, _| {
                 metadata.is_span() && metadata.target() == "wormation"
             }))
     });
@@ -42,8 +55,6 @@ pub fn init(service: &'static str) -> anyhow::Result<Option<SdkTracerProvider>> 
             EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into()),
         ))
         .with(otel)
-        .try_init()?;
-    Ok(provider)
 }
 
 pub async fn flush(provider: Option<SdkTracerProvider>) {
@@ -111,7 +122,10 @@ pub async fn trace_request(request: Request, next: Next) -> Response {
         set_parent(&span, parent);
     }
     let response = next.run(request).instrument(span.clone()).await;
-    span.record("http.response.status_code", response.status().as_u16());
+    span.record(
+        "http.response.status_code",
+        i64::from(response.status().as_u16()),
+    );
     if let Some(code) = response
         .headers()
         .get("grpc-status")

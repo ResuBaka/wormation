@@ -21,6 +21,9 @@ impl Execution<'_> {
     ) -> anyhow::Result<Step> {
         let config = BatchConfig::parse(&node.config)?;
         let attempt = queue::node_started(self.pool, self.claim, &node.id).await?;
+        Span::current()
+            .record("wormation.node.runtime", "native")
+            .record("wormation.node.attempt", attempt);
         trace.set_attempt(attempt);
 
         let start = previous
@@ -34,6 +37,7 @@ impl Execution<'_> {
         let progress =
             subflows::batch_progress(self.pool, self.tenant, self.claim.id, &node.id, attempt)
                 .await?;
+        Span::current().record("wormation.node.batch.count", progress.enqueued);
 
         if expired(deadline) {
             if let Some(child) = progress
@@ -98,7 +102,9 @@ impl Execution<'_> {
             let Some(items) = input.items else {
                 return Ok(Step::Failed(subflows::Error::InputSize.to_string()));
             };
-            Span::current().record("input.items", items.len());
+            Span::current()
+                .record("input.items", items.len())
+                .record("wormation.node.input.count", items.len() as i64);
             if expired(deadline) {
                 return Ok(Step::Failed("serial batches exceeded the deadline".into()));
             }

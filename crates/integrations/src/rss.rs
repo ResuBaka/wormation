@@ -69,12 +69,16 @@ impl RssClient {
                     "feed host is blocked by the HTTP network policy".into(),
                 ));
             }
-            let response = self
-                .client
-                .get(url)
-                .send()
-                .await
-                .map_err(|_| NodeError::Execution("feed request failed".into()))?;
+            let response = wormation_observability::http_client::execute(
+                &self.client,
+                self.client
+                    .get(url)
+                    .build()
+                    .map_err(|_| NodeError::Execution("feed request failed".into()))?,
+                true,
+            )
+            .await
+            .map_err(|_| NodeError::Execution("feed request failed".into()))?;
             let status = response.status();
             if status.is_success() {
                 break response;

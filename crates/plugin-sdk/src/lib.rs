@@ -18,6 +18,67 @@ pub mod guest {
 
     pub use wormation::node::types::{Context, Descriptor, NodeError, NodeResult, PortItems};
 
+    /// Optional telemetry v1. Older hosts treat these as trace-level logs.
+    pub mod telemetry {
+        use super::wormation::node::host::{LogLevel, log};
+
+        fn emit(event: &str) {
+            log(LogLevel::Trace, &format!("wormation:telemetry@1 {event}"));
+        }
+
+        pub fn fallback() {
+            emit("fallback");
+        }
+        pub fn batch() {
+            emit("batch");
+        }
+        pub fn once() {
+            emit("once");
+        }
+
+        /// A bounded vocabulary keeps workflow values out of span names.
+        pub enum Phase {
+            Validate,
+            Prepare,
+            Transform,
+            Decode,
+            Serialize,
+        }
+
+        #[must_use]
+        pub struct PhaseGuard(());
+
+        /// Start one phase within the current item or operation. Do not nest phases.
+        pub fn phase(phase: Phase) -> PhaseGuard {
+            emit(match phase {
+                Phase::Validate => "validate",
+                Phase::Prepare => "prepare",
+                Phase::Transform => "transform",
+                Phase::Decode => "decode",
+                Phase::Serialize => "serialize",
+            });
+            PhaseGuard(())
+        }
+
+        impl Drop for PhaseGuard {
+            fn drop(&mut self) {
+                emit("phase-end");
+            }
+        }
+
+        #[must_use]
+        pub struct Item(());
+        pub fn item() -> Item {
+            emit("item");
+            Item(())
+        }
+        impl Drop for Item {
+            fn drop(&mut self) {
+                emit("end");
+            }
+        }
+    }
+
     pub fn parse_config(ctx: &Context) -> Result<serde_json::Value, NodeError> {
         serde_json::from_str(&ctx.config).map_err(|error| NodeError::Config(error.to_string()))
     }

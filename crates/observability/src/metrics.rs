@@ -139,6 +139,54 @@ pub fn node_timer(kind: &str) -> prometheus::HistogramTimer {
     NODE_DURATION.with_label_values(&[kind]).start_timer()
 }
 
+fn operation_label(operation: &str) -> &str {
+    use std::{collections::HashSet, sync::Mutex};
+    // Tenant-installed descriptors can vary across the lifetime of a worker.
+    static LABELS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+    let mut labels = LABELS.lock().unwrap_or_else(|e| e.into_inner());
+    if labels.contains(operation) {
+        return operation;
+    }
+    if labels.len() >= 128 {
+        return "other";
+    }
+    labels.insert(operation.to_owned());
+    operation
+}
+
+pub fn plugin_operation(operation: &str, outcome: &'static str, seconds: f64) {
+    static DURATION: LazyLock<HistogramVec> = LazyLock::new(|| {
+        register_histogram_vec!(
+            "wormation_plugin_operation_duration_seconds",
+            "Plugin operation duration including guest initialization",
+            &["operation", "outcome"]
+        )
+        .unwrap()
+    });
+    DURATION
+        .with_label_values(&[operation_label(operation), outcome])
+        .observe(seconds);
+}
+
+pub fn plugin_work(operation: &str, requests: u8, fallbacks: u8, items: u8) {
+    static WORK: LazyLock<IntCounterVec> = LazyLock::new(|| {
+        register_int_counter_vec!(
+            "wormation_plugin_work_total",
+            "Plugin HTTP attempts and guest-reported item and fallback events",
+            &["operation", "event"]
+        )
+        .unwrap()
+    });
+    let label = operation_label(operation);
+    for (event, count) in [
+        ("request", requests),
+        ("fallback", fallbacks),
+        ("item", items),
+    ] {
+        WORK.with_label_values(&[label, event]).inc_by(count.into());
+    }
+}
+
 pub fn node_output(bytes: usize) {
     STORE_BYTES
         .with_label_values(&["postgres", "write"])

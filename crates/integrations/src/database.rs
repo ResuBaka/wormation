@@ -192,6 +192,9 @@ impl DbTransaction<'_> {
         }
     }
 
+    #[tracing::instrument(target = "wormation", name = "db.query", skip_all,
+        fields(otel.kind = "client", db.system.name = if matches!(self, Self::Postgres(_)) { "postgresql" } else { "mysql" },
+            db.operation.name = if statement.rows { "query" } else { "execute" }))]
     async fn run(&mut self, statement: &Statement, output: &mut Output) -> Result<bool, String> {
         match self {
             Self::Postgres(tx) => {

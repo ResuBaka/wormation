@@ -652,24 +652,26 @@ impl HttpRequest {
             .map(|auth| http_auth::apply(&mut request, auth))
             .transpose()?;
         let restricted = credential.is_some() || cfg.pagination.paginate || cfg.uses_binary();
-        let response = self
-            .client(restricted)
-            .execute(request)
-            .await
-            .map_err(|error| {
-                if restricted {
-                    describe(error.without_url())
-                } else {
-                    describe(error)
-                }
-            })
-            .map_err(|error| match credential {
-                Some(auth) => auth
-                    .secrets
-                    .redactor(&[encoded.as_deref().map_or("", String::as_str)])
-                    .redact(&error),
-                None => error,
-            })?;
+        let response = wormation_observability::http_client::execute(
+            self.client(restricted),
+            request,
+            restricted,
+        )
+        .await
+        .map_err(|error| {
+            if restricted {
+                describe(error.without_url())
+            } else {
+                describe(error)
+            }
+        })
+        .map_err(|error| match credential {
+            Some(auth) => auth
+                .secrets
+                .redactor(&[encoded.as_deref().map_or("", String::as_str)])
+                .redact(&error),
+            None => error,
+        })?;
         Ok((response, encoded))
     }
 }

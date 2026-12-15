@@ -73,20 +73,36 @@ since PostgreSQL last reset the database statistics.
 
 [source,shell]
 ----
-just dev-deps --profile observability
-# Start the server and worker with OTLP_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+COMPOSE_PROFILES=observability OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 just dev
 # Set WORMATION_WORKER_METRICS_LISTEN=127.0.0.1:9091 for the worker metrics listener
-just dev-urls
 ----
 
-Open Jaeger at `http://localhost:16686`. Traces export via OTLP/gRPC when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+For subsequent `just dev` starts, put the two assignments above on separate lines in `.env`. If you already use other Compose profiles, append `observability` to the comma-separated list.
+Execute a workflow, open Jaeger at `http://localhost:16686`, select `wormation-worker` and click *Find Traces*. Select `wormation-server` for API requests. The local Jaeger container stores traces in memory.
+Traces export via OTLP/gRPC when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 Webhook and gRPC requests propagate W3C trace context through the queued run. A worker claim continues the trace, with one span for each executing node and child spans for loading, executing, and storing data.
+
+Expand `execute` for the attempt number and error category. WASM calls add `plugin.operation` and optional `plugin.item` spans. Native nodes can include `gen_ai.chat`, `gen_ai.embeddings`, `vector`, `db.query` and `s3.request`.
+HTTP client spans measure time to response headers, including transport errors. Response streaming, parsing and validation are part of the enclosing operation.
+The shared client records method, status and error category, never a URL, header, body or raw error. AI spans omit prompts and responses.
+
+Outbound propagation is off by default. On workers set `WORMATION_TRACE_ORIGINS` to a comma-separated list of exact canonical origins without trailing slashes, e.g. `https://shop.example.com,https://erp.example.com:8443`.
+Only clients with redirects disabled can inject `traceparent`: plugins, restricted HTTP Request (authenticated, paginated or binary), HTTP agent tools, fixed HTTP integrations and RSS. Redirect-following requests, AI provider calls and signed S3 calls do not inject it.
+The receiving service must extract W3C context and export to the same trace backend.
+Set `OTEL_SDK_DISABLED=true` or remove the OTLP endpoint to stop trace export. Prometheus scraping is independent.
+For head sampling, set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG=0.1` on both services to sample approximately 10% of new traces and honor upstream sampling decisions. Leave per-item spans off for routine monitoring.
+
+For local collector testing use `examples/observability/collector.yaml` with the OpenTelemetry Collector and point the server and worker at `http://localhost:4317`. The debug exporter prints spans; replace it with a backend exporter for production.
+Import `examples/observability/nodes.json` into Grafana and select a Prometheus source scraping all workers.
 
 Scrape the API's `/metrics` and the optional worker listeners' `/metrics`. Keep those listeners on networks reachable by your scraper:
 
 * `wormation_runs_total` (label `status`) counts committed terminal transitions; add the rates across servers and workers.
 * `wormation_run_duration_seconds` includes queueing and configured waits. `wormation_queue_wait_seconds` measures time from eligibility to claim for each attempt.
 * `wormation_node_duration_seconds` (label `type`) measures node execution with input/output I/O; `wormation_node_output_bytes` measures persisted, serialized output per successful node.
+* `wormation_http_client_duration_seconds` groups shared HTTP sends by method and outcome (status class, transport error, timeout or cancellation).
+* `wormation_plugin_operation_duration_seconds` groups plugin invocations by declared operation and outcome. Its `_count` includes failed invocations. Operation labels are shared across plugins and limited to 128 distinct values per process plus `other`.
+* `wormation_plugin_work_total` counts HTTP attempts and guest-reported item and fallback events by operation. Item events count execution targets, so a batch can be one item event.
 * `wormation_queue_depth` is shared database state; use `max` across server replicas. Add `wormation_worker_active_runs` across workers to see occupied slots.
 * `wormation_db_pool_size`, `wormation_db_pool_idle`, and `wormation_db_pool_max` describe each process's pool.
 

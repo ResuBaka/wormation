@@ -8689,7 +8689,9 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "wormation-credentials",
+ "wormation-observability",
  "zeroize",
 ]
 
@@ -8963,6 +8965,7 @@ dependencies = [
  "wormation-db",
  "wormation-expr",
  "wormation-nodes",
+ "wormation-observability",
  "wormation-triggers",
 ]
 
@@ -9032,6 +9035,7 @@ dependencies = [
  "wormation-credentials",
  "wormation-engine",
  "wormation-expr",
+ "wormation-observability",
  "wormation-triggers",
  "zeroize",
 ]
@@ -9046,6 +9050,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "prometheus",
+ "reqwest",
  "sqlx",
  "sysinfo",
  "tokio",
@@ -9082,6 +9087,7 @@ dependencies = [
  "wormation-credentials",
  "wormation-db",
  "wormation-nodes",
+ "wormation-observability",
 ]
 
 [[package]]

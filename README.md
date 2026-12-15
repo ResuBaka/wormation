@@ -32,6 +32,8 @@ Already running Rustmation? See [Upgrade from Rustmation](docs/modules/ROOT/page
 
 To run the browser smoke test, install Chromium with `pnpm -C admin-ui exec playwright install chromium` and run `just test-e2e`. The test uses a fresh Postgres container and does not need the development stack.
 
+To trace local workflows, set `COMPOSE_PROFILES=observability` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` in `.env`, then run `just dev`. Execute a workflow and search for `wormation-worker` in [Jaeger](http://localhost:16686).
+
 ## License
 
 Wormation is released under the [MIT License](LICENSE). Third-party components retain their respective licenses.

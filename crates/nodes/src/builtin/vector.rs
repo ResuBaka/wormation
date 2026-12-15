@@ -70,6 +70,8 @@ impl Node for VectorStore {
         )
     }
 
+    #[tracing::instrument(target = "wormation", name = "vector", skip_all,
+        fields(vector.operation = tracing::field::Empty, vector.results = tracing::field::Empty))]
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         let cfg: Config = config(ctx.config)?;
         let collection = cfg.collection.trim();
@@ -87,6 +89,14 @@ impl Node for VectorStore {
                 "vector nodes process at most 500 items per execution".into(),
             ));
         }
+        tracing::Span::current().record(
+            "vector.operation",
+            match cfg.operation {
+                Operation::Upsert => "upsert",
+                Operation::ReplaceDocuments => "replace_documents",
+                Operation::Search => "search",
+            },
+        );
         match cfg.operation {
             Operation::Upsert => {
                 let vectors = items
@@ -122,6 +132,7 @@ impl Node for VectorStore {
                     ));
                 }
                 let mut output = Vec::new();
+                let mut results = 0;
                 for (index, item) in items.iter().enumerate() {
                     let query = embedding(item, index)?;
                     let matches = runtime
@@ -133,8 +144,10 @@ impl Node for VectorStore {
                         )
                         .await
                         .map_err(NodeError::Execution)?;
+                    results += matches.len();
                     output.push(json!({"matches": matches}));
                 }
+                tracing::Span::current().record("vector.results", results);
                 Ok(NodeResult::main(output))
             }
         }

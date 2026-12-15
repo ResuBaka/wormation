@@ -353,6 +353,8 @@ impl Node for Service {
         }
     }
 
+    #[tracing::instrument(target = "wormation", name = "integration.operation", skip_all,
+        fields(wormation.integration.operation = tracing::field::Empty))]
     async fn execute(&self, ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         let config = ctx.config;
         let operation = config["operation"]
@@ -363,6 +365,7 @@ impl Node for Service {
             .iter()
             .find(|candidate| candidate.id == operation)
             .ok_or_else(|| NodeError::Config("select a supported operation".into()))?;
+        tracing::Span::current().record("wormation.integration.operation", operation.id);
         let base = config["baseUrl"]
             .as_str()
             .unwrap_or(self.origin)

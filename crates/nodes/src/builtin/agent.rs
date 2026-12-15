@@ -949,9 +949,7 @@ impl Agent {
             extra = Some(http_auth::apply(&mut request, &credential).map_err(execution)?);
             secret = Some(credential);
         }
-        let mut response = self
-            .http
-            .execute(request)
+        let mut response = wormation_observability::http_client::execute(&self.http, request, true)
             .await
             .map_err(|_| execution("HTTP tool request failed"))?;
         let status = response.status().as_u16();

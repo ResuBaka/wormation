@@ -175,6 +175,17 @@ Each linked directory is its own filesystem boundary. Links skip signature check
 Enter additional exact hosts only for `tenant_hosts`; `hosts_from_credentials` uses the selected credential's origin.
 Unlike installed packages, links follow the worker's `WORMATION_HTTP_DENY_PRIVATE_NETWORKS` setting, so local mocks can be reachable. Redirects are disabled.
 
+== Observe a plugin
+
+These spans require Wormation v0.23.0 or later. Existing guests get operation and HTTP spans without recompilation. The Rust helpers require the v0.23.0 or newer guest SDK.
+
+The worker creates a `plugin.operation` span automatically. An `operation` select field with static string options supplies the operation label (letters, digits, dot, underscore or hyphen, up to 64 bytes). Unknown values become `other`.
+HTTP sends are children of the operation. See xref:performance.adoc[Performance] for collector settings and propagation.
+
+In the Rust guest SDK, call `guest::telemetry::batch()`, `once()` or `fallback()` to annotate the current operation. Keep `let _item = guest::telemetry::item();` in scope while processing one target. The guard closes on return. Use `WORMATION_PLUGIN_ITEM_SPANS=true` on workers to export individual item spans.
+Use `let _phase = guest::telemetry::phase(guest::telemetry::Phase::Transform);` to time part of an operation or item. A phase can contain HTTP calls. Close the guard before starting another phase.
+Telemetry v1 uses the existing trace log import: `wormation:telemetry@1 ` followed by `item`, `end`, `batch`, `once`, `fallback`, `paas`, `saas`, `validate`, `prepare`, `transform`, `decode`, `serialize` or `phase-end`. Older workers log these at trace level. The host accepts up to 64 events per execution, one active item and one phase at a time, and drops unfinished spans when the execution ends. Do not send free-form data.
+
 == Build and run the example
 
 Install the `wasm32-unknown-unknown` Rust target and `wasm-tools`, then run:
@@ -818,6 +829,8 @@ and a cursor. Pass the installation ID and reviewed revisions to
 credential read scopes. MCP cannot expand the target's capabilities.
 
 === Share credentials between independent packages
+
+Use Wormation v0.23.0 or later for the packer, servers, workers and Admin UI.
 
 A data-only provider declares `credential_provider = true`, `kinds = []`,
 one or more `credential_types` entries and their destination policy.

@@ -81,6 +81,8 @@ struct CommonPrefix {
 }
 
 impl Bucket {
+    #[tracing::instrument(target = "wormation", name = "s3.request", skip_all,
+        fields(otel.kind = "client", http.request.method = %method, http.response.status_code = tracing::field::Empty))]
     async fn request(&self, method: Method, url: Url) -> Result<HttpResponse, String> {
         let credentials = self
             .store
@@ -114,6 +116,10 @@ impl Bucket {
             .execute(request)
             .await
             .map_err(|_| "S3 request failed or timed out")?;
+        tracing::Span::current().record(
+            "http.response.status_code",
+            i64::from(response.status().as_u16()),
+        );
         match response.status() {
             status if status.is_success() => Ok(response),
             StatusCode::PRECONDITION_FAILED if method == Method::PUT => {

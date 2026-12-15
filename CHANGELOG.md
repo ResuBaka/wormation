@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 
 - Standalone credential providers let administrators approve connection types and save accounts before installing any consumer. Accounts survive removal of the last consumer.
+- OpenTelemetry spans for native and WASM node attempts, plugin operations, HTTP requests, AI, database and vector calls. Workers expose request and plugin metrics and optionally forward W3C trace context to selected origins.
 - Independent tenant plugins can share saved connections through a versioned, data-only credential provider. Each consumer pins its contract and requires separate administrator approval. Removal checks protect dependent plugins and credentials.
 - Installation administrators can create, preview, contrast-check and transfer custom light and dark schemes in **Platform appearance**. Use the active tenant’s Flow assistant to draft colors, then save them for everyone to choose in **Appearance**.
 

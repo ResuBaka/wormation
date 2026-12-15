@@ -324,6 +324,10 @@ impl NodeDescriptor {
 
 #[async_trait]
 pub trait Node: Send + Sync {
+    fn runtime_kind(&self) -> &'static str {
+        "native"
+    }
+
     /// Whether a failed or worker-interrupted invocation can be repeated automatically.
     fn allows_automatic_retry(&self) -> bool {
         true

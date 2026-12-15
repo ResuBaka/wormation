@@ -53,6 +53,9 @@ impl Network {
         for (key, value) in request.headers {
             let name = header::HeaderName::from_bytes(key.as_bytes())
                 .map_err(|_| "invalid plugin HTTP header")?;
+            if matches!(name.as_str(), "traceparent" | "tracestate" | "baggage") {
+                continue;
+            }
             if credential.is_some_and(|c| {
                 name == header::AUTHORIZATION
                     || c.public
@@ -81,11 +84,10 @@ impl Network {
         let encoded = credential
             .map(|credential| apply_http_credential(&mut request, credential))
             .transpose()?;
-        let mut response = self
-            .client
-            .execute(request)
-            .await
-            .map_err(|_| "plugin HTTP request failed")?;
+        let mut response =
+            wormation_observability::http_client::execute(&self.client, request, true)
+                .await
+                .map_err(|_| "plugin HTTP request failed")?;
         let status = response.status().as_u16();
         let mut headers: Vec<_> = response
             .headers()

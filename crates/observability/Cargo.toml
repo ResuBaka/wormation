@@ -13,6 +13,7 @@ opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
 opentelemetry-otlp.workspace = true
 prometheus.workspace = true
+reqwest.workspace = true
 sqlx.workspace = true
 sysinfo.workspace = true
 tokio.workspace = true

@@ -41,7 +41,7 @@ async function remove(m: SecretManager, r?:ManagedSecret) {
 }
 </script>
 <template>
-  <section class="space-y-5">
+  <section class="space-y-5 p-5">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold">

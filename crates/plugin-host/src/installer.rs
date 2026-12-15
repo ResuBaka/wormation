@@ -9,6 +9,7 @@ use std::sync::Arc;
 use wormation_db::plugins;
 
 pub struct Package {
+    provider_pin: Option<String>,
     pub prepared: Prepared,
     pub signed: bool,
     pub manifest_hash: Vec<u8>,
@@ -37,6 +38,7 @@ impl Package {
         let hosts = prepared.manifest.hosts.iter().cloned().collect();
         let icons = serde_json::to_value(prepared.manifest.glyphs()?)?;
         Ok(Self {
+            provider_pin: prepared.manifest.provider_pin(),
             prepared,
             signed,
             manifest_hash,
@@ -60,14 +62,29 @@ impl Package {
         Self::prepare(catalog, manifest, component).await
     }
 
+    pub fn provider(&self) -> plugins::Provider<'_> {
+        match self.provider_pin.as_deref() {
+            Some(pin) if self.prepared.manifest.credential_provider => {
+                plugins::Provider::Contract(pin)
+            }
+            Some(pin) => plugins::Provider::Consumer(pin),
+            None => plugins::Provider::Standalone,
+        }
+    }
+
     pub fn summary(&self) -> Value {
-        json!({"component":hex::encode(self.prepared.digest),"manifest":hex::encode(&self.manifest_hash),
+        let mut summary = json!({"component":hex::encode(self.prepared.digest),"manifest":hex::encode(&self.manifest_hash),
             "signed":self.signed,"kinds":self.prepared.qualified_kinds,"hosts":self.hosts,
             "recipes":self.prepared.manifest.recipes(&self.prepared.digest),
             "credential":self.prepared.manifest.http_credential,
             "tenant_hosts":self.prepared.manifest.tenant_hosts,
             "hosts_from_credentials":self.prepared.manifest.hosts_from_credentials,
-            "icon":self.icon(),"icons":self.icons})
+            "icon":self.icon(),"icons":self.icons});
+        if let Some(pin) = &self.provider_pin {
+            summary["provider_pin"] = json!(pin);
+            summary["credential_provider"] = json!(self.prepared.manifest.credential_provider);
+        }
+        summary
     }
 
     pub fn upload(&self) -> plugins::Upload<'_> {

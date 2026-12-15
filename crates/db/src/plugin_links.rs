@@ -7,6 +7,7 @@ use wormation_credentials::plugin::Definition;
 
 #[derive(Deserialize)]
 struct Contract {
+    provider_pin: Option<String>,
     definition: Definition,
     tenant_hosts: bool,
     hosts_from_credentials: bool,
@@ -43,6 +44,7 @@ pub fn fingerprint(d: &Definition, tenant_hosts: bool, from_credentials: bool) -
 
 #[derive(sqlx::FromRow)]
 struct Source {
+    source_package: String,
     id: Uuid,
     name: String,
     origin: String,
@@ -54,6 +56,7 @@ struct Source {
 
 #[derive(Serialize)]
 pub struct Candidate {
+    pub source_package: String,
     pub id: Uuid,
     pub name: String,
     pub origin: String,
@@ -74,6 +77,9 @@ impl Source {
             .find(|(_, r)| r.definition.id == d.id);
         let reason = match target {
             None => "Credential type removed or renamed",
+            Some(_) if c.provider_pin != version.provider_pin => {
+                "Different credential provider contract"
+            }
             Some(_) if c.signer != version.signer => "Different signing identity",
             Some((_, r))
                 if fingerprint(d, c.tenant_hosts, c.hosts_from_credentials)
@@ -88,6 +94,7 @@ impl Source {
             _ => "",
         };
         Candidate {
+            source_package: self.source_package,
             id: self.id,
             name: self.name,
             origin: d.origin.clone().unwrap_or(self.origin),
@@ -107,20 +114,24 @@ pub async fn candidates(
     after: Option<Uuid>,
     only: Option<Uuid>,
 ) -> Result<Vec<Candidate>> {
+    if v.kinds.is_empty() {
+        return Ok(Vec::new());
+    }
     // A confirmation locks its credential until activation commits. A preview
     // is a single statement, bounded by the page size plus one cursor row.
     let rows = sqlx::query_as::<_,Source>(
         "SELECT c.id,c.name,coalesce(c.public_meta->>'origin','') origin,
-            c.plugin_contract->>'version' source_version,c.plugin_contract contract,
+            c.plugin_contract->>'package' source_package,c.plugin_contract->>'version' source_version,c.plugin_contract contract,
             l.recipe IS NOT NULL AND l.revoked_at IS NULL linked,
             concat(extract(epoch from c.updated_at),':',extract(epoch from l.granted_at),':',extract(epoch from l.revoked_at)) revision
          FROM credentials c LEFT JOIN plugin_credential_links l
            ON l.tenant_id=c.tenant_id AND l.credential_id=c.id AND l.installation=$2
-         WHERE c.tenant_id=$1 AND c.plugin_contract->>'package'=$3
+         WHERE c.tenant_id=$1 AND (c.plugin_contract->>'package'=$3
+           OR c.plugin_contract->>'provider_pin'=$6)
            AND c.plugin_contract->>'installation'<>$2::uuid::text
            AND ($4::uuid IS NULL OR c.id>$4) AND ($5::uuid IS NULL OR c.id=$5)
          ORDER BY c.id LIMIT 51 FOR SHARE OF c")
-        .bind(tenant).bind(v.installation).bind(&v.package).bind(after).bind(only)
+        .bind(tenant).bind(v.installation).bind(&v.package).bind(after).bind(only).bind(&v.provider_pin)
         .fetch_all(db).await?;
     Ok(rows.into_iter().map(|row| row.compare(v)).collect())
 }

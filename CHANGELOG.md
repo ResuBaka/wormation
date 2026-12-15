@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Independent tenant plugins can share saved connections through a versioned, data-only credential provider. Each consumer pins its contract and requires separate administrator approval. Removal checks protect dependent plugins and credentials.
 - Installation administrators can create, preview, contrast-check and transfer custom light and dark schemes in **Platform appearance**. Use the active tenant’s Flow assistant to draft colors, then save them for everyone to choose in **Appearance**.
 
 ## [0.22.0] - 2026-12-15

@@ -45,7 +45,10 @@ pub enum Command {
         #[arg(long)]
         manifest: PathBuf,
         #[arg(long)]
-        component: PathBuf,
+        component: Option<PathBuf>,
+        /// Inline the exact data-only provider contract in a consumer.
+        #[arg(long)]
+        provider_manifest: Option<PathBuf>,
         #[arg(long)]
         output: PathBuf,
         /// File containing a hex Ed25519 seed.
@@ -97,11 +100,12 @@ pub fn decode_bundle(bytes: &[u8]) -> Result<(Manifest, Vec<u8>)> {
         "component exceeds 24 MiB"
     );
     let component = STANDARD.decode(bundle.component)?;
+    let manifest: Manifest = serde_json::from_str(bundle.manifest.get())?;
     ensure!(
-        !component.is_empty() && component.len() <= 24 * 1024 * 1024,
-        "component must be 1 byte to 24 MiB"
+        component.is_empty() == manifest.credential_provider && component.len() <= 24 * 1024 * 1024,
+        "only data-only providers have an empty component; limit 24 MiB"
     );
-    Ok((serde_json::from_str(bundle.manifest.get())?, component))
+    Ok((manifest, component))
 }
 
 #[test]
@@ -150,9 +154,16 @@ pub async fn run(command: &Command) -> Result<()> {
         Command::Pack {
             manifest,
             component,
+            provider_manifest,
             output,
             signing_key,
-        } => pack(manifest, component, output, signing_key.as_deref()),
+        } => pack(
+            manifest,
+            component.as_deref(),
+            provider_manifest.as_deref(),
+            output,
+            signing_key.as_deref(),
+        ),
         Command::Test {
             file,
             items,
@@ -162,7 +173,7 @@ pub async fn run(command: &Command) -> Result<()> {
     }
 }
 
-fn pack(manifest: &Path, component: &Path, output: &Path, key: Option<&Path>) -> Result<()> {
+fn read_manifest(manifest: &Path) -> Result<Manifest> {
     let base = manifest.parent().unwrap_or(Path::new("."));
     let text = std::fs::read_to_string(manifest)?;
     let mut manifest: Manifest = if manifest.extension().is_some_and(|ext| ext == "toml") {
@@ -171,19 +182,41 @@ fn pack(manifest: &Path, component: &Path, output: &Path, key: Option<&Path>) ->
         serde_json::from_str(&text).context("read manifest JSON")?
     };
     manifest.inline_icons(base)?;
+    Ok(manifest)
+}
+
+fn pack(
+    manifest: &Path,
+    component: Option<&Path>,
+    provider: Option<&Path>,
+    output: &Path,
+    key: Option<&Path>,
+) -> Result<()> {
+    let mut manifest = read_manifest(manifest)?;
+    if let Some(path) = provider {
+        manifest.resolve_provider(read_manifest(path)?)?;
+    }
     manifest.validate()?;
-    let bytes = read_component(component)?;
-    // The same export checks as installation: kinds, forms, credential
-    // bindings and `plugin:` icon references.
-    let runtime = Runtime::new(Limits::default(), Default::default(), None)?;
-    manifest.validate_exports(&runtime.compile(&bytes)?.descriptors)?;
+    let (bytes, digest) = if manifest.credential_provider {
+        ensure!(
+            component.is_none(),
+            "omit --component for a data-only provider"
+        );
+        eprintln!("Credential provider: {}", manifest.provider_pin().unwrap());
+        (Vec::new(), manifest.contract_digest())
+    } else {
+        let bytes = read_component(component.context("node plugins require --component")?)?;
+        let runtime = Runtime::new(Limits::default(), Default::default(), None)?;
+        manifest.validate_exports(&runtime.compile(&bytes)?.descriptors)?;
+        let digest = Sha256::digest(&bytes).into();
+        (bytes, digest)
+    };
     if let Some(key) = key {
         let seed: [u8; 32] = hex::decode(std::fs::read_to_string(key)?.trim())?
             .try_into()
             .map_err(|_| anyhow::anyhow!("expected a 32-byte Ed25519 seed"))?;
         manifest.signature = None;
-        let signature = SigningKey::from_bytes(&seed)
-            .sign(&manifest.signing_message(Sha256::digest(&bytes).into())?);
+        let signature = SigningKey::from_bytes(&seed).sign(&manifest.signing_message(digest)?);
         manifest.signature = Some(hex::encode(signature.to_bytes()));
     }
     ensure!(

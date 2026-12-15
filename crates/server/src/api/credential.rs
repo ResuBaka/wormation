@@ -2361,6 +2361,7 @@ mod tests {
                 &[1; 32],
                 None,
                 Some(signer),
+                plugins::Provider::Standalone,
             )
             .await
             .unwrap();

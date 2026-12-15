@@ -111,6 +111,8 @@ fn package_icon(icon: &str, icons: &Value) -> (String, Option<pb::IconGlyph>) {
 fn to_pb(version: plugins::Version) -> pb::PluginVersion {
     let (icon, custom_icon) = package_icon(&version.icon, &version.icons);
     pb::PluginVersion {
+        credential_provider: version.kinds.is_empty(),
+        provider_pin: version.provider_pin.unwrap_or_default(),
         credential_usage: None,
         node_count: None,
         flow_count: None,
@@ -312,6 +314,8 @@ fn preview(value: &Value) -> Result<pb::PluginVersion, Status> {
         &package["icons"],
     );
     Ok(pb::PluginVersion {
+        credential_provider: package["credential_provider"] == true,
+        provider_pin: package["provider_pin"].as_str().unwrap_or_default().into(),
         credential_requests: requests(match package.get("recipes") {
             Some(value) => serde_json::from_value(value.clone()).map_err(|_| missing())?,
             None => Default::default(),
@@ -334,6 +338,9 @@ fn preview(value: &Value) -> Result<pb::PluginVersion, Status> {
 fn installed(result: plugins::UploadResult) -> Result<pb::PluginVersion, Status> {
     match result {
         plugins::UploadResult::Installed(version) => Ok(to_pb(*version)),
+        plugins::UploadResult::MissingProvider => Err(Status::failed_precondition(
+            "install the required credential provider with the exact version, contract digest and signing identity first",
+        )),
         plugins::UploadResult::Limit => Err(Status::resource_exhausted(
             "tenant can store up to 16 plugin versions",
         )),
@@ -882,6 +889,7 @@ impl PluginService for PluginApi {
             &package.manifest_hash,
             Some(&data),
             package.prepared.signer.as_deref(),
+            package.provider(),
         )
         .await
         .map_err(db_err)?;
@@ -895,6 +903,7 @@ impl PluginService for PluginApi {
         let outcome = match &result {
             plugins::UploadResult::Installed(_) => "installed",
             plugins::UploadResult::Limit => "quota",
+            plugins::UploadResult::MissingProvider => "missing_provider",
             _ if conflict => "conflict",
             _ => "duplicate",
         };
@@ -968,6 +977,7 @@ impl PluginService for PluginApi {
                         .as_ref()
                         .map(|rows| rows.get(&version.installation).copied().unwrap_or_default());
                     let credential_usage = (inspect
+                        && !version.kinds.is_empty()
                         && (version.requests_credential || !version.credential_recipes.is_empty()))
                     .then(|| usage.remove(&version.installation).unwrap_or_default());
                     pb::PluginVersion {
@@ -1007,6 +1017,7 @@ impl PluginService for PluginApi {
             &package.manifest_hash,
             None,
             package.prepared.signer.as_deref(),
+            package.provider(),
         )
         .await
         .map_err(db_err)?;
@@ -1042,6 +1053,7 @@ impl PluginService for PluginApi {
                 .candidates
                 .into_iter()
                 .map(|c| pb::PluginCredentialCandidate {
+                    source_package: c.source_package,
                     id: c.id.to_string(),
                     name: c.name,
                     origin: c.origin,
@@ -1154,6 +1166,7 @@ impl PluginService for PluginApi {
             pending_nodes: check.pending_nodes as u64,
             historical_nodes: check.historical_nodes as u64,
             dependent_credentials: check.dependent_credentials as u64,
+            dependent_packages: check.dependent_packages as u64,
         }))
     }
 

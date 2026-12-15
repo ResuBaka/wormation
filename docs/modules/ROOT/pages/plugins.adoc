@@ -800,7 +800,7 @@ required) and type, then select individual accounts under *Reuse existing
 credentials*. Confirm trust for unsigned versions. Uploading alone grants
 no access. All live workers must support credential reuse.
 
-Reuse requires the same tenant, package, signing identity, local type ID,
+Reuse requires the same tenant, package (or shared provider pin), signing identity, local type ID,
 field names and secrecy, authentication mapping, destination policy and test
 path. Labels, field order and unrelated types may change. Legacy installations
 without a recorded verification key cannot establish a match to a signed
@@ -816,6 +816,66 @@ For automation, MCP `list_plugin_credentials` returns up to 50 candidates
 and a cursor. Pass the installation ID and reviewed revisions to
 `review_plugin_credentials` (up to 100 changes). Both require admin and
 credential read scopes. MCP cannot expand the target's capabilities.
+
+=== Share credentials between independent packages
+
+A data-only provider declares `credential_provider = true`, `kinds = []`,
+one or more `credential_types` entries and their destination policy.
+It has no component, bindings, dependencies or runtime grants.
+For example, `provider.toml`:
+
+[source,toml]
+----
+id = "shop-accounts"
+version = "1.0.0"
+credential_provider = true
+kinds = []
+hosts_from_credentials = true
+
+[[credential_types]]
+id = "account"
+label = "Shop account"
+fields = [{ name = "token", label = "Access token", secret = true }]
+auth = { kind = "bearer", token = "token" }
+----
+
+Each consumer declares one provider and binds every imported type to its own
+exports. Leave the types and destination policy to the provider.
+
+[source,toml]
+----
+id = "orders"
+version = "1.0.0"
+kinds = ["orders.list"]
+requires_provider = "shop-accounts@1.0.0"
+
+[[credential_bindings]]
+type = "account"
+kinds = ["orders.list"]
+required = true
+----
+
+[source,shell]
+----
+wormation-server plugin pack --manifest provider.toml --output accounts.wormation-plugin
+wormation-server plugin pack --manifest orders.toml --component orders.wasm \
+  --provider-manifest provider.toml --output orders.wormation-plugin
+----
+
+The packer prints `id@version#sha256`. Use the full value in `requires_provider`
+to check the pin at build time too. The consumer bundle includes the exact
+pin and a snapshot of the definitions and host policy covered by its signature.
+Installation recomputes the digest. Use the same signing key for the provider
+and consumers. Changing any definition or destination policy requires a new
+provider release and updated consumer pins. Links do not cross pins.
+
+Install the provider first, then its consumers in the same tenant. Each counts
+toward the tenant package limit. Development links cannot use these bundles.
+The provider stores no account values. Approve hosts and types independently
+on each consumer and create a credential for the first one. Follow
+<<reuse-credentials>> on the other and review the original package name.
+An installed dependency alone never grants access. Removal is blocked while
+any installed consumer or retained credential references the provider.
 
 === Remove an unused version
 

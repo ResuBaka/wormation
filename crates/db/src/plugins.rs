@@ -6,6 +6,8 @@ const MAX_PACKAGES: i64 = 16;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Version {
+    #[sqlx(default)]
+    pub provider_pin: Option<String>,
     pub installation: Uuid,
     pub signer: Option<String>,
     #[sqlx(json)]
@@ -33,7 +35,7 @@ pub struct Version {
 
 macro_rules! columns {
     () => {
-        "installation, signer, package, version, digest, kinds, requested_hosts, approved_hosts,
+        "installation, signer, provider_pin, package, version, digest, kinds, requested_hosts, approved_hosts,
          requests_credential, allow_credential, enabled, provenance, credential_recipes, approved_types,
          tenant_hosts, hosts_from_credentials, icon, icons"
     };
@@ -160,11 +162,20 @@ pub enum UploadResult {
     Installed(Box<Version>),
     Limit,
     Conflict,
+    MissingProvider,
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum Provider<'a> {
+    #[default]
+    Standalone,
+    Contract(&'a str),
+    Consumer(&'a str),
 }
 
 pub async fn upload(pool: &PgPool, tenant: Uuid, manifest: Upload<'_>) -> Result<UploadResult> {
     let mut tx = pool.begin().await?;
-    let result = upload_in(&mut tx, tenant, manifest).await?;
+    let result = upload_in(&mut tx, tenant, manifest, Provider::Standalone, None).await?;
     tx.commit().await?;
     Ok(result)
 }
@@ -176,8 +187,9 @@ pub async fn install(
     hash: &[u8],
     provenance: Option<&serde_json::Value>,
     signer: Option<&str>,
+    provider: Provider<'_>,
 ) -> Result<UploadResult> {
-    let mut result = upload_in(db, tenant, manifest).await?;
+    let mut result = upload_in(db, tenant, manifest, provider, signer).await?;
     if let UploadResult::Installed(row) = &mut result {
         sqlx::query("UPDATE plugin_versions SET provenance=$4,manifest_hash=$5,signer=$6 WHERE tenant_id=$1 AND package=$2 AND version=$3")
             .bind(tenant).bind(&row.package).bind(&row.version).bind(provenance).bind(hash).bind(signer).execute(db).await?;
@@ -191,6 +203,8 @@ async fn upload_in(
     tx: &mut sqlx::PgConnection,
     tenant: Uuid,
     manifest: Upload<'_>,
+    provider: Provider<'_>,
+    signer: Option<&str>,
 ) -> Result<UploadResult> {
     sqlx::query("SELECT id FROM tenants WHERE id = $1 FOR NO KEY UPDATE")
         .bind(tenant)
@@ -210,11 +224,32 @@ async fn upload_in(
     if count >= MAX_PACKAGES {
         return Ok(UploadResult::Limit);
     }
+    let (pin, dependency) = match provider {
+        Provider::Standalone => (None, None),
+        Provider::Contract(pin) => (Some(pin), None),
+        Provider::Consumer(pin) => {
+            // Hold the provider until the consumer's FK is installed.
+            let installation = sqlx::query_scalar::<_, Uuid>(
+                "SELECT installation FROM plugin_versions WHERE tenant_id=$1
+                 AND cardinality(kinds)=0 AND provider_pin=$2
+                 AND signer IS NOT DISTINCT FROM $3 FOR KEY SHARE",
+            )
+            .bind(tenant)
+            .bind(pin)
+            .bind(signer)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if installation.is_none() {
+                return Ok(UploadResult::MissingProvider);
+            }
+            (Some(pin), installation)
+        }
+    };
     let installed = sqlx::query_as(concat!(
         "INSERT INTO plugin_versions (tenant_id, package, version, digest, kinds,
                  requested_hosts, requests_credential, component, credential_recipes, tenant_hosts,
-                 hosts_from_credentials, icon, icons)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ",
+                 hosts_from_credentials, icon, icons, provider_pin, provider_installation)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING ",
         columns!()
     ))
     .bind(tenant)
@@ -230,6 +265,8 @@ async fn upload_in(
     .bind(manifest.hosts_from_credentials)
     .bind(manifest.icon)
     .bind(manifest.icons)
+    .bind(pin)
+    .bind(dependency)
     .fetch_one(&mut *tx)
     .await?;
     Ok(UploadResult::Installed(Box::new(installed)))
@@ -260,6 +297,7 @@ pub async fn activate_in<'e>(
     Ok(sqlx::query_as(concat!(
         "UPDATE plugin_versions SET enabled = $4, approved_hosts = $5, allow_credential = $6, approved_types = $7
          WHERE tenant_id = $1 AND package = $2 AND version = $3
+           AND cardinality(kinds)>0
            AND credential_recipes ?& $7 AND cardinality($7) <= 16 AND cardinality($5) <= 32
            AND NOT EXISTS (SELECT FROM jsonb_each(credential_recipes) r
               WHERE r.key = ANY($7) AND NOT ",
@@ -281,6 +319,7 @@ pub async fn activate_in<'e>(
 
 #[derive(sqlx::FromRow)]
 pub struct Removal {
+    pub dependent_packages: i64,
     pub installation: Uuid,
     pub enabled: bool,
     pub digest: Vec<u8>,
@@ -295,6 +334,7 @@ pub struct Removal {
 impl Removal {
     pub fn blocked(&self) -> bool {
         self.draft_nodes
+            + self.dependent_packages
             + self.published_nodes
             + self.package_nodes
             + self.pending_nodes
@@ -314,16 +354,19 @@ pub async fn inspect_removal(
 ) -> Result<Option<Removal>> {
     Ok(sqlx::query_as(
         "SELECT p.installation,p.enabled,p.digest,refs.*,
+          (SELECT count(*) FROM plugin_versions v WHERE v.tenant_id=$1
+           AND v.provider_installation=p.installation) AS dependent_packages,
           (SELECT count(*) FROM credentials c WHERE c.tenant_id = $1 AND
+           (c.provider_installation=p.installation OR (
            (p.credential_recipes ? c.type OR
-             (c.plugin_contract->>'package'=$2 AND EXISTS (
+             (EXISTS (
                SELECT FROM plugin_credential_links l WHERE l.tenant_id=$1
                  AND l.credential_id=c.id AND l.installation=p.installation)
                AND NOT EXISTS (
                SELECT FROM plugin_versions original WHERE original.tenant_id=$1 AND
                original.installation::text=c.plugin_contract->>'installation')))
            AND NOT ($4 AND EXISTS (SELECT FROM active_plugin_credentials a
-              WHERE a.tenant_id=$1 AND a.id=c.id AND a.installation<>p.installation))) AS dependent_credentials
+              WHERE a.tenant_id=$1 AND a.id=c.id AND a.installation<>p.installation))))) AS dependent_credentials
          FROM plugin_versions p
          CROSS JOIN LATERAL (
            SELECT coalesce(sum(uses) FILTER (WHERE source='draft'),0)::bigint draft_nodes,
@@ -354,13 +397,17 @@ pub async fn remove(
 ) -> Result<bool> {
     let reuse = crate::workers::supports(pool, crate::workers::PLUGIN_REUSE).await?;
     let mut tx = pool.begin().await?;
-    // Serialize retirement with other grants and retirements for this package.
+    // Two consumers must not each retire based on the other's active link.
+    // Lock the whole shared contract in the same order across packages.
     sqlx::query(
-        "SELECT installation FROM plugin_versions WHERE tenant_id=$1 AND package=$2
+        "SELECT installation FROM plugin_versions WHERE tenant_id=$1 AND
+         (package=$2 OR provider_pin=(SELECT provider_pin FROM plugin_versions
+            WHERE tenant_id=$1 AND package=$2 AND version=$3))
         ORDER BY installation FOR UPDATE",
     )
     .bind(tenant)
     .bind(package)
+    .bind(version)
     .fetch_all(&mut *tx)
     .await?;
     let Some(check) = inspect_removal(&mut tx, tenant, package, version, reuse).await? else {

@@ -2,6 +2,80 @@ use wormation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, plugins};
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn provider_dependencies_pin_contract_and_signer(pool: PgPool) {
+    use plugins::{Provider, UploadResult};
+    let tenant = DEFAULT_TENANT_ID;
+    let pin = "accounts@1.0.0#contract";
+    let install = async |package: &str, signer: Option<&str>, provider: Provider<'_>| {
+        let data_only = matches!(provider, Provider::Contract(_));
+        let mut tx = pool.begin().await.unwrap();
+        let kinds = [format!("{package}.list")];
+        let result = plugins::install(
+            &mut tx,
+            tenant,
+            plugins::Upload {
+                package,
+                version: "1.0.0",
+                digest: &[5; 32],
+                kinds: if data_only { &[] } else { &kinds },
+                hosts: &[],
+                tenant_hosts: false,
+                hosts_from_credentials: true,
+                credential: false,
+                component: if data_only { b"" } else { b"fixture" },
+                icon: "",
+                icons: serde_json::json!({}),
+                recipes: Default::default(),
+            },
+            &[0; 32],
+            None,
+            signer,
+            provider,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        result
+    };
+    let signer = Some("verified");
+    assert!(matches!(
+        install("accounts", signer, Provider::Contract(pin)).await,
+        UploadResult::Installed(_)
+    ));
+    for (identity, reference) in [
+        (None, pin),
+        (Some("other"), pin),
+        (signer, "accounts@1.0.0#different"),
+        (signer, "accounts@2.0.0#contract"),
+    ] {
+        assert!(matches!(
+            install("orders", identity, Provider::Consumer(reference)).await,
+            UploadResult::MissingProvider
+        ));
+    }
+    assert!(matches!(
+        install("orders", signer, Provider::Consumer(pin)).await,
+        UploadResult::Installed(_)
+    ));
+    assert!(
+        !plugins::delete(&pool, tenant, "accounts", "1.0.0")
+            .await
+            .unwrap()
+    );
+    assert!(
+        plugins::delete(&pool, tenant, "orders", "1.0.0")
+            .await
+            .unwrap()
+    );
+    assert!(
+        plugins::delete(&pool, tenant, "accounts", "1.0.0")
+            .await
+            .unwrap()
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn dev_links_have_no_count_limit(pool: PgPool) {
     use wormation_db::plugins_dev as dev;
     for i in 0..12 {

@@ -175,7 +175,7 @@ async function upload() {
 }
 
 function promptActivation(plugin: PluginVersion | undefined) {
-  if (plugin && !plugin.enabled) open(plugin, true)
+  if (plugin && !plugin.enabled && !plugin.credentialProvider) open(plugin, true)
   else toast.success('Plugin installed.')
 }
 
@@ -226,7 +226,10 @@ async function remove(plugin: PluginVersion) {
       check.publishedNodes && `${check.publishedNodes} published nodes`,
       check.packageNodes && `${check.packageNodes} package nodes`,
       check.pendingNodes && `${check.pendingNodes} nodes in unfinished runs`,
-      check.dependentCredentials && `${check.dependentCredentials} dependent credentials. Share them with another enabled version or remove them first`,
+      check.dependentPackages && `${check.dependentPackages} dependent plugin versions. Remove those consumers first`,
+      check.dependentCredentials && (plugin.credentialProvider
+        ? `${check.dependentCredentials} credentials still use this provider`
+        : `${check.dependentCredentials} dependent credentials. Share them with another enabled version or remove them first`),
     ].filter(Boolean)
     if (blockers.length) {
       error.value = `Cannot remove ${name}: ${blockers.join(', ')}.`
@@ -345,7 +348,14 @@ async function remove(plugin: PluginVersion) {
                   {{ plugin.package }}
                 </h2>
                 <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">v{{ plugin.version }}</span>
-                <PluginStatus :state="plugin.enabled ? 'Enabled' : 'Disabled'" />
+                <span
+                  v-if="plugin.credentialProvider"
+                  class="text-xs font-medium text-primary-text"
+                >Credential provider</span>
+                <PluginStatus
+                  v-else
+                  :state="plugin.enabled ? 'Enabled' : 'Disabled'"
+                />
                 <span
                   v-if="plugin.nodeCount !== undefined && plugin.flowCount !== undefined"
                   class="text-xs text-muted-foreground"
@@ -362,6 +372,7 @@ async function remove(plugin: PluginVersion) {
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <Button
+              v-if="!plugin.credentialProvider"
               size="sm"
               variant="outline"
               :disabled="busy"
@@ -393,7 +404,17 @@ async function remove(plugin: PluginVersion) {
             </Button>
           </div>
         </div>
-        <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-2 text-xs sm:ml-[3.25rem]">
+        <p
+          v-if="plugin.providerPin"
+          class="mt-2 break-all text-xs sm:ml-[3.25rem]"
+        >
+          {{ plugin.credentialProvider ? 'Data only. No nodes or access to saved credentials.' : 'Requires credential provider' }}
+          <code>{{ plugin.providerPin }}</code>
+        </p>
+        <div
+          v-if="!plugin.credentialProvider"
+          class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-2 text-xs sm:ml-[3.25rem]"
+        >
           <span class="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
             <Boxes class="size-4" />{{ nodes.length === 1 ? 'Node' : `Nodes (${nodes.length})` }}
           </span>
@@ -427,12 +448,15 @@ async function remove(plugin: PluginVersion) {
           </ul>
         </div>
         <p
-          v-if="!plugin.enabled"
+          v-if="!plugin.enabled && !plugin.credentialProvider"
           class="mt-2 text-xs text-muted-foreground sm:ml-[3.25rem]"
         >
           Hidden from the node palette. Choose <strong>Manage capabilities → Enable</strong> to add this version.
         </p>
-        <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground sm:ml-[3.25rem]">
+        <div
+          v-if="!plugin.credentialProvider"
+          class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground sm:ml-[3.25rem]"
+        >
           <span class="inline-flex items-center gap-1.5"><Globe class="size-4" />{{ plugin.hostsFromCredentials && !plugin.approvedHosts.length ? 'Hosts from credentials' : plugin.tenantHosts ? `Approved hosts: ${plugin.approvedHosts.length}` : plugin.requestedHosts.length ? `Approved hosts: ${plugin.approvedHosts.length}/${plugin.requestedHosts.length}` : 'No network access' }}</span>
           <span
             v-if="plugin.requestsCredential"
@@ -651,7 +675,7 @@ async function remove(plugin: PluginVersion) {
                 :disabled="!candidate.linked && !eligible(candidate)"
               >
               <span class="min-w-0 break-words">
-                {{ candidate.name }} · {{ candidate.sourceVersion }}<br>
+                {{ candidate.name }} · {{ candidate.sourcePackage }} {{ candidate.sourceVersion }}<br>
                 {{ candidate.origin }}
                 <a
                   v-if="candidate.linked"

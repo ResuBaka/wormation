@@ -570,7 +570,14 @@ function install(previewId: string) {
           Commit: {{ preview.origin.commit }}<br>Bundle SHA-256: {{ preview.origin.bundleDigest }}<br>Component
           SHA-256: {{ preview.digest }}
         </p>
-        <p>
+        <p
+          v-if="preview.providerPin"
+          class="break-all"
+        >
+          {{ preview.credentialProvider ? 'Data-only credential provider' : 'Requires installed credential provider' }}:
+          <code>{{ preview.providerPin }}</code>
+        </p>
+        <p v-if="!preview.credentialProvider">
           Exports: {{ preview.kinds.join(', ') }}<br>Hosts: {{ preview.requestedHosts.join(', ') || (preview.tenantHosts ? 'None requested' : 'None') }}
           <span v-if="preview.tenantHosts">· Administrator-approved hosts allowed</span>
           <span v-if="preview.hostsFromCredentials">· Hosts from credentials</span> ·
@@ -584,8 +591,8 @@ function install(previewId: string) {
           {{ request.fields.join(', ') }} · {{ request.bindings.join('; ') }}
           <span v-if="request.testPath"> · Test: GET {{ request.testPath }}</span>
         </p>
-        <p v-if="preview.credentialRequests.length">
-          This version requires new approvals and separate credential selections.
+        <p v-if="preview.credentialRequests.length && !preview.credentialProvider">
+          This version requires new approvals. Share compatible credentials explicitly under Manage capabilities.
         </p>
         <details
           v-for="v in previous"

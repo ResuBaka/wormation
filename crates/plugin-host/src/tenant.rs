@@ -33,6 +33,13 @@ pub struct Manifest {
     pub id: String,
     pub version: String,
     pub kinds: BTreeSet<String>,
+    /// A data-only credential contract, never executable.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub credential_provider: bool,
+    /// Exact provider ID, SemVer and contract SHA-256. The resolved snapshot
+    /// is signed with the consumer and rehashed during installation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_provider: Option<String>,
     #[serde(default)]
     pub hosts: BTreeSet<String>,
     #[serde(default)]
@@ -88,6 +95,61 @@ pub struct Prepared {
 }
 
 impl Manifest {
+    pub(crate) fn contract_digest(&self) -> Fingerprint {
+        let bytes = serde_json::to_vec(&(
+            "wormation-provider-v1",
+            &self.credential_types,
+            &self.hosts,
+            self.tenant_hosts,
+            self.hosts_from_credentials,
+        ))
+        .expect("serializable credential contract");
+        Sha256::digest(bytes).into()
+    }
+
+    pub fn provider_pin(&self) -> Option<String> {
+        if self.credential_provider {
+            Some(format!(
+                "{}@{}#{}",
+                self.id,
+                self.version,
+                hex::encode(self.contract_digest())
+            ))
+        } else {
+            self.requires_provider.clone()
+        }
+    }
+
+    pub(crate) fn resolve_provider(&mut self, provider: Manifest) -> Result<()> {
+        provider.validate()?;
+        ensure!(
+            provider.credential_provider,
+            "expected a data-only credential provider"
+        );
+        let pin = provider.provider_pin().expect("provider has a pin");
+        let reference = self
+            .requires_provider
+            .as_deref()
+            .context("declare requires_provider in the consumer")?;
+        ensure!(
+            reference == pin || reference == format!("{}@{}", provider.id, provider.version),
+            "provider does not match the declared dependency"
+        );
+        ensure!(
+            self.credential_types.is_empty()
+                && self.hosts.is_empty()
+                && !self.tenant_hosts
+                && !self.hosts_from_credentials,
+            "provider owns credential types and destination policy"
+        );
+        self.credential_types = provider.credential_types;
+        self.hosts = provider.hosts;
+        self.tenant_hosts = provider.tenant_hosts;
+        self.hosts_from_credentials = provider.hosts_from_credentials;
+        self.requires_provider = Some(pin);
+        Ok(())
+    }
+
     pub fn recipes(&self, digest: &Fingerprint) -> plugins::Recipes {
         self.credential_types
             .iter()
@@ -101,7 +163,12 @@ impl Manifest {
                     &definition.id,
                 ))
                 .expect("serializable credential contract");
-                let id = format!("plugin:{}", hex::encode(Sha256::digest(bytes)));
+                let mut hash = Sha256::new();
+                hash.update(bytes);
+                if let Some(pin) = self.provider_pin() {
+                    hash.update(pin);
+                }
+                let id = format!("plugin:{}", hex::encode(hash.finalize()));
                 let bindings = self
                     .credential_bindings
                     .iter()
@@ -162,10 +229,39 @@ impl Manifest {
         }
         ensure!(self.version.len() <= 64, "plugin version is too long");
         semver::Version::parse(&self.version).context("use a semantic version such as 1.0.0")?;
-        ensure!(
-            (1..=64).contains(&self.kinds.len()) && self.kinds.iter().all(|kind| kind.len() <= 100),
-            "declare 1 to 64 plugin node kinds"
-        );
+        if self.credential_provider {
+            ensure!(
+                self.kinds.is_empty()
+                    && self.credential_bindings.is_empty()
+                    && !self.credential_types.is_empty()
+                    && self.requires_provider.is_none(),
+                "providers declare credential types without nodes, bindings or dependencies"
+            );
+        } else {
+            ensure!(
+                (1..=64).contains(&self.kinds.len())
+                    && self.kinds.iter().all(|kind| kind.len() <= 100),
+                "declare 1 to 64 plugin node kinds"
+            );
+        }
+        if let Some(pin) = &self.requires_provider {
+            let (identity, digest) = pin
+                .split_once('#')
+                .context("pack with --provider-manifest to pin the credential contract")?;
+            let (id, version) = identity
+                .split_once('@')
+                .context("expected provider@version#sha256")?;
+            ensure!(
+                valid_identifier(id)
+                    && id.len() <= 64
+                    && id != self.id
+                    && version.len() <= 64
+                    && semver::Version::parse(version).is_ok()
+                    && !self.credential_types.is_empty()
+                    && digest == hex::encode(self.contract_digest()),
+                "invalid provider identity or credential contract digest"
+            );
+        }
         ensure!(
             self.hosts.len() <= MAX_HOSTS,
             "plugin may request up to 32 HTTP hosts"
@@ -193,7 +289,9 @@ impl Manifest {
             )
             .map_err(anyhow::Error::msg)?;
             ensure!(
-                ids.insert(&d.id) && self.credential_bindings.iter().any(|b| b.local_id == d.id),
+                ids.insert(&d.id)
+                    && (self.credential_provider
+                        || self.credential_bindings.iter().any(|b| b.local_id == d.id)),
                 "duplicate or unbound credential type"
             );
         }
@@ -319,6 +417,67 @@ impl Manifest {
         signed.extend_from_slice(&digest);
         Ok(signed)
     }
+}
+
+#[test]
+fn provider_pin_covers_types_and_destinations_but_not_consumer_bindings() {
+    let provider = || {
+        toml::from_str::<Manifest>(
+            r#"
+        id = "shared-shop"
+        version = "1.0.0"
+        credential_provider = true
+        kinds = []
+        hosts_from_credentials = true
+        [[credential_types]]
+        id = "account"
+        label = "Shop"
+        fields = [{ name = "token", label = "Token", secret = true }]
+        auth = { kind = "bearer", token = "token" }
+    "#,
+        )
+        .unwrap()
+    };
+    let consumer = |name: &str| {
+        let mut m: Manifest = toml::from_str(&format!(
+            r#"
+            id = "{name}"
+            version = "1.0.0"
+            kinds = ["{name}.list"]
+            requires_provider = "shared-shop@1.0.0"
+            [[credential_bindings]]
+            type = "account"
+            kinds = ["{name}.list"]
+            required = true
+        "#
+        ))
+        .unwrap();
+        assert!(m.validate().is_err(), "unresolved dependency");
+        m.resolve_provider(provider()).unwrap();
+        m.validate().unwrap();
+        m
+    };
+    let mut orders = consumer("orders");
+    let mut products = consumer("products");
+    assert_eq!(orders.provider_pin(), provider().provider_pin());
+    assert_eq!(products.provider_pin(), orders.provider_pin());
+    assert_ne!(
+        orders.recipes(&[1; 32]).keys().next(),
+        products.recipes(&[1; 32]).keys().next()
+    );
+    orders.credential_types[0].expose = true;
+    assert!(orders.validate().is_err(), "mutated definition");
+    products.hosts.insert("other.example".into());
+    assert!(products.validate().is_err(), "mutated destination policy");
+    let mut invalid = provider();
+    invalid.kinds.insert("orders.list".into());
+    assert!(invalid.validate().is_err(), "provider cannot export nodes");
+    invalid.kinds.clear();
+    invalid.requires_provider = orders.provider_pin();
+    assert!(
+        invalid.validate().is_err(),
+        "provider cannot depend on another provider"
+    );
 }
 
 #[test]
@@ -727,6 +886,24 @@ impl Catalog {
         dev: bool,
     ) -> Result<Prepared> {
         manifest.validate()?;
+        ensure!(
+            !dev || manifest.provider_pin().is_none(),
+            "install provider packages and their consumers as tenant bundles"
+        );
+        if manifest.credential_provider {
+            ensure!(
+                bytes.is_empty(),
+                "a credential provider must not contain a component"
+            );
+            let digest = manifest.contract_digest();
+            let signer = manifest.verify(digest)?;
+            return Ok(Prepared {
+                signer,
+                manifest,
+                digest,
+                qualified_kinds: Vec::new(),
+            });
+        }
         ensure!(
             !bytes.is_empty() && bytes.len() <= MAX_UPLOAD_BYTES,
             "component upload must be 1 byte to 24 MiB"

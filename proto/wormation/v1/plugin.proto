@@ -87,6 +87,9 @@ message PluginVersion {
   // Distinct placements in current drafts and publications, not run counts.
   optional uint64 node_count = 18;
   optional uint64 flow_count = 19;
+  // Data-only provider, or consumer when only provider_pin is set.
+  bool credential_provider = 20;
+  string provider_pin = 21;
 }
 
 message PluginCredentialUsage {
@@ -266,6 +269,7 @@ message PluginCredentialCandidate {
   bool linked = 6;
   string reason = 7;
   string revision = 8;
+  string source_package = 9;
 }
 
 message PluginCredentialChange {
@@ -315,4 +319,5 @@ message InspectPluginRemovalResponse {
   uint64 pending_nodes = 5;
   uint64 historical_nodes = 6;
   uint64 dependent_credentials = 7;
+  uint64 dependent_packages = 8;
 }

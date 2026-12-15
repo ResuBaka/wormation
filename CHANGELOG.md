@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-15
+
+### Fixed
+
+- Browser smoke tests now verify workspace access after membership removal without racing a redirect and expect Retention in the administrator's User Guide.
+
 ## [0.17.1] - 2026-12-15
 
 ### Changed
@@ -419,7 +425,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.17.1...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.17.2...main
+[0.17.2]: https://github.com/wormation/wormation/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/wormation/wormation/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/wormation/wormation/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/wormation/wormation/compare/v0.15.0...v0.16.0

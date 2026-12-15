@@ -37,12 +37,32 @@ pub struct Manifest {
     pub hosts: BTreeSet<String>,
     #[serde(default)]
     pub http_credential: bool,
+    /// Administrators may approve hosts beyond `hosts`. Omitted from the
+    /// signed bytes when false so existing signatures stay valid.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tenant_hosts: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credential_types: Vec<Definition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credential_bindings: Vec<Binding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+/// Maximum number of approved hosts per plugin version.
+pub const MAX_HOSTS: usize = 32;
+
+/// An exact host name as used in manifests and host approvals: lowercase,
+/// without scheme, port, path, userinfo or wildcard.
+pub fn valid_host(host: &str) -> bool {
+    !host.contains('*')
+        && host.len() <= 253
+        && reqwest::Url::parse(&format!("https://{host}"))
+            .is_ok_and(|url| url.host_str() == Some(host))
 }
 
 pub struct Prepared {
@@ -125,21 +145,18 @@ impl Manifest {
             "declare 1 to 64 plugin node kinds"
         );
         ensure!(
-            self.hosts.len() <= 32,
+            self.hosts.len() <= MAX_HOSTS,
             "plugin may request up to 32 HTTP hosts"
         );
         for host in &self.hosts {
-            let url = reqwest::Url::parse(&format!("https://{host}"));
             ensure!(
-                !host.contains('*')
-                    && host.len() <= 253
-                    && url.is_ok_and(|url| url.host_str() == Some(host)),
+                valid_host(host),
                 "use an exact host name without a path, wildcard or port"
             );
         }
         ensure!(
-            !self.http_credential || !self.hosts.is_empty(),
-            "HTTP credentials require at least one requested host"
+            !self.http_credential || !self.hosts.is_empty() || self.tenant_hosts,
+            "HTTP credentials require at least one requested host or tenant_hosts"
         );
         ensure!(
             self.credential_types.len() <= 16
@@ -148,7 +165,8 @@ impl Manifest {
         );
         let mut ids = HashSet::new();
         for d in &self.credential_types {
-            d.validate(&self.hosts).map_err(anyhow::Error::msg)?;
+            d.validate(&self.hosts, self.tenant_hosts)
+                .map_err(anyhow::Error::msg)?;
             ensure!(
                 ids.insert(&d.id) && self.credential_bindings.iter().any(|b| b.local_id == d.id),
                 "duplicate or unbound credential type"
@@ -225,6 +243,66 @@ fn credential_contract_is_bound_to_the_manifest_and_artifact() {
     assert!(m.validate().is_err());
     m.credential_bindings.clear();
     assert!(m.validate().is_err());
+}
+
+#[test]
+fn tenant_hosts_and_credential_supplied_origins() {
+    let mut m: Manifest = toml::from_str(
+        r#"
+id = "shop"
+version = "1.0.0"
+kinds = ["shop.api"]
+tenant_hosts = true
+
+[[credential_types]]
+id = "token"
+label = "Shop token"
+fields = [{ name = "token", label = "Token", secret = true }]
+auth = { kind = "bearer", token = "token" }
+test_path = "/rest/V1/store/storeViews"
+
+[[credential_bindings]]
+type = "token"
+kinds = ["shop.api"]
+"#,
+    )
+    .unwrap();
+    m.validate().unwrap();
+    let json = serde_json::to_string(&m).unwrap();
+    assert!(json.contains(r#""tenant_hosts":true"#) && !json.contains("origin"));
+    let signed = m.signing_message([1; 32]).unwrap();
+    let id = m.recipes(&[1; 32]).into_keys().next().unwrap();
+    m.tenant_hosts = false;
+    assert!(m.validate().is_err(), "no destination at all");
+    m.hosts.insert("shop.example".into());
+    m.validate().unwrap();
+    assert_ne!(signed, m.signing_message([1; 32]).unwrap());
+    m.credential_types[0].origin = Some("https://shop.example".into());
+    assert_ne!(id, m.recipes(&[1; 32]).into_keys().next().unwrap());
+    m.hosts.clear();
+    m.tenant_hosts = true;
+    assert!(m.validate().is_err(), "fixed origins must be requested");
+
+    let generic: Manifest = serde_json::from_value(json!({
+        "id":"g","version":"1.0.0","kinds":["g.api"],"http_credential":true,"tenant_hosts":true
+    }))
+    .unwrap();
+    generic.validate().unwrap();
+
+    for host in ["shop.example", "10.0.0.1", "xn--bcher-kva.example"] {
+        assert!(valid_host(host), "{host}");
+    }
+    for host in [
+        "Shop.example",
+        "*.example",
+        "shop.example:443",
+        "https://shop.example",
+        "a/b",
+        "",
+        "u@h",
+    ] {
+        assert!(!valid_host(host), "{host}");
+    }
 }
 
 #[test]
@@ -485,11 +563,8 @@ fn bind_credential(
                 .find(|b| b.kinds.iter().any(|k| k == guest_kind))?;
             Some((id, &recipe.definition, binding.required))
         })?;
-    let approved = version.approved_types.contains(id)
-        && version
-            .approved_hosts
-            .iter()
-            .any(|h| h == definition.host());
+    let approved =
+        version.approved_types.contains(id) && definition.granted(&version.approved_hosts);
     descriptor.credentials = if required {
         &[CredentialField {
             field: "credential",
@@ -505,7 +580,9 @@ fn bind_credential(
     };
     descriptor.config_schema["pluginCredential"] = json!({
         "type": id, "package": version.package, "version": version.version,
-        "origin": definition.origin, "approved": approved, "required": required
+        "origin": definition.origin.clone().unwrap_or_default(),
+        "hosts": if definition.credential_origin() { version.approved_hosts.clone() } else { Vec::new() },
+        "approved": approved, "required": required
     });
     if let Some(fields) = descriptor.config_schema["fields"].as_array_mut() {
         fields.push(json!({

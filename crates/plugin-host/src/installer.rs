@@ -56,7 +56,8 @@ impl Package {
         json!({"component":hex::encode(self.prepared.digest),"manifest":hex::encode(&self.manifest_hash),
             "signed":self.signed,"kinds":self.prepared.qualified_kinds,"hosts":self.hosts,
             "recipes":self.prepared.manifest.recipes(&self.prepared.digest),
-            "credential":self.prepared.manifest.http_credential})
+            "credential":self.prepared.manifest.http_credential,
+            "tenant_hosts":self.prepared.manifest.tenant_hosts})
     }
 
     pub fn upload(&self) -> plugins::Upload<'_> {
@@ -67,6 +68,7 @@ impl Package {
             digest: &self.prepared.digest,
             kinds: &self.prepared.qualified_kinds,
             hosts: &self.hosts,
+            tenant_hosts: self.prepared.manifest.tenant_hosts,
             credential: self.prepared.manifest.http_credential,
             component: &self.component,
         }

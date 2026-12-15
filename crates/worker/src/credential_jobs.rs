@@ -185,12 +185,13 @@ async fn run_connection_test(
     credential: &Resolved,
 ) -> Result<(), String> {
     if credential.kind.starts_with("plugin:") {
-        let recipe =
+        let grant =
             wormation_db::plugins::granted_recipe(resolver.pool, resolver.tenant, &credential.kind)
                 .await
                 .map_err(|_| "could not check plugin grant")?
                 .ok_or("plugin credential unavailable")?;
-        let definition = recipe.definition;
+        let definition = grant.recipe.definition;
+        let origin = definition.destination(credential, &grant.approved_hosts)?;
         let path = definition
             .test_path
             .as_deref()
@@ -200,13 +201,16 @@ async fn run_connection_test(
         };
         let client = options.authenticated_client();
         let mut request = client
-            .get(format!("{}{path}", definition.origin))
+            .get(format!("{origin}{path}"))
             .build()
             .map_err(|_| "invalid plugin test endpoint")?;
         if !options.allows(request.url()) {
             return Err("plugin test target is not allowed".into());
         }
-        apply_http_credential(&mut request, &definition.http(credential)?)?;
+        apply_http_credential(
+            &mut request,
+            &definition.http(credential, &grant.approved_hosts)?,
+        )?;
         let status = client
             .execute(request)
             .await

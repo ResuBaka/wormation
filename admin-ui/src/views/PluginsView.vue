@@ -28,8 +28,27 @@ const editOpen = ref(false)
 const hosts = ref<string[]>([])
 const credential = ref(false)
 const approvedTypes = ref<string[]>([])
+const newHost = ref('')
 function approvedOrigin(origin: string) {
-  return hosts.value.some(host => origin === `https://${host}`)
+  // An empty origin means each credential supplies one on an approved host.
+  return origin ? hosts.value.some(host => origin === `https://${host}`) : hosts.value.length > 0
+}
+const hostChoices = computed(() => {
+  const plugin = editing.value
+  return plugin ? [...new Set([...plugin.requestedHosts, ...hosts.value])] : []
+})
+function addHost() {
+  let host = newHost.value.trim().toLowerCase()
+  if (host.includes('://')) {
+    try {
+      host = new URL(host).host
+    } catch {
+      // The server rejects invalid names with a specific message.
+    }
+  }
+  host = host.replace(/\/.*$/, '').replace(/\.$/, '')
+  if (host && !hosts.value.includes(host)) hosts.value.push(host)
+  newHost.value = ''
 }
 const error = ref('')
 
@@ -106,6 +125,7 @@ function open(plugin: PluginVersion, afterInstall = false) {
   justInstalled.value = afterInstall
   editing.value = plugin
   hosts.value = [...plugin.approvedHosts]
+  newHost.value = ''
   credential.value = plugin.allowCredential
   approvedTypes.value = [...plugin.approvedTypes]
   editOpen.value = true
@@ -301,7 +321,7 @@ async function remove(plugin: PluginVersion) {
           Hidden from the node palette. Choose <strong>Manage capabilities → Enable</strong> to add this version.
         </p>
         <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground sm:ml-[3.25rem]">
-          <span class="inline-flex items-center gap-1.5"><Globe class="size-4" />{{ plugin.requestedHosts.length ? `Approved hosts: ${plugin.approvedHosts.length}/${plugin.requestedHosts.length}` : 'No network access' }}</span>
+          <span class="inline-flex items-center gap-1.5"><Globe class="size-4" />{{ plugin.tenantHosts ? `Approved hosts: ${plugin.approvedHosts.length}` : plugin.requestedHosts.length ? `Approved hosts: ${plugin.approvedHosts.length}/${plugin.requestedHosts.length}` : 'No network access' }}</span>
           <span
             v-if="plugin.requestsCredential"
             class="inline-flex items-center gap-1.5"
@@ -361,20 +381,27 @@ async function remove(plugin: PluginVersion) {
           </DialogDescription>
         </DialogHeader>
         <p
-          v-if="justInstalled && (editing.requestedHosts.length || editing.requestsCredential)"
+          v-if="justInstalled && (editing.requestedHosts.length || editing.tenantHosts || editing.requestsCredential)"
           class="text-sm text-muted-foreground"
         >
           Permissions are optional. Select only the access you want to grant.
         </p>
         <fieldset
-          v-if="editing.requestedHosts.length"
+          v-if="editing.requestedHosts.length || editing.tenantHosts"
           class="space-y-2"
         >
           <legend class="text-sm font-semibold">
             HTTP hosts
           </legend>
+          <p
+            v-if="editing.tenantHosts"
+            class="text-sm text-muted-foreground"
+          >
+            This plugin works with your own services. Add the exact host names it may call, such as
+            <code>shop.example.com</code>. Private networks stay blocked.
+          </p>
           <label
-            v-for="host in editing.requestedHosts"
+            v-for="host in hostChoices"
             :key="host"
             class="flex items-center gap-2 text-sm"
           >
@@ -384,7 +411,31 @@ async function remove(plugin: PluginVersion) {
               :value="host"
             >
             {{ host }}
+            <span
+              v-if="!editing.requestedHosts.includes(host)"
+              class="text-xs text-muted-foreground"
+            >added by you</span>
           </label>
+          <form
+            v-if="editing.tenantHosts"
+            class="flex gap-2"
+            @submit.prevent="addHost"
+          >
+            <input
+              v-model="newHost"
+              aria-label="Host name to approve"
+              placeholder="shop.example.com"
+              class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+            >
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              :disabled="!newHost.trim() || hostChoices.length >= 32"
+            >
+              Add host
+            </Button>
+          </form>
         </fieldset>
         <label
           v-if="editing.requestsCredential"
@@ -417,7 +468,7 @@ async function remove(plugin: PluginVersion) {
             >
             <span class="min-w-0 break-words">
               <strong>{{ request.label }}</strong> · {{ request.strategy }}<br>
-              {{ request.origin }}<br>
+              {{ request.origin || 'Service URL entered per credential, on an approved host' }}<br>
               {{ request.fields.join(', ') }}<br>
               {{ request.bindings.join('; ') }}<br>
               {{ request.testPath ? `Test: GET ${request.testPath}` : 'No connection test' }}

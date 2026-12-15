@@ -19,12 +19,31 @@ pub struct Version {
     pub requests_credential: bool,
     pub allow_credential: bool,
     pub enabled: bool,
+    /// Administrators may approve hosts beyond `requested_hosts`.
+    pub tenant_hosts: bool,
 }
 
 macro_rules! columns {
     () => {
         "package, version, digest, kinds, requested_hosts, approved_hosts,
-         requests_credential, allow_credential, enabled, provenance, credential_recipes, approved_types"
+         requests_credential, allow_credential, enabled, provenance, credential_recipes, approved_types,
+         tenant_hosts"
+    };
+}
+
+/// SQL condition on a recipe `r.value` and a host array: a fixed origin must be
+/// on an approved host; a credential-supplied origin needs at least one host.
+macro_rules! granted_origin {
+    ($hosts:literal) => {
+        concat!(
+            "(CASE WHEN r.value->'definition' ? 'origin'
+               THEN r.value->'definition'->>'origin' = ANY(SELECT 'https://' || h FROM unnest(",
+            $hosts,
+            ") h)
+               ELSE cardinality(",
+            $hosts,
+            ") > 0 END)"
+        )
     };
 }
 
@@ -65,6 +84,7 @@ pub struct Upload<'a> {
     pub digest: &'a [u8],
     pub kinds: &'a [String],
     pub hosts: &'a [String],
+    pub tenant_hosts: bool,
     pub credential: bool,
     pub component: &'a [u8],
 }
@@ -123,8 +143,8 @@ async fn upload_in(
     }
     let installed = sqlx::query_as(concat!(
         "INSERT INTO plugin_versions (tenant_id, package, version, digest, kinds,
-                 requested_hosts, requests_credential, component, credential_recipes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ",
+                 requested_hosts, requests_credential, component, credential_recipes, tenant_hosts)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ",
         columns!()
     ))
     .bind(tenant)
@@ -136,6 +156,7 @@ async fn upload_in(
     .bind(manifest.credential)
     .bind(manifest.component)
     .bind(sqlx::types::Json(manifest.recipes))
+    .bind(manifest.tenant_hosts)
     .fetch_one(&mut *tx)
     .await?;
     Ok(UploadResult::Installed(Box::new(installed)))
@@ -158,11 +179,12 @@ pub async fn activate(
     Ok(sqlx::query_as(concat!(
         "UPDATE plugin_versions SET enabled = $4, approved_hosts = $5, allow_credential = $6, approved_types = $7
          WHERE tenant_id = $1 AND package = $2 AND version = $3
-           AND credential_recipes ?& $7 AND cardinality($7) <= 16
+           AND credential_recipes ?& $7 AND cardinality($7) <= 16 AND cardinality($5) <= 32
            AND NOT EXISTS (SELECT FROM jsonb_each(credential_recipes) r
-              WHERE r.key = ANY($7) AND NOT (r.value->'definition'->>'origin' = ANY(
-                SELECT 'https://' || h FROM unnest($5::text[]) h)))
-           AND $5 <@ requested_hosts AND (NOT $6 OR requests_credential) RETURNING ",
+              WHERE r.key = ANY($7) AND NOT ",
+        granted_origin!("$5::text[]"),
+        ")
+           AND (tenant_hosts OR $5 <@ requested_hosts) AND (NOT $6 OR requests_credential) RETURNING ",
         columns!()
     ))
     .bind(tenant)
@@ -187,16 +209,26 @@ pub async fn delete(pool: &PgPool, tenant: Uuid, package: &str, version: &str) -
     Ok(result.rows_affected() != 0)
 }
 
-pub async fn granted_recipe(pool: &PgPool, tenant: Uuid, id: &str) -> Result<Option<Recipe>> {
-    let recipe: Option<sqlx::types::Json<Recipe>> = sqlx::query_scalar(
-        "SELECT credential_recipes -> $2::text FROM plugin_versions
-         WHERE tenant_id=$1 AND enabled AND $2 = ANY(approved_types)
-           AND credential_recipes->$2::text->'definition'->>'origin' = ANY(
-             SELECT 'https://' || h FROM unnest(approved_hosts) h)",
-    )
+/// A usable plugin credential type and the version's current host grant.
+#[derive(Debug, Clone)]
+pub struct Grant {
+    pub recipe: Recipe,
+    pub approved_hosts: Vec<String>,
+}
+
+pub async fn granted_recipe(pool: &PgPool, tenant: Uuid, id: &str) -> Result<Option<Grant>> {
+    let row: Option<(sqlx::types::Json<Recipe>, Vec<String>)> = sqlx::query_as(concat!(
+        "SELECT r.value, approved_hosts FROM plugin_versions,
+                LATERAL (SELECT credential_recipes -> $2::text AS value) r
+         WHERE tenant_id=$1 AND enabled AND $2 = ANY(approved_types) AND ",
+        granted_origin!("approved_hosts")
+    ))
     .bind(tenant)
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    Ok(recipe.map(|r| r.0))
+    Ok(row.map(|(recipe, approved_hosts)| Grant {
+        recipe: recipe.0,
+        approved_hosts,
+    }))
 }

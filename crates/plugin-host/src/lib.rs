@@ -468,20 +468,26 @@ impl Node for ComponentNode {
                         if resolved.kind != binding.id {
                             return Err(NodeError::Config("incompatible plugin credential".into()));
                         }
-                        let recipe = wormation_db::plugins::granted_recipe(
+                        let grant = wormation_db::plugins::granted_recipe(
                             &binding.pool,
                             binding.tenant,
                             &binding.id,
                         )
                         .await
                         .map_err(|_| NodeError::Execution("could not check plugin grant".into()))?
-                        .filter(|r| r.bindings.iter().any(|b| b.kinds.contains(&guest_kind)))
+                        .filter(|g| {
+                            g.recipe
+                                .bindings
+                                .iter()
+                                .any(|b| b.kinds.contains(&guest_kind))
+                        })
                         .ok_or_else(|| {
                             NodeError::Config("plugin credential grant unavailable".into())
                         })?;
-                        resolved = recipe
+                        resolved = grant
+                            .recipe
                             .definition
-                            .http(&resolved)
+                            .http(&resolved, &grant.approved_hosts)
                             .map_err(NodeError::Config)?;
                     } else if !wormation_nodes::HTTP_CREDENTIALS.contains(&resolved.kind.as_str()) {
                         return Err(NodeError::Config("incompatible HTTP credential".into()));

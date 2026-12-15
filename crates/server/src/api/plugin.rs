@@ -30,7 +30,7 @@ fn requests(recipes: plugins::Recipes) -> Vec<pb::PluginCredentialRequest> {
             pb::PluginCredentialRequest {
                 id,
                 label: d.label,
-                origin: d.origin,
+                origin: d.origin.unwrap_or_default(),
                 strategy: match d.auth {
                     Auth::Bearer { .. } => "Bearer".into(),
                     Auth::Basic { .. } => "Basic".into(),
@@ -79,6 +79,7 @@ fn to_pb(version: plugins::Version) -> pb::PluginVersion {
         requests_credential: version.requests_credential,
         allow_credential: version.allow_credential,
         enabled: version.enabled,
+        tenant_hosts: version.tenant_hosts,
     }
 }
 
@@ -267,6 +268,7 @@ fn preview(value: &Value) -> Result<pb::PluginVersion, Status> {
         kinds: serde_json::from_value(package["kinds"].clone()).map_err(|_| missing())?,
         requested_hosts: serde_json::from_value(package["hosts"].clone()).map_err(|_| missing())?,
         requests_credential: package["credential"] == true,
+        tenant_hosts: package["tenant_hosts"] == true,
         origin: Some(origin(value)),
         ..Default::default()
     })
@@ -804,9 +806,19 @@ impl PluginService for PluginApi {
         req: Request<pb::SetPluginActivationRequest>,
     ) -> Result<Response<pb::SetPluginActivationResponse>, Status> {
         let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
-        let req = req.into_inner();
-        if req.hosts.len() > 32 {
-            return Err(Status::invalid_argument("approve up to 32 requested hosts"));
+        let mut req = req.into_inner();
+        for host in &mut req.hosts {
+            *host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+            if !wormation_plugin_host::tenant::valid_host(host) {
+                return Err(Status::invalid_argument(format!(
+                    "`{host}` is not an exact host name; omit the scheme, port, path and wildcards"
+                )));
+            }
+        }
+        req.hosts.sort();
+        req.hosts.dedup();
+        if req.hosts.len() > wormation_plugin_host::tenant::MAX_HOSTS {
+            return Err(Status::invalid_argument("approve up to 32 hosts"));
         }
         if req.enabled
             && plugins::list(&self.0.pool, tenant)

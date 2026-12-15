@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Tenant plugins for self-hosted services can let administrators approve their destinations. With `tenant_hosts = true` in the manifest, *Manage capabilities* accepts exact host names, and plugin credential types without a fixed `origin` store a Service URL per credential on an approved host. One marketplace package now serves any number of installations.
+
 ## [0.17.2] - 2026-12-15
 
 ### Fixed

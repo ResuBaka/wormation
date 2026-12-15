@@ -720,8 +720,15 @@ async function submit() {
           v-if="selected?.pluginPackage"
           class="rounded-md border bg-muted/40 px-3 py-2 text-sm"
         >
-          Plugin {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to
-          <strong>{{ selected.pluginOrigin }}</strong>.
+          <template v-if="selected.pluginOrigin">
+            Plugin {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to
+            <strong>{{ selected.pluginOrigin }}</strong>.
+          </template>
+          <template v-else>
+            Plugin {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to the
+            <strong>Service URL</strong> of this credential. Approved hosts:
+            <strong>{{ selected.pluginHosts.join(', ') || 'none' }}</strong>.
+          </template>
           <span v-if="selected.unavailable">Enable and approve this type in Manage capabilities to edit it.</span>
         </p>
         <p
@@ -931,7 +938,7 @@ async function submit() {
             :autocomplete="field.secret ? 'new-password' : 'off'"
             :required="!!activeCredential?.managedFields[field.name] || !!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
             :disabled="(!!activeCredential && fixedFields.has(field.name)) || (lockBaseUrl && field.name === 'baseUrl')"
-            :placeholder="field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
+            :placeholder="field.name === 'origin' && selected?.pluginHosts.length ? `https://${selected.pluginHosts[0]}` : field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
             @update:model-value="setFieldValue(field.name, String($event))"
           />
           <span

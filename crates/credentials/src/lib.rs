@@ -102,6 +102,10 @@ pub enum Error {
     UnknownField,
     #[error("invalid plugin authentication header value")]
     InvalidPluginHeader,
+    #[error(
+        "use an https:// origin on a host approved for this plugin version, without port, path, query or user information"
+    )]
+    UnapprovedPluginOrigin,
     #[error("credential field `{0}` is required")]
     RequiredField(&'static str),
     #[error("credential field `{0}` exceeds the maximum length")]

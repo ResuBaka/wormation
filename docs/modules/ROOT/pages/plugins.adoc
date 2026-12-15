@@ -380,10 +380,16 @@ namespace such as `acme.format`; see <<write-a-component-in-rust>> for reserved 
 `http-fetch` calls may reach, for example `["api.example.com"]`. Empty means no network
 access. A tenant administrator approves hosts under *Manage capabilities*.
 
+|`tenant_hosts`
+|no
+|Set to `true` when the destination depends on the installation, for example a
+self-hosted shop. A tenant administrator can then approve exact host names that are
+not in `hosts` (up to 32 in total). See <<tenant-hosts>>. Defaults to `false`.
+
 |`http_credential`
 |no
 |Set to `true` to request use of a saved HTTP credential. Requires at least one requested
-host. Defaults to `false`.
+host or `tenant_hosts = true`. Defaults to `false`.
 
 |`credential_types`, `credential_bindings`
 |no
@@ -471,6 +477,47 @@ fields = [
 ]
 auth = { kind = "basic", username = "user", password = "password" }
 ----
+
+[#tenant-hosts]
+=== Destinations chosen by the administrator
+
+A plugin for self-hosted software cannot name its destination when it is published.
+Set `tenant_hosts = true` and omit `origin` from the credential type:
+
+[source,toml]
+----
+id = "shop"
+version = "1.0.0"
+kinds = ["shop.api"]
+tenant_hosts = true
+
+[[credential_types]]
+id = "token"
+label = "Shop access token"
+fields = [{ name = "token", label = "Access token", secret = true }]
+auth = { kind = "bearer", token = "token" }
+test_path = "/rest/V1/store/storeViews"
+
+[[credential_bindings]]
+type = "token"
+kinds = ["shop.api"]
+----
+
+Under *Manage capabilities* the administrator adds the exact host names the
+plugin may call, such as `shop.example.com`, then approves the credential type.
+Each credential stores its own *Service URL*: an `https://` origin on one of the
+approved hosts, without port or path. One package then serves several
+installations, each with its own credential. The worker checks the origin against
+the current approval on every use: removing a host blocks credentials that point
+to it, and an authenticated request to any other origin fails. To move a
+credential to another host, create a new one. Private networks stay blocked and
+redirects are not followed. `origin` is reserved as a credential field name.
+
+A credential type without `origin` needs `hosts` or `tenant_hosts`. A type with a
+fixed `origin` still requires that exact host in `hosts`, also with `tenant_hosts`.
+`tenant_hosts` works with `http_credential` too, for example for OAuth 2 client
+credentials, whose origin is part of the generic HTTP credential. Hosts entered by
+the administrator need a Wormation release newer than v0.17.2 on the packer, servers and workers.
 
 The optional `test_path` is an absolute path on that origin without a query,
 fragment, escapes or traversal. The worker performs a GET only when requested.

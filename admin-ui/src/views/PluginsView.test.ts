@@ -80,6 +80,44 @@ it('requires both the exact host and an explicit credential approval', async () 
   }
 })
 
+it('lets the administrator add hosts for a credential type without a fixed origin', async () => {
+  const plugin = create(PluginVersionSchema, {
+    package: 'shop', version: '1.0.0', tenantHosts: true,
+    credentialRequests: [{ id: 'plugin:shop', label: 'Shop token', origin: '', strategy: 'Bearer', bindings: ['shop.api (required)'] }],
+  })
+  vi.mocked(pluginClient.listPlugins).mockResolvedValue(create(ListPluginsResponseSchema, { plugins: [plugin] }))
+  vi.mocked(pluginClient.setPluginActivation).mockClear()
+  const view = mount(PluginsView, {
+    attachTo: document.body,
+    global: { plugins: [createPinia()], stubs: { PluginMarketplace: true } },
+  })
+  try {
+    await flushPromises()
+    view.getComponent({ name: 'PluginMarketplace' }).vm.$emit('installed', plugin)
+    await flushPromises()
+    expect(document.body.textContent).toContain('Service URL entered per credential')
+    const type = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[value="plugin:shop"]')
+    expect(type()?.disabled).toBe(true)
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input[aria-label="Host name to approve"]')
+    if (!input) throw new Error('Missing host input')
+    input.value = 'https://Shop.Example.com/rest'
+    input.dispatchEvent(new Event('input'))
+    input.form?.requestSubmit()
+    await flushPromises()
+    expect(document.body.textContent).toMatch(/shop\.example\.com\s+added by you/)
+    expect(type()?.disabled).toBe(false)
+    type()?.click()
+    await flushPromises()
+    Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent.trim() === 'Enable')?.click()
+    await flushPromises()
+    expect(pluginClient.setPluginActivation).toHaveBeenCalledWith({
+      package: 'shop', version: '1.0.0', enabled: true, hosts: ['shop.example.com'], allowCredential: false, approvedTypes: ['plugin:shop'],
+    })
+  } finally {
+    view.unmount()
+  }
+})
+
 it('shows short exports for disabled versions and matches palette metadata by exact pin', async () => {
   const digest = 'a'.repeat(64)
   const pin = (kind: string, version: string) => `tenantpkg.demo.${kind}@${version}:${digest}`

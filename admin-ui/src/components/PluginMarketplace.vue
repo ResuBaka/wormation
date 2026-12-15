@@ -564,14 +564,15 @@ function install(previewId: string) {
           SHA-256: {{ preview.digest }}
         </p>
         <p>
-          Exports: {{ preview.kinds.join(', ') }}<br>Hosts: {{ preview.requestedHosts.join(', ') || 'None' }} ·
+          Exports: {{ preview.kinds.join(', ') }}<br>Hosts: {{ preview.requestedHosts.join(', ') || (preview.tenantHosts ? 'None requested' : 'None') }}
+          <span v-if="preview.tenantHosts">· Administrator-approved hosts allowed</span> ·
           Generic HTTP credential: {{ preview.requestsCredential ? 'Requested' : 'None' }}
         </p>
         <p
           v-for="request in preview.credentialRequests"
           :key="request.id"
         >
-          {{ request.label }} · {{ request.strategy }} · {{ request.origin }}<br>
+          {{ request.label }} · {{ request.strategy }} · {{ request.origin || 'Origin per credential' }}<br>
           {{ request.fields.join(', ') }} · {{ request.bindings.join('; ') }}
           <span v-if="request.testPath"> · Test: GET {{ request.testPath }}</span>
         </p>
@@ -592,7 +593,7 @@ function install(previewId: string) {
             v-for="request in v.credentialRequests"
             :key="request.id"
           >
-            {{ request.label }} · {{ request.strategy }} · {{ request.origin }} · {{ request.bindings.join('; ') }}
+            {{ request.label }} · {{ request.strategy }} · {{ request.origin || 'Origin per credential' }} · {{ request.bindings.join('; ') }}
           </p>
         </details>
         <label v-if="review.data.sourceChange"><input

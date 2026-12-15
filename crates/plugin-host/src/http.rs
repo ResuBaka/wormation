@@ -181,17 +181,23 @@ mod tests {
             let d:wormation_credentials::plugin::Definition=serde_json::from_value(json!({
                 "id":"account","label":"Acme","origin":"https://api.example.org","auth":auth,"fields":fields
             })).unwrap();
-            d.validate(&["api.example.org".into()].into()).unwrap();
-            let (public, secrets) = d.split(input, true, &Default::default()).unwrap();
+            d.validate(&["api.example.org".into()].into(), false)
+                .unwrap();
+            let hosts = ["api.example.org".to_owned()];
+            let origin = d.origin.clone().unwrap();
+            let (public, secrets) = d.split(input, true, &Default::default(), &hosts).unwrap();
             assert!(!public.contains_key("key"));
             let c = d
-                .http(&Resolved {
-                    kind: "plugin:example".into(),
-                    public,
-                    secrets,
-                })
+                .http(
+                    &Resolved {
+                        kind: "plugin:example".into(),
+                        public,
+                        secrets,
+                    },
+                    &hosts,
+                )
                 .unwrap();
-            let mut req = Client::new().get(&d.origin).build().unwrap();
+            let mut req = Client::new().get(&origin).build().unwrap();
             let encoded = apply_http_credential(&mut req, &c).unwrap();
             assert_eq!(req.headers()[name], expected);
             assert!(
@@ -205,7 +211,7 @@ mod tests {
                     &["api.example.org".into()].into(),
                     HttpRequest {
                         method: "GET".into(),
-                        url: d.origin,
+                        url: origin,
                         headers: vec![(name.to_lowercase(), "replace".into())],
                         body: None,
                     },

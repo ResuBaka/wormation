@@ -112,6 +112,7 @@ async fn marketplace_serializes_duplicates_and_last_slot(pool: PgPool) {
                 digest: &[1; 32],
                 kinds: &kinds,
                 hosts: &[],
+                tenant_hosts: false,
                 credential: false,
                 component: b"bytes",
             },
@@ -284,6 +285,7 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
         digest: &digest,
         kinds: &kinds,
         hosts: &hosts,
+        tenant_hosts: false,
         credential: false,
         component: b"fixture",
     }
@@ -405,5 +407,156 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
         !plugins::delete(&pool, tenant, "test", "1.0.0")
             .await
             .unwrap()
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn tenant_hosts_and_credential_supplied_origins(pool: PgPool) {
+    let tenant = DEFAULT_TENANT_ID;
+    let kinds = ["tenantpkg.shop.shop.api@1.0.0:fixture".to_owned()];
+    let recipe = |origin: Option<&str>| {
+        let mut definition = serde_json::json!({"id":"token","label":"Shop token",
+            "fields":[{"name":"token","label":"Token","secret":true}],"auth":{"kind":"bearer","token":"token"}});
+        if let Some(origin) = origin {
+            definition["origin"] = origin.into();
+        }
+        serde_json::from_value(serde_json::json!({
+            "definition": definition, "bindings":[{"type":"token","kinds":["shop.api"]}]
+        }))
+        .unwrap()
+    };
+    let install = |package: &'static str,
+                   tenant_hosts: bool,
+                   requested: Vec<String>,
+                   origin: Option<&'static str>| {
+        let pool = pool.clone();
+        let kinds = kinds.clone();
+        async move {
+            plugins::upload(
+                &pool,
+                tenant,
+                plugins::Upload {
+                    recipes: std::collections::BTreeMap::from([(
+                        format!("plugin:{package}"),
+                        recipe(origin),
+                    )]),
+                    package,
+                    version: "1.0.0",
+                    digest: &[3; 32],
+                    kinds: &kinds,
+                    hosts: &requested,
+                    tenant_hosts,
+                    credential: false,
+                    component: b"fixture",
+                },
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let activate = |package: &'static str, hosts: Vec<String>, types: Vec<String>| {
+        let pool = pool.clone();
+        async move {
+            plugins::activate(
+                &pool,
+                tenant,
+                plugins::Activation {
+                    package,
+                    version: "1.0.0",
+                    enabled: true,
+                    hosts: &hosts,
+                    credential: false,
+                    approved_types: &types,
+                },
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let hosts = |names: &[&str]| names.iter().map(|h| h.to_string()).collect::<Vec<_>>();
+
+    // A package with tenant_hosts accepts administrator hosts and a credential-supplied origin.
+    assert!(
+        matches!(install("open", true, vec![], None).await, plugins::UploadResult::Installed(v) if v.tenant_hosts)
+    );
+    assert!(
+        activate("open", vec![], vec!["plugin:open".into()])
+            .await
+            .is_none(),
+        "needs a host"
+    );
+    let too_many: Vec<String> = (0..33).map(|i| format!("h{i}.example")).collect();
+    assert!(activate("open", too_many, vec![]).await.is_none());
+    let version = activate(
+        "open",
+        hosts(&["a.example", "b.example"]),
+        vec!["plugin:open".into()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(version.approved_hosts, hosts(&["a.example", "b.example"]));
+    let grant = plugins::granted_recipe(&pool, tenant, "plugin:open")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(grant.approved_hosts, hosts(&["a.example", "b.example"]));
+    assert!(grant.recipe.definition.origin.is_none());
+    // Without approved hosts the type is not granted.
+    activate("open", vec![], vec![]).await.unwrap();
+    assert!(
+        plugins::granted_recipe(&pool, tenant, "plugin:open")
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Without tenant_hosts approved hosts stay a subset of requested hosts,
+    // also when the database is written directly.
+    install("closed", false, hosts(&["a.example"]), None).await;
+    assert!(
+        activate("closed", hosts(&["b.example"]), vec![])
+            .await
+            .is_none()
+    );
+    assert!(
+        activate(
+            "closed",
+            hosts(&["a.example"]),
+            vec!["plugin:closed".into()]
+        )
+        .await
+        .is_some()
+    );
+    assert!(
+        sqlx::query(
+            "UPDATE plugin_versions SET approved_hosts = '{b.example}' WHERE package = 'closed'"
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
+
+    // A fixed origin still needs its exact host, even with tenant_hosts.
+    install(
+        "fixed",
+        true,
+        hosts(&["a.example"]),
+        Some("https://a.example"),
+    )
+    .await;
+    assert!(
+        activate("fixed", hosts(&["b.example"]), vec!["plugin:fixed".into()])
+            .await
+            .is_none()
+    );
+    assert!(
+        activate(
+            "fixed",
+            hosts(&["a.example", "b.example"]),
+            vec!["plugin:fixed".into()]
+        )
+        .await
+        .is_some()
     );
 }

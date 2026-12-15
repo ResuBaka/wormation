@@ -31,11 +31,14 @@ message PluginVersion {
   PluginOrigin origin = 10;
   repeated PluginCredentialRequest credential_requests = 11;
   repeated string approved_types = 12;
+  // The administrator may approve hosts beyond requested_hosts.
+  bool tenant_hosts = 13;
 }
 
 message PluginCredentialRequest {
   string id = 1;
   string label = 2;
+  // Empty when each credential supplies its own origin on an approved host.
   string origin = 3;
   string strategy = 4;
   repeated string fields = 5;

@@ -472,6 +472,9 @@ Brand colours are kept. Use `currentColor` for strokes and fills that should fol
 light or dark theme like the built-in icons, for example a Lucide-style 24 × 24 glyph with
 `fill="none" stroke="currentColor" stroke-width="2"`.
 
+`icon` and `[icons]` need Wormation v0.20.0 or later on the packer, servers and workers.
+Older versions reject manifests that declare them.
+
 [#plugin-credentials]
 == Plugin-defined credentials
 

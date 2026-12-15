@@ -11,6 +11,7 @@ import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 import InternalTableNodeConfig from '@/tables/InternalTableNodeConfig.vue'
 
 import FieldInput from './fields/FieldInput.vue'
+import MergeFields from './fields/MergeFields.vue'
 import PackageEntryField from './fields/PackageEntryField.vue'
 import ExpressionButton from './fields/ExpressionButton.vue'
 import ExpressionModeField from './fields/ExpressionModeField.vue'
@@ -213,7 +214,7 @@ function applyJson() {
           :class="{ inline: field.type === 'boolean' && !field.runtimeType }"
         >
           <label
-            v-if="!field.type.startsWith('database') && !isSubflowInputSchema(field)"
+            v-if="field.type !== 'mergeFields' && !field.type.startsWith('database') && !isSubflowInputSchema(field)"
             :for="`${nodeId}-${field.name}`"
           >{{ field.label }}</label>
           <AgentLibrary
@@ -224,8 +225,14 @@ function applyJson() {
             :field="field.name"
             @change="set(field.name, $event)"
           />
+          <MergeFields
+            v-if="field.type === 'mergeFields'"
+            :count="inputPorts(nodeType, config).length"
+            :model-value="value(field.name)"
+            @update:model-value="set(field.name, $event)"
+          />
           <CredentialPicker
-            v-if="field.type === 'credential'"
+            v-else-if="field.type === 'credential'"
             :input-id="`${nodeId}-${field.name}`"
             :types="nodeType?.credentials.find((entry) => entry.field === field.name)?.types ?? []"
             :anonymous="nodeType?.type.startsWith('tenantpkg.') && nodeType.credentials.some(entry => entry.field === field.name && !entry.required)"

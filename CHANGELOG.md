@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Merge can match on several fields at once. In **Combine by matching field**, choose **Add field** for each additional condition.
 - Tenant plugins can ship their own icons. A manifest declares up to eight SVG icons under `[icons]` and a package icon with `icon`; each node chooses `plugin:<name>` or a built-in icon in its descriptor. `plugin pack` embeds the files, and the server keeps only an allowlist of shapes, attributes and colours. The Plugins page, the marketplace preview, the palette, the canvas and the node panel show the icons.
 
 ### Changed

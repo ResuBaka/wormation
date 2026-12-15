@@ -286,7 +286,8 @@ another input before saving or running the flow.
 Both Combine modes default to two inputs and support up to four.
 *Combine by position* merges items at the same position until the shortest input runs out.
 *Combine by matching field* compares the text form of a configured dot-path field on each
-input with the key from Input 1. An absent field never matches. Keep only rows with a
+input with the key from Input 1. Choose *Add field* to compare another path per input.
+All configured fields must match. An absent field never matches. Keep only rows with a
 match on every input, or keep every Input 1 row and omit any unmatched right inputs.
 Duplicate matches emit every combination, in input and row order. Later inputs win
 field collisions. Linked-item references can follow all contributing rows; multiple
@@ -294,7 +295,10 @@ distinct origins from the same upstream step are ambiguous. A Combine using more
 two inputs is limited to 100,000 rows and 16 MiB of JSON output.
 
 In the flow definition, `combineInputCount` sets the number of inputs for either Combine
-mode. Matching fields are `field1` through `field4`. `inputCount` sets the number of
+mode. Matching fields are `field1` through `field4`. Each row in `additionalFields`
+lists another path per input, in port order. For example, with `field1` and `field2`
+set to `order_id`, `"additionalFields": [["customer.id", "buyer_id"]]` also checks
+the customer. `inputCount` sets the number of
 inputs for `append` and `chooseBranch`. `branch` selects a one-based input number in
 `chooseBranch` mode, with Input 1 as the default. `InspectNodePorts` returns the input
 and output ports for the supplied configuration.

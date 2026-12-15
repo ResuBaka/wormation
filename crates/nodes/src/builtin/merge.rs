@@ -30,6 +30,7 @@ struct Config {
     field2: String,
     field3: String,
     field4: String,
+    additional_fields: Vec<Vec<String>>,
     join: Join,
     input_count: Option<Value>,
     combine_input_count: Option<Value>,
@@ -54,16 +55,27 @@ impl Config {
         selection(self.branch.as_ref(), 1, 1, count, "branch")
     }
 
-    fn match_fields(&self, count: usize) -> Result<impl Iterator<Item = &str>, NodeError> {
+    fn match_fields(&self, count: usize) -> Result<Vec<Vec<&str>>, NodeError> {
         let fields = [&self.field1, &self.field2, &self.field3, &self.field4];
-        let fields = fields.into_iter().take(count).map(|field| field.trim());
-        if let Some(port) = fields.clone().position(str::is_empty) {
-            return Err(NodeError::Config(format!(
-                "match field for input {} is required",
-                port + 1
-            )));
-        }
-        Ok(fields)
+        fields
+            .into_iter()
+            .take(count)
+            .enumerate()
+            .map(|(port, first)| {
+                let mut paths = vec![first.trim()];
+                for row in &self.additional_fields {
+                    paths.push(row.get(port).map_or("", |path| path.trim()));
+                }
+                if let Some(row) = paths.iter().position(|path| path.is_empty()) {
+                    return Err(NodeError::Config(format!(
+                        "match field for input {} is required (row {})",
+                        port + 1,
+                        row + 1
+                    )));
+                }
+                Ok(paths)
+            })
+            .collect()
     }
 }
 
@@ -192,6 +204,15 @@ impl Node for Merge {
                         json!({"mode": ["combineByField"], "combineInputCount": ["4"]}),
                     ),
                     schema::show_if(
+                        schema::field(
+                            "additionalFields",
+                            "Additional matching fields",
+                            "mergeFields",
+                        ),
+                        "mode",
+                        &["combineByField"],
+                    ),
+                    schema::show_if(
                         schema::select(
                             "join",
                             "Keep",
@@ -222,7 +243,9 @@ impl Node for Merge {
         if matches!(config.mode, Mode::ChooseBranch) {
             config.branch(count).map_err(|error| error.to_string())?;
         }
-        if matches!(config.mode, Mode::CombineByField) && count > 2 {
+        if matches!(config.mode, Mode::CombineByField)
+            && (count > 2 || !config.additional_fields.is_empty())
+        {
             let _ = config
                 .match_fields(count)
                 .map_err(|error| error.to_string())?;
@@ -285,8 +308,14 @@ fn combine(
             output.emit(&parents[..inputs.len()])?;
         }
     } else {
-        let key = |item: &Value, field: &str| get_path(item, field).map(wormation_expr::to_text);
-        let mut fields = cfg.match_fields(inputs.len())?;
+        // Keep components separate so delimiters in field values cannot collide.
+        let key = |item: &Value, fields: &[&str]| {
+            fields
+                .iter()
+                .map(|field| get_path(item, field).map(wormation_expr::to_text))
+                .collect::<Option<Vec<_>>>()
+        };
+        let mut fields = cfg.match_fields(inputs.len())?.into_iter();
         let first = fields.next().expect("at least two match fields");
         let indexes: Vec<_> = inputs[1..]
             .iter()
@@ -294,7 +323,7 @@ fn combine(
             .map(|(items, field)| {
                 let mut index = HashMap::<_, Vec<usize>>::new();
                 for (row, item) in items.iter().enumerate() {
-                    if let Some(key) = key(item, field) {
+                    if let Some(key) = key(item, &field) {
                         index.entry(key).or_default().push(row);
                     }
                 }
@@ -304,7 +333,7 @@ fn combine(
         let mut parents = Vec::with_capacity(inputs.len());
         let mut matches = Vec::with_capacity(indexes.len());
         for (row, item) in inputs[0].iter().enumerate() {
-            let value = key(item, first);
+            let value = key(item, &first);
             matches.clear();
             matches.extend(indexes.iter().map(|index| {
                 value
@@ -463,6 +492,43 @@ mod tests {
             .len(),
             2
         );
+    }
+
+    #[tokio::test]
+    async fn matches_all_fields_across_inputs() {
+        let mut cfg = json!({
+            "mode":"combineByField", "combineInputCount":3,
+            "field1":"id", "field2":"ref", "field3":"order",
+            "additionalFields":[["customer.id", "buyer", "owner"]]
+        });
+        let items = || {
+            PortItems::from([
+                (
+                    INPUT1.into(),
+                    vec![json!({"id":1,"customer":{"id":2}}), json!({"id":1})],
+                ),
+                (
+                    INPUT2.into(),
+                    vec![
+                        json!({"ref":1,"buyer":3}),
+                        json!({"ref":1,"buyer":"2"}),
+                        json!({"ref":1}),
+                    ],
+                ),
+                ("input3".into(), vec![json!({"order":1,"owner":3})]),
+            ])
+        };
+        assert!(port(Merge.execute(ctx_ports(&cfg, items())).await.unwrap(), MAIN).is_empty());
+        cfg["join"] = json!("left");
+        assert_eq!(
+            port(Merge.execute(ctx_ports(&cfg, items())).await.unwrap(), MAIN),
+            vec![
+                json!({"id":1,"customer":{"id":2},"ref":1,"buyer":"2"}),
+                json!({"id":1})
+            ]
+        );
+        cfg["additionalFields"] = json!([["customer.id", "buyer"]]);
+        assert!(Merge.check_config(&cfg).unwrap_err().contains("input 3"));
     }
 
     fn colliding_join_keys() -> PortItems {

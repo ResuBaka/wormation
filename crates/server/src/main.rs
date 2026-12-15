@@ -250,7 +250,11 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn run(cli: Cli) -> anyhow::Result<()> {
-    if let Some(Command::Plugin { action }) = &cli.command {
+    use wormation_plugin_host::cli::Command as Plugin;
+    if let Some(Command::Plugin {
+        action: action @ (Plugin::Pack { .. } | Plugin::Test { .. }),
+    }) = &cli.command
+    {
         return wormation_plugin_host::cli::run(action).await;
     }
     let database_url = cli
@@ -264,6 +268,52 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         .context("running migrations")?;
 
     match cli.command {
+        #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+        Some(Command::Plugin {
+            action:
+                Plugin::Link {
+                    tenant,
+                    path,
+                    component_path,
+                    host,
+                },
+        }) => {
+            use wormation_plugin_host::dev;
+            let id = wormation_db::users::tenant_by_slug(&pool, &tenant)
+                .await?
+                .context("tenant not found")?;
+            let digest = dev::link(
+                &Default::default(),
+                &pool,
+                id,
+                dev::Source {
+                    path,
+                    component: component_path,
+                    hosts: host,
+                    actor: None,
+                },
+            )
+            .await?;
+            println!("Linked build {digest}");
+            Ok(())
+        }
+        #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+        Some(Command::Plugin {
+            action: Plugin::Unlink { tenant, package },
+        }) => {
+            anyhow::ensure!(
+                wormation_plugin_host::dev::enabled(),
+                "development links disabled"
+            );
+            let id = wormation_db::users::tenant_by_slug(&pool, &tenant)
+                .await?
+                .context("tenant not found")?;
+            anyhow::ensure!(
+                wormation_db::plugins_dev::unlink(&pool, id, &package).await?,
+                "plugin not linked"
+            );
+            Ok(())
+        }
         Some(Command::Plugin { .. }) => {
             unreachable!("local plugin commands do not connect to the database")
         }
@@ -611,6 +661,19 @@ async fn serve_with_registry(
         node_preview_slots: Arc::new(tokio::sync::Semaphore::new(8)),
         pool,
     };
+
+    let dev_links = api::dev_links_enabled();
+    wormation_db::plugins_dev::configure(&state.pool, dev_links).await?;
+    #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+    if dev_links {
+        tracing::warn!(
+            "Development plugin links active: unsigned local builds auto-approve manifest capabilities"
+        );
+        tokio::spawn(wormation_plugin_host::dev::poll(
+            state.plugins.clone(),
+            state.pool.clone(),
+        ));
+    }
 
     // Prune expired installation records hourly.
     {

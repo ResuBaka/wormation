@@ -24,6 +24,8 @@ use wormation_nodes::{
 
 mod bindings;
 pub mod cli;
+#[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+pub mod dev;
 mod http;
 pub mod icon;
 pub mod installer;
@@ -177,6 +179,7 @@ impl Runtime {
                     descriptor,
                     component: compiled.instance.clone(),
                     runtime: self.clone(),
+                    dev_network: None,
                     hosts,
                     credential: false,
                     binding: None,
@@ -254,6 +257,7 @@ impl Runtime {
                 descriptor,
                 component: compiled.instance,
                 runtime: self.clone(),
+                dev_network: None,
                 hosts: Arc::new(hosts),
                 credential: false,
                 binding: None,
@@ -405,6 +409,7 @@ struct GrantedBinding {
 }
 
 struct ComponentNode {
+    dev_network: Option<http::Network>,
     guest_kind: String,
     descriptor: NodeDescriptor,
     component: PreparedPlugin,
@@ -572,7 +577,10 @@ impl Node for ComponentNode {
             node_id: ctx.node_id.to_owned(),
             run_id: ctx.run.run_id.to_owned(),
             cancel: ctx.cancellation,
-            network: runtime.http.clone(),
+            network: self
+                .dev_network
+                .clone()
+                .unwrap_or_else(|| runtime.http.clone()),
             hosts: match credential_host {
                 Some(host) => Arc::new(self.hosts.iter().cloned().chain([host]).collect()),
                 None => self.hosts.clone(),
@@ -696,6 +704,7 @@ fn validate_descriptor(d: types::Descriptor) -> Result<NodeDescriptor> {
         "ai",
         "vector",
         "tenantpkg",
+        "devlink",
         "integration",
     ];
     let segments: Vec<_> = d.kind.split('.').collect();

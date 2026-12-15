@@ -23,6 +23,23 @@ use crate::{
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Link a project on a development server.
+    #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+    Link {
+        path: String,
+        #[arg(long)]
+        tenant: String,
+        #[arg(long, default_value = "plugin.wasm")]
+        component_path: String,
+        #[arg(long)]
+        host: Vec<String>,
+    },
+    #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+    Unlink {
+        package: String,
+        #[arg(long)]
+        tenant: String,
+    },
     /// Bundle a manifest and a component into a .wormation-plugin file.
     Pack {
         #[arg(long)]
@@ -126,6 +143,10 @@ fn bundles_with_icons_decode_for_local_tests() {
 
 pub async fn run(command: &Command) -> Result<()> {
     match command {
+        #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+        Command::Link { .. } | Command::Unlink { .. } => {
+            anyhow::bail!("development links require Postgres")
+        }
         Command::Pack {
             manifest,
             component,

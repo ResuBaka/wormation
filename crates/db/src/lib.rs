@@ -30,6 +30,7 @@ pub mod oidc_settings;
 pub mod packages;
 pub mod plugin_links;
 pub mod plugins;
+pub mod plugins_dev;
 pub mod published_fleet;
 pub mod queue;
 pub mod resource_icons;

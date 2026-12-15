@@ -13,7 +13,7 @@ import {
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { teamClient } from '@/api/client'
+import { pluginClient, teamClient } from '@/api/client'
 import AppearanceDialog from '@/components/AppearanceDialog.vue'
 import AppLogo from '@/components/AppLogo.vue'
 import QuickMenu from '@/components/QuickMenu.vue'
@@ -25,12 +25,52 @@ import GuideLink from '@/help/GuideLink.vue'
 import { notifyError } from '@/lib/errorNotifications'
 import { adminSettingsPath, navigation } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { useFlowStore } from '@/stores/flows'
+import { toast } from 'vue-sonner'
 import { useUpdatesStore } from '@/stores/updates'
 
 const auth = useAuthStore()
+const flows = useFlowStore()
+watch(() => auth.user, (user, _, cleanup) => {
+  flows.devLinksEnabled = false
+  if (!user || auth.needsTenantSelection) return
+  const controller = new AbortController()
+  let timer: number | undefined
+  let previous: Record<string, string> | undefined
+  async function checkCatalog() {
+    try {
+      const { pluginDevLinksEnabled, builds } = await pluginClient.getServerInfo({}, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      flows.devLinksEnabled = pluginDevLinksEnabled
+      if (previous) {
+        const changed = Object.entries(builds).filter(([id, revision]) => previous?.[id] !== revision)
+        if (changed.length || Object.keys(previous).some(id => !(id in builds))) {
+          await flows.loadNodeTypes(true)
+          for (const [id, revision] of changed) toast.success(`Rebuilt ${id} (sha ${revision.slice(0, 6)})`)
+        }
+      }
+      previous = builds
+    } catch {
+      // Retry transient failures only on development installations.
+    } finally {
+      if (!controller.signal.aborted && flows.devLinksEnabled) timer = window.setTimeout(checkCatalog, 400)
+    }
+  }
+  void checkCatalog()
+  cleanup(() => {
+    controller.abort()
+    window.clearTimeout(timer)
+  })
+}, { immediate: true })
 const updates = useUpdatesStore()
 const indicator = computed(() => updates.indicator)
 const router = useRouter()
+const devDestination = { name: 'plugins', hash: '#linked-directories' }
+function revealLinkedDirectories() {
+  if (router.currentRoute.value.hash === devDestination.hash) {
+    document.getElementById('linked-directories')?.scrollIntoView({ block: 'nearest' })
+  }
+}
 // Match Tailwind's lg breakpoint so the primary links and account controls fit on one row.
 const wide = useMediaQuery('(min-width: 64rem)')
 const visible = computed(() => navigation.filter((entry) => entry.visible(auth)))
@@ -242,84 +282,127 @@ async function logout() {
         </DropdownMenuPortal>
       </DropdownMenuRoot>
 
-      <DropdownMenuRoot>
-        <DropdownMenuTrigger as-child>
-          <Button
-            id="account-menu-button"
-            variant="ghost"
-            size="sm"
-            class="gap-1 px-1 has-[>svg]:px-1"
-            aria-label="Account menu"
-          >
-            <span
-              class="grid size-7 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary-text"
-              aria-hidden="true"
+      <div class="relative">
+        <DropdownMenuRoot>
+          <DropdownMenuTrigger as-child>
+            <Button
+              id="account-menu-button"
+              variant="ghost"
+              size="sm"
+              class="gap-1 px-1 has-[>svg]:px-1"
+              aria-label="Account menu"
+              :aria-description="flows.devLinksEnabled ? 'Dev Mode: local plugin links enabled' : undefined"
+              :title="flows.devLinksEnabled ? 'Dev Mode: local plugin links enabled' : undefined"
             >
-              <template v-if="initials">{{ initials }}</template>
-              <User v-else />
-            </span>
-            <ChevronDown class="size-3.5 text-muted-foreground" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuPortal>
-          <DropdownMenuContent
-            :class="menuClass"
-            align="end"
-            :side-offset="6"
-            :collision-padding="8"
-            @close-auto-focus="showAppearance && $event.preventDefault()"
-          >
-            <DropdownMenuLabel class="px-2 py-1.5 wrap-anywhere">
-              <div class="font-semibold">
-                {{ displayName }}
-              </div>
-              <div class="text-xs text-muted-foreground">
-                {{ auth.user.email }}
-              </div>
-              <div class="mt-1 text-xs text-muted-foreground capitalize">
-                {{ auth.user.role }}
-              </div>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator class="my-1 h-px bg-border" />
-            <DropdownMenuItem
-              v-for="entry in account"
-              :key="entry.to"
-              :class="[itemClass, 'aria-[current=page]:bg-accent aria-[current=page]:font-medium']"
-              as-child
-            >
-              <RouterLink
-                :to="entry.to"
-                :active-class="entry.to === adminSettingsPath ? 'bg-accent font-medium' : undefined"
+              <span
+                class="relative grid size-7 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary-text"
+                aria-hidden="true"
               >
-                <component :is="entry.icon" />
-                {{ entry.label }}
-              </RouterLink>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              :class="itemClass"
-              @select="showAppearance = true"
+                <template v-if="initials">{{ initials }}</template>
+                <User v-else />
+                <span
+                  v-if="flows.devLinksEnabled && !auth.administrator"
+                  class="absolute right-0 bottom-0 size-2 rounded-full bg-amber-500 ring-2 ring-[var(--app-header,var(--background))]"
+                />
+              </span>
+              <ChevronDown class="size-3.5 text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuContent
+              :class="menuClass"
+              align="end"
+              :side-offset="6"
+              :collision-padding="8"
+              @close-auto-focus="showAppearance && $event.preventDefault()"
             >
-              <Palette /> Appearance
-            </DropdownMenuItem>
-            <template v-if="!wide && auth.tenants.length > 1">
+              <DropdownMenuLabel class="px-2 py-1.5 wrap-anywhere">
+                <div class="font-semibold">
+                  {{ displayName }}
+                </div>
+                <div class="text-xs text-muted-foreground">
+                  {{ auth.user.email }}
+                </div>
+                <div class="mt-1 text-xs text-muted-foreground capitalize">
+                  {{ auth.user.role }}
+                </div>
+                <div
+                  v-if="flows.devLinksEnabled && !auth.administrator"
+                  class="mt-2 border-t pt-2 text-xs"
+                >
+                  <div class="flex items-center gap-1.5 font-medium">
+                    <span class="size-2 rounded-full bg-amber-500" />
+                    Dev Mode
+                  </div>
+                  <p class="mt-0.5 text-muted-foreground">
+                    Local plugin links are enabled.
+                  </p>
+                </div>
+              </DropdownMenuLabel>
+              <DropdownMenuItem
+                v-if="flows.devLinksEnabled && auth.administrator"
+                :class="itemClass"
+                as-child
+              >
+                <RouterLink
+                  :to="devDestination"
+                  @click="revealLinkedDirectories"
+                >
+                  <span class="size-2 rounded-full bg-amber-500" />
+                  <span>Dev Mode<span class="block text-xs text-muted-foreground">Manage linked directories</span></span>
+                </RouterLink>
+              </DropdownMenuItem>
               <DropdownMenuSeparator class="my-1 h-px bg-border" />
-              <TenantMenuItems
-                :tenants="auth.tenants"
-                :active-tenant-id="auth.user.tenantId"
-                :disabled="!!auth.switchingTenant"
-                @select="switchTenant"
-              />
-            </template>
-            <DropdownMenuSeparator class="my-1 h-px bg-border" />
-            <DropdownMenuItem
-              :class="itemClass"
-              @select="logout"
-            >
-              <LogOut /> Log out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenuPortal>
-      </DropdownMenuRoot>
+              <DropdownMenuItem
+                v-for="entry in account"
+                :key="entry.to"
+                :class="[itemClass, 'aria-[current=page]:bg-accent aria-[current=page]:font-medium']"
+                as-child
+              >
+                <RouterLink
+                  :to="entry.to"
+                  :active-class="entry.to === adminSettingsPath ? 'bg-accent font-medium' : undefined"
+                >
+                  <component :is="entry.icon" />
+                  {{ entry.label }}
+                </RouterLink>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                :class="itemClass"
+                @select="showAppearance = true"
+              >
+                <Palette /> Appearance
+              </DropdownMenuItem>
+              <template v-if="!wide && auth.tenants.length > 1">
+                <DropdownMenuSeparator class="my-1 h-px bg-border" />
+                <TenantMenuItems
+                  :tenants="auth.tenants"
+                  :active-tenant-id="auth.user.tenantId"
+                  :disabled="!!auth.switchingTenant"
+                  @select="switchTenant"
+                />
+              </template>
+              <DropdownMenuSeparator class="my-1 h-px bg-border" />
+              <DropdownMenuItem
+                :class="itemClass"
+                @select="logout"
+              >
+                <LogOut /> Log out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenuPortal>
+        </DropdownMenuRoot>
+        <RouterLink
+          v-if="flows.devLinksEnabled && auth.administrator"
+          :to="devDestination"
+          aria-label="Dev Mode: manage linked directories"
+          title="Dev Mode: manage linked directories"
+          class="absolute -bottom-0.5 left-5 grid size-4 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+          @click="revealLinkedDirectories"
+        >
+          <span class="size-2.5 rounded-full bg-amber-500 ring-2 ring-[var(--app-header,var(--background))] hover:bg-amber-600" />
+        </RouterLink>
+      </div>
     </div>
     <AppearanceDialog
       v-model:open="showAppearance"

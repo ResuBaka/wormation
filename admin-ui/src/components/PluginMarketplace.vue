@@ -254,6 +254,7 @@ function install(previewId: string) {
         :options="tabs"
       />
     </fieldset>
+    <slot />
     <label
       v-if="tab === 'Marketplace' && discovery"
       class="block"

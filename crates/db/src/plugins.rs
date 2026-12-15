@@ -401,9 +401,9 @@ impl Grant {
 
 pub async fn granted_recipe(pool: &PgPool, tenant: Uuid, id: &str) -> Result<Option<Grant>> {
     let row: Option<(sqlx::types::Json<Recipe>, Vec<String>, bool)> = sqlx::query_as(concat!(
-        "SELECT r.value, approved_hosts, hosts_from_credentials FROM plugin_versions,
+        "SELECT r.value, approved_hosts, hosts_from_credentials FROM runtime_plugin_grants,
                 LATERAL (SELECT credential_recipes -> $2::text AS value) r
-         WHERE tenant_id=$1 AND enabled AND $2 = ANY(approved_types) AND ",
+         WHERE tenant_id=$1 AND $2 = ANY(approved_types) AND ",
         granted_origin!("approved_hosts")
     ))
     .bind(tenant)

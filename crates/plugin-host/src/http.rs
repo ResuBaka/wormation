@@ -342,6 +342,21 @@ mod tests {
                 .unwrap(),
             "authenticated requests must use the credential's exact origin",
         );
+        let restricted = Network::new(HttpOptions {
+            deny_private_networks: true,
+        });
+        assert_eq!(
+            restricted.fetch(&hosts, make(), None).await.err().unwrap(),
+            "plugin HTTP target is not allowed"
+        );
+        assert_eq!(
+            network
+                .fetch(&HashSet::new(), make(), None)
+                .await
+                .err()
+                .unwrap(),
+            "plugin HTTP target is not allowed"
+        );
         let response = network.fetch(&hosts, make(), None).await.unwrap();
         assert_eq!(response.status, 204);
         server.await.unwrap();

@@ -235,7 +235,7 @@ function applyJson() {
             v-else-if="field.type === 'credential'"
             :input-id="`${nodeId}-${field.name}`"
             :types="nodeType?.credentials.find((entry) => entry.field === field.name)?.types ?? []"
-            :anonymous="nodeType?.type.startsWith('tenantpkg.') && nodeType.credentials.some(entry => entry.field === field.name && !entry.required)"
+            :anonymous="(nodeType?.type.startsWith('tenantpkg.') || nodeType?.type.startsWith('devlink.')) && nodeType.credentials.some(entry => entry.field === field.name && !entry.required)"
             :node-type="nodeType?.type"
             :disabled="readonly"
             :model-value="stringValue(field.name)"

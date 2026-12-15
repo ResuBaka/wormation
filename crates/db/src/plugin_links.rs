@@ -13,7 +13,7 @@ struct Contract {
     signer: Option<String>,
 }
 
-fn fingerprint(d: &Definition, tenant_hosts: bool, from_credentials: bool) -> [u8; 32] {
+pub fn fingerprint(d: &Definition, tenant_hosts: bool, from_credentials: bool) -> [u8; 32] {
     // Labels, defaults and field order are presentation; required flags and
     // option values decide which stored values are valid (plan 182).
     let mut fields: Vec<_> = d

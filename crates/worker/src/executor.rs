@@ -536,6 +536,14 @@ impl Execution<'_> {
             let mut parents = PortParents::new();
             Span::current().record("input.items", inputs.values().map(Vec::len).sum::<usize>());
             let attempt = queue::node_started(self.pool, self.claim, &node.id).await?;
+            if !pinned && node.kind.starts_with("devlink.") {
+                let descriptor = implementation.descriptor();
+                let digest = descriptor.config_schema["devDigest"]
+                    .as_str()
+                    .ok_or_else(|| anyhow!("missing development build digest"))?;
+                queue::record_plugin_digest(self.pool, self.tenant, self.claim, &node.id, digest)
+                    .await?;
+            }
             trace.set_attempt(attempt);
             let cancellation = self
                 .parallel_cancel

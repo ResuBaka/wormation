@@ -224,8 +224,16 @@ pub async fn create_with_sources_and_app(
 ) -> Result<Metadata> {
     let mut tx = pool.begin().await?;
     if credential.kind.starts_with("plugin:") {
-        sqlx::query("SELECT 1 FROM plugin_versions WHERE tenant_id=$1 AND enabled AND $2=ANY(approved_types) FOR SHARE")
-            .bind(credential.address.tenant).bind(credential.kind).fetch_one(&mut *tx).await?;
+        let query = if credential.kind.starts_with("plugin:devlink.") {
+            "SELECT 1 FROM enabled_dev_plugins WHERE tenant_id=$1 AND $2=ANY(approved_types) FOR SHARE"
+        } else {
+            "SELECT 1 FROM plugin_versions WHERE tenant_id=$1 AND enabled AND $2=ANY(approved_types) FOR SHARE"
+        };
+        sqlx::query(query)
+            .bind(credential.address.tenant)
+            .bind(credential.kind)
+            .fetch_one(&mut *tx)
+            .await?;
     }
     let managed = crate::secret_managers::bind(&mut tx, credential.address.tenant, managed).await?;
     let row=sqlx::query_as(concat!(
@@ -503,7 +511,10 @@ pub async fn plugin_definition(
 ) -> Result<Option<wormation_credentials::plugin::Definition>> {
     let definition: Option<Option<sqlx::types::Json<wormation_credentials::plugin::Definition>>> =
         sqlx::query_scalar(
-            "SELECT plugin_contract->'definition' FROM credentials WHERE tenant_id = $1 AND id = $2",
+            "SELECT coalesce(c.plugin_contract->'definition',
+                (SELECT d.credential_recipes->c.type->'definition' FROM enabled_dev_plugins d
+                 WHERE d.tenant_id=c.tenant_id AND c.type=ANY(d.approved_types)))
+             FROM credentials c WHERE c.tenant_id = $1 AND c.id = $2",
         )
         .bind(address.tenant)
         .bind(address.credential)

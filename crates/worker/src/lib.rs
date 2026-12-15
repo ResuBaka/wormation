@@ -247,7 +247,8 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
     wormation_integrations::register(&mut registry, pool.clone(), ssh_commands, &network);
     wormation_plugin_host::load_directory(&mut registry, network.clone())
         .context("loading worker plugin directory")?;
-    let plugins = wormation_plugin_host::tenant::Catalog::default();
+    let plugins =
+        wormation_plugin_host::tenant::Catalog::default().with_dev_network(network.clone());
     let external =
         wormation_credentials::external::Store::from_file(config.external_secrets_file.as_deref())
             .await
@@ -503,7 +504,7 @@ async fn execute(
             .0
             .nodes
             .iter()
-            .any(|node| wormation_plugin_host::tenant::is_qualified(&node.kind))
+            .any(|node| wormation_plugin_host::tenant::needs_catalog(&node.kind))
         {
             return executor::run(pool, registry, limits, run, &credentials).await;
         }

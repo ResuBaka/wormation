@@ -215,7 +215,12 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         "/wormation.v1.RunService/DeleteRun" | "/wormation.v1.RunService/DeleteRuns" => {
             scoped(Scope::Admin)
         }
-        "/wormation.v1.PluginService/SearchPlugins"
+        "/wormation.v1.PluginService/GetServerInfo" => session || scoped(Scope::FlowsRead),
+        "/wormation.v1.PluginService/ListDevPlugins"
+        | "/wormation.v1.PluginService/LinkDevPlugin"
+        | "/wormation.v1.PluginService/UnlinkDevPlugin"
+        | "/wormation.v1.PluginService/ReloadDevPlugin"
+        | "/wormation.v1.PluginService/SearchPlugins"
         | "/wormation.v1.PluginService/SaveMarketplaceInstance"
         | "/wormation.v1.PluginService/RemoveMarketplaceInstance"
         | "/wormation.v1.PluginService/ListPluginSources"
@@ -576,6 +581,10 @@ mod tests {
     #[test]
     fn tenant_profile_and_credential_changes_require_admin_sessions() {
         let paths = [
+            "/wormation.v1.PluginService/LinkDevPlugin",
+            "/wormation.v1.PluginService/ReloadDevPlugin",
+            "/wormation.v1.PluginService/UnlinkDevPlugin",
+            "/wormation.v1.PluginService/ListDevPlugins",
             "/wormation.v1.PluginService/SearchPlugins",
             "/wormation.v1.PluginService/SaveMarketplaceInstance",
             "/wormation.v1.PluginService/RemoveMarketplaceInstance",

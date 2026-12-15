@@ -5,6 +5,11 @@ package wormation.v1;
 import "wormation/v1/flow.proto";
 
 service PluginService {
+  rpc GetServerInfo(GetServerInfoRequest) returns (GetServerInfoResponse);
+  rpc LinkDevPlugin(LinkDevPluginRequest) returns (LinkDevPluginResponse);
+  rpc UnlinkDevPlugin(UnlinkDevPluginRequest) returns (UnlinkDevPluginResponse);
+  rpc ReloadDevPlugin(ReloadDevPluginRequest) returns (ReloadDevPluginResponse);
+  rpc ListDevPlugins(ListDevPluginsRequest) returns (ListDevPluginsResponse);
   rpc ListPluginCredentials(ListPluginCredentialsRequest) returns (ListPluginCredentialsResponse);
   rpc SaveMarketplaceInstance(SaveMarketplaceInstanceRequest) returns (SaveMarketplaceInstanceResponse);
   rpc RemoveMarketplaceInstance(RemoveMarketplaceInstanceRequest) returns (RemoveMarketplaceInstanceResponse);
@@ -20,6 +25,40 @@ service PluginService {
   rpc SetPluginActivation(SetPluginActivationRequest) returns (SetPluginActivationResponse);
   rpc DeletePlugin(DeletePluginRequest) returns (DeletePluginResponse);
   rpc InspectPluginRemoval(InspectPluginRemovalRequest) returns (InspectPluginRemovalResponse);
+}
+
+message GetServerInfoRequest {}
+message GetServerInfoResponse {
+  bool plugin_dev_links_enabled = 1;
+  // Tenant catalog revisions, without filesystem or diagnostic information.
+  map<string, string> builds = 2;
+}
+message LinkDevPluginRequest {
+  string path = 1;
+  string component_path = 2;
+  repeated string tenant_hosts = 3;
+}
+message LinkDevPluginResponse {}
+message UnlinkDevPluginRequest { string package = 1; }
+message UnlinkDevPluginResponse {}
+message ReloadDevPluginRequest { string package = 1; }
+message ReloadDevPluginResponse {}
+message ListDevPluginsRequest {}
+message ListDevPluginsResponse {
+  reserved 1;
+  reserved "roots";
+  repeated DevPlugin links = 2;
+}
+message DevPlugin {
+  string package = 1;
+  string path = 2;
+  string component_path = 3;
+  string digest = 4;
+  string last_built_at = 5;
+  string last_error = 6;
+  string failed_digest = 7;
+  repeated string approved_hosts = 8;
+  string last_checked_at = 9;
 }
 
 message PluginVersion {

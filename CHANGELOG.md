@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Set `WORMATION_PLUGIN_DEV_LINKS=true` on a development server to link any number of independent project directories per tenant in **Plugins → Development**. Rebuilds refresh the editor and subsequent runs without uploading a package. Runs show the executed SHA-256, and invalid builds leave the last good build active.
 - Plugin credentials can describe a whole connection. Credential types declare public connection fields, including selects with defaults, and with `expose = true` the plugin receives the credential's Service URL and public fields, never its secrets. A new `oauth2_client_credentials` strategy exchanges a client ID and secret at the publisher's approved token URL and refreshes the token on the worker.
 - Installation administrators can preview light and dark color schemes in **Platform appearance** before saving them for everyone.
 - Installation administrators can set a default corner radius, starting at `0.375rem`. Users can override it and preview both color schemes and corners under **Account menu → Appearance** before saving their browser preferences.

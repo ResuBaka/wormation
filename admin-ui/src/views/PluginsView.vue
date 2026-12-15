@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Boxes, ChevronRight, Globe, KeyRound, PackageOpen, RefreshCw, ShieldCheck, SlidersHorizontal, Trash2, Upload } from '@lucide/vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, pluginClient } from '@/api/client'
@@ -13,6 +14,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import type { PluginCredentialCandidate, PluginVersion } from '@/gen/wormation/v1/plugin_pb'
 import { useFlowStore } from '@/stores/flows'
 import PluginMarketplace from '@/components/PluginMarketplace.vue'
+import DevPluginLinks from '@/components/DevPluginLinks.vue'
 
 const confirm = useConfirm()
 const flowStore = useFlowStore()
@@ -20,6 +22,19 @@ const plugins = ref<PluginVersion[]>([])
 const loading = ref(true)
 const marketplace = ref<InstanceType<typeof PluginMarketplace>>()
 const tab = ref('Installed')
+const route = useRoute()
+const router = useRouter()
+const linkedHash = '#linked-directories'
+watch(() => route?.hash, (hash, previous) => {
+  if (hash === linkedHash) tab.value = 'Development'
+  else if (previous === linkedHash && tab.value === 'Development') tab.value = 'Installed'
+}, { immediate: true })
+watch(tab, value => {
+  if (value !== 'Development' && route?.hash === linkedHash) {
+    void router.replace({ query: route.query, hash: '' })
+  }
+})
+const hasLinks = ref(false)
 const fileInput = ref<HTMLInputElement>()
 const busy = ref(false)
 const uploadProgress = ref<{ name: string; stage: 'Read file' | 'Upload' }>()
@@ -280,9 +295,15 @@ async function remove(plugin: PluginVersion) {
       v-model="tab"
       :installed="plugins"
       @installed="promptActivation($event); flowStore.descriptors = []; load()"
-    />
+    >
+      <DevPluginLinks
+        v-if="flowStore.devLinksEnabled && (tab === 'Development' || tab === 'Installed')"
+        :manage="tab === 'Development'"
+        @present="hasLinks = $event"
+      />
+    </PluginMarketplace>
     <div
-      v-if="tab === 'Installed' && !loading && !plugins.length && !error"
+      v-if="tab === 'Installed' && !loading && !plugins.length && !hasLinks && !error"
       class="rounded-xl border border-dashed px-5 py-10 text-center"
     >
       <PackageOpen class="mx-auto mb-3 size-8 text-muted-foreground" />

@@ -54,6 +54,8 @@ The scaffold destination must not exist. Update the generated guest and manifest
 
 ## Test locally
 
+For the edit/build/run loop on a trusted debug installation, set `WORMATION_PLUGIN_DEV_LINKS=true` in `.env`, start `just dev`, build each project and paste its absolute server path under **Admin settings → Plugins → Development → Linked directories**. Alternatively use `just server plugin link /absolute/project/path --tenant default`. Any number of independent directories with distinct manifest IDs can be linked per tenant. The default component is `plugin.wasm` beside the manifest. Add the `devlink.<id>.<kind>` node once. Edit, run `sh build.sh`, then call `reload_dev_plugin` with `id` over MCP or wait for automatic reload. Run again and check the digest. Failed builds leave the last good build active. Links auto-approve manifest capabilities and follow the worker’s private-network setting. Use `just server plugin unlink <id> --tenant default` when done.
+
 Create a fixture `items.json` containing an array of objects and, when needed, a `config.json` with node settings. Run the actual Wormation host and compare its output by port with expected results. Include a case for omitted config or dynamic ports when relevant.
 
 ```bash

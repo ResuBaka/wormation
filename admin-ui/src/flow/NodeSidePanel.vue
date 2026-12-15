@@ -396,6 +396,10 @@ const usage = computed(() => {
         class="mx-4 text-xs text-muted-foreground"
       >
         {{ totalItems(nodeState) }} items
+        <code
+          v-if="nodeState.pluginDigest"
+          :title="nodeState.pluginDigest"
+        > · Dev {{ nodeState.pluginDigest.slice(0, 12) }}</code>
         <template v-if="nodeState.reusedFrom">
           · Reused from an earlier execution
         </template>

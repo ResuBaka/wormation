@@ -16,6 +16,29 @@ use crate::{AppState, auth};
 
 pub struct PluginApi(AppState);
 
+pub(crate) fn dev_links_enabled() -> bool {
+    #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+    return wormation_plugin_host::dev::enabled();
+    #[cfg(not(all(feature = "plugin-dev-links", debug_assertions)))]
+    false
+}
+
+fn require_dev_links() -> Result<(), Status> {
+    if !dev_links_enabled() {
+        return Err(Status::unimplemented("development plugin links disabled"));
+    }
+    Ok(())
+}
+
+#[cfg(not(all(feature = "plugin-dev-links", debug_assertions)))]
+#[test]
+fn link_gate_is_unimplemented_outside_development_builds() {
+    assert_eq!(
+        require_dev_links().unwrap_err().code(),
+        tonic::Code::Unimplemented
+    );
+}
+
 impl PluginApi {
     pub fn new(state: AppState) -> Self {
         Self(state)
@@ -322,6 +345,110 @@ fn installed(result: plugins::UploadResult) -> Result<pb::PluginVersion, Status>
 
 #[tonic::async_trait]
 impl PluginService for PluginApi {
+    async fn get_server_info(
+        &self,
+        req: Request<pb::GetServerInfoRequest>,
+    ) -> Result<Response<pb::GetServerInfoResponse>, Status> {
+        let tenant = auth::principal(&req)?.tenant_id;
+        let enabled = dev_links_enabled();
+        let builds = if enabled {
+            wormation_db::plugins_dev::revisions(&self.0.pool, tenant)
+                .await
+                .map_err(db_err)?
+                .into_iter()
+                .collect()
+        } else {
+            Default::default()
+        };
+        Ok(Response::new(pb::GetServerInfoResponse {
+            plugin_dev_links_enabled: enabled,
+            builds,
+        }))
+    }
+
+    async fn list_dev_plugins(
+        &self,
+        req: Request<pb::ListDevPluginsRequest>,
+    ) -> Result<Response<pb::ListDevPluginsResponse>, Status> {
+        require_dev_links()?;
+        let (tenant, _) = caller(&req)?;
+        let links = wormation_db::plugins_dev::list(&self.0.pool, tenant)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(|l| pb::DevPlugin {
+                package: l.package,
+                path: l.path,
+                component_path: l.component_path,
+                digest: hex::encode(l.digest),
+                last_built_at: l.last_built_at.to_rfc3339(),
+                last_checked_at: l.last_checked_at.to_rfc3339(),
+                last_error: l.last_error.unwrap_or_default(),
+                failed_digest: l.failed_digest.map(hex::encode).unwrap_or_default(),
+                approved_hosts: l.approved_hosts,
+            })
+            .collect();
+        Ok(Response::new(pb::ListDevPluginsResponse { links }))
+    }
+
+    async fn link_dev_plugin(
+        &self,
+        req: Request<pb::LinkDevPluginRequest>,
+    ) -> Result<Response<pb::LinkDevPluginResponse>, Status> {
+        require_dev_links()?;
+        #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+        {
+            use wormation_plugin_host::dev;
+            let (tenant, actor) = caller(&req)?;
+            let r = req.into_inner();
+            dev::link(
+                &self.0.plugins,
+                &self.0.pool,
+                tenant,
+                dev::Source {
+                    path: r.path,
+                    component: r.component_path,
+                    hosts: r.tenant_hosts,
+                    actor: Some(actor),
+                },
+            )
+            .await
+            .map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
+        }
+        #[cfg(not(all(feature = "plugin-dev-links", debug_assertions)))]
+        let _ = req;
+        Ok(Response::new(pb::LinkDevPluginResponse {}))
+    }
+
+    async fn reload_dev_plugin(
+        &self,
+        req: Request<pb::ReloadDevPluginRequest>,
+    ) -> Result<Response<pb::ReloadDevPluginResponse>, Status> {
+        require_dev_links()?;
+        let (tenant, _) = caller(&req)?;
+        self.0
+            .plugins
+            .reload_dev(&self.0.pool, tenant, &req.into_inner().package)
+            .await
+            .map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
+        Ok(Response::new(pb::ReloadDevPluginResponse {}))
+    }
+
+    async fn unlink_dev_plugin(
+        &self,
+        req: Request<pb::UnlinkDevPluginRequest>,
+    ) -> Result<Response<pb::UnlinkDevPluginResponse>, Status> {
+        require_dev_links()?;
+        let (tenant, _) = caller(&req)?;
+        if !wormation_db::plugins_dev::unlink(&self.0.pool, tenant, &req.into_inner().package)
+            .await
+            .map_err(db_err)?
+        {
+            return Err(Status::not_found("plugin not linked"));
+        }
+        Ok(Response::new(pb::UnlinkDevPluginResponse {}))
+    }
+
     async fn save_marketplace_instance(
         &self,
         req: Request<pb::SaveMarketplaceInstanceRequest>,

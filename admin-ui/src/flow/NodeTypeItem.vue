@@ -40,6 +40,10 @@ const accent = computed(() => categoryStyle(props.type.category).accent)
           v-if="type.trigger"
           class="badge"
         >Trigger</span>
+        <span
+          v-if="type.type.startsWith('devlink.')"
+          class="badge"
+        >Dev</span>
       </span>
       <span
         v-if="type.description"

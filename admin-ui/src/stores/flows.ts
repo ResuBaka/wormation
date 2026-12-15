@@ -27,11 +27,12 @@ export const useFlowStore = defineStore('flows', () => {
     }
   }
 
-  async function loadNodeTypes() {
-    if (nodeTypes.value.length === 0) {
+  const devLinksEnabled = ref(false)
+  async function loadNodeTypes(force = false) {
+    if (force || nodeTypes.value.length === 0) {
       descriptors.value = (await flowClient.listNodeTypes({ includeBehaviorVersions: true })).types
     }
   }
 
-  return { flows, descriptors, nodeTypes, typeMap, resolve, loading, load, loadNodeTypes }
+  return { flows, descriptors, nodeTypes, typeMap, resolve, loading, load, loadNodeTypes, devLinksEnabled }
 })

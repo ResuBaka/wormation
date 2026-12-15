@@ -633,6 +633,7 @@ function rowActions(item: Credential): RowAction[] {
                       aria-hidden="true"
                     />
                     <span>{{ item.name }}</span>
+                    <span v-if="item.type.startsWith('plugin:devlink.') && !types.has(item.type)" class="text-xs text-destructive">Needs update</span>
                     <Badge
                       v-if="oauthStatusBadge(item)"
                       :variant="oauthStatusBadge(item)!.variant"

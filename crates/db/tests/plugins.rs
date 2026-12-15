@@ -2,6 +2,131 @@ use wormation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, plugins};
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn dev_links_have_no_count_limit(pool: PgPool) {
+    use wormation_db::plugins_dev as dev;
+    for i in 0..12 {
+        let package = format!("pkg{i}");
+        let kinds = [format!("devlink.{package}.demo.api")];
+        let path = format!("/plugins/{package}");
+        let linked = dev::publish(
+            &pool,
+            DEFAULT_TENANT_ID,
+            dev::Build {
+                upload: plugins::Upload {
+                    recipes: Default::default(),
+                    package: &package,
+                    version: "dev",
+                    digest: &[1; 32],
+                    kinds: &kinds,
+                    hosts: &[],
+                    tenant_hosts: false,
+                    hosts_from_credentials: false,
+                    credential: false,
+                    component: b"wasm",
+                    icon: "",
+                    icons: serde_json::json!({}),
+                },
+                manifest: serde_json::json!({"id": package, "hosts": []}),
+                root: &path,
+                path: &path,
+                component_path: "plugin.wasm",
+                extra_hosts: &[],
+                actor: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(linked, "link {i} was refused");
+    }
+    assert_eq!(dev::list(&pool, DEFAULT_TENANT_ID).await.unwrap().len(), 12);
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn dev_links_fence_tenants_stale_builds_and_disabled_workers(pool: PgPool) {
+    use wormation_db::plugins_dev as dev;
+    let tenant = DEFAULT_TENANT_ID;
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO tenants(slug,name) VALUES ('dev-other','Other') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let kinds = ["devlink.shop.shop.api".to_string()];
+    let build = || dev::Build {
+        upload: plugins::Upload {
+            recipes: Default::default(),
+            package: "shop",
+            version: "dev",
+            digest: &[1; 32],
+            kinds: &kinds,
+            hosts: &[],
+            tenant_hosts: false,
+            hosts_from_credentials: false,
+            credential: false,
+            component: b"wasm",
+            icon: "",
+            icons: serde_json::json!({}),
+        },
+        manifest: serde_json::json!({"id":"shop","hosts":[]}),
+        root: "/plugins/shop",
+        path: "/plugins/shop",
+        component_path: "plugin.wasm",
+        extra_hosts: &[],
+        actor: None,
+    };
+    assert!(dev::publish(&pool, tenant, build(), None).await.unwrap());
+    assert!(!dev::publish(&pool, tenant, build(), None).await.unwrap());
+    assert!(plugins::list(&pool, tenant).await.unwrap().is_empty());
+    assert!(
+        dev::runtime_versions(&pool, tenant)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    dev::configure(&pool, true).await.unwrap();
+    let old = dev::list(&pool, tenant).await.unwrap().remove(0);
+    assert!(dev::list(&pool, other).await.unwrap().is_empty());
+    assert!(!dev::unlink(&pool, other, "shop").await.unwrap());
+    assert!(
+        dev::component(&pool, other, old.installation, &old.digest)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    dev::checked(&pool, tenant, &old, Some("invalid export"), Some(&[2; 32]))
+        .await
+        .unwrap();
+    let failed = dev::list(&pool, tenant).await.unwrap().remove(0);
+    assert_eq!(failed.failed_digest, Some(vec![2; 32]));
+    assert_eq!(
+        dev::runtime_versions(&pool, tenant).await.unwrap()[0].digest,
+        old.digest
+    );
+    assert!(
+        !dev::publish(&pool, tenant, build(), Some(&old))
+            .await
+            .unwrap()
+    );
+    dev::configure(&pool, false).await.unwrap();
+    assert!(
+        dev::component(&pool, tenant, old.installation, &old.digest)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(dev::unlink(&pool, tenant, "shop").await.unwrap());
+    assert!(
+        !dev::publish(&pool, tenant, build(), Some(&failed))
+            .await
+            .unwrap()
+    );
+    assert!(dev::list(&pool, tenant).await.unwrap().is_empty());
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn retirement_rechecks_exact_pins_and_preserves_history(pool: PgPool) {
     use wormation_db::flows;
     let tenant = DEFAULT_TENANT_ID;

@@ -525,6 +525,13 @@ impl Registry {
     pub fn unavailable(&self, kind: &str) -> Option<String> {
         if self.nodes.contains_key(kind) {
             None
+        } else if let Some(id) = kind
+            .strip_prefix("devlink.")
+            .and_then(|s| s.split('.').next())
+        {
+            Some(format!(
+                "Development plugin `{id}` is not linked on this installation"
+            ))
         } else {
             Some(
                 self.disabled

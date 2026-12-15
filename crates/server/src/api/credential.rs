@@ -210,7 +210,7 @@ impl CredentialService for CredentialApi {
                 ..Default::default()
             })
             .collect();
-        for version in wormation_db::plugins::list(&self.state.pool, tenant)
+        for version in wormation_db::plugins_dev::runtime_versions(&self.state.pool, tenant)
             .await
             .map_err(db_err)?
         {

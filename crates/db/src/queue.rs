@@ -468,9 +468,9 @@ pub async fn copy_completed(
 ) -> Result<u64> {
     let copied = sqlx::query(
         "INSERT INTO node_runs (tenant_id, run_id, node_id, status, item_counts, error, attempts, error_count,
-                                started_at, finished_at, reused_from)
+                                started_at, finished_at, reused_from, plugin_digest)
          SELECT tenant_id, $1, node_id, status, item_counts, error,
-                CASE WHEN $5 THEN 0 ELSE attempts END, error_count, started_at, finished_at, $2
+                CASE WHEN $5 THEN 0 ELSE attempts END, error_count, started_at, finished_at, $2, plugin_digest
          FROM node_runs WHERE tenant_id = $4 AND run_id = $2 AND status IN ('succeeded', 'skipped')
             AND ($3::text[] IS NULL OR node_id = ANY($3))",
       ).bind(run).bind(original).bind(include).bind(tenant).bind(historical).execute(&mut **tx).await?.rows_affected();
@@ -851,6 +851,7 @@ async fn expire_breakpoints(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> R
 /// Status of one node in a run; small, never contains item data.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct NodeState {
+    pub plugin_digest: Option<String>,
     pub node_id: String,
     pub status: RunStatus,
     pub item_counts: Json<BTreeMap<String, i64>>,
@@ -878,13 +879,35 @@ pub async fn node_states<'e>(
 ) -> Result<Vec<NodeState>> {
     Ok(sqlx::query_as(
         "SELECT node_id, status, item_counts, error, resume_at, started_at, finished_at,
-                attempts, error_count, retry_at, reused_from, usage
+                attempts, error_count, retry_at, reused_from, usage, plugin_digest
          FROM node_runs WHERE tenant_id = $1 AND run_id = $2 ORDER BY started_at, node_id",
     )
     .bind(tenant)
     .bind(run_id)
     .fetch_all(executor)
     .await?)
+}
+
+pub async fn record_plugin_digest(
+    pool: &PgPool,
+    tenant: Uuid,
+    claim: Claim,
+    node: &str,
+    digest: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE node_runs n SET plugin_digest=$4 FROM runs r
+        WHERE n.tenant_id=$1 AND n.run_id=$2 AND n.node_id=$3 AND r.tenant_id=n.tenant_id
+        AND r.id=n.run_id AND r.attempts=$5 AND r.status='running'",
+    )
+    .bind(tenant)
+    .bind(claim.id)
+    .bind(node)
+    .bind(digest)
+    .bind(claim.attempt)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn node_output_sizes(

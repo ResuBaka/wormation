@@ -62,7 +62,7 @@ pub struct Manifest {
 
 /// Largest manifest, including inline icons, in a bundle or upload.
 pub const MAX_MANIFEST: usize = 96 * 1024;
-const MAX_ICONS: usize = 8;
+pub(crate) const MAX_ICONS: usize = 8;
 
 fn is_false(value: &bool) -> bool {
     !value
@@ -596,12 +596,17 @@ pub fn is_qualified(kind: &str) -> bool {
     kind.starts_with(PREFIX)
 }
 
+pub fn needs_catalog(kind: &str) -> bool {
+    is_qualified(kind) || kind.starts_with("devlink.")
+}
+
 fn qualify(package: &str, version: &str, digest: &[u8], kind: &str) -> String {
     format!("{PREFIX}{package}.{kind}@{version}:{}", hex::encode(digest))
 }
 
 #[derive(Clone)]
 pub struct Catalog {
+    dev_network: Option<super::http::Network>,
     progress: Option<Arc<dyn Fn(String) + Send + Sync>>,
     cache: Arc<Mutex<Cache>>,
     compiler: Arc<tokio::sync::Semaphore>,
@@ -610,6 +615,7 @@ pub struct Catalog {
 impl Default for Catalog {
     fn default() -> Self {
         Self {
+            dev_network: None,
             progress: None,
             cache: Arc::new(Mutex::new(Cache::default())),
             compiler: Arc::new(tokio::sync::Semaphore::new(1)),
@@ -624,6 +630,20 @@ struct Cache {
 }
 
 impl Catalog {
+    pub fn with_dev_network(mut self, options: HttpOptions) -> Self {
+        self.dev_network = Some(super::http::Network::new(options));
+        self
+    }
+
+    pub async fn reload_dev(&self, pool: &PgPool, tenant: Uuid, package: &str) -> Result<String> {
+        #[cfg(all(feature = "plugin-dev-links", debug_assertions))]
+        return crate::dev::reload(self, pool, tenant, package).await;
+        #[cfg(not(all(feature = "plugin-dev-links", debug_assertions)))]
+        {
+            let _ = (pool, tenant, package);
+            anyhow::bail!("development plugin links disabled")
+        }
+    }
     /// Share the compiler and cache, but scope reporting to one preview.
     pub fn with_progress(&self, report: impl Fn(String) + Send + Sync + 'static) -> Self {
         Self {
@@ -639,7 +659,16 @@ impl Catalog {
     }
 
     /// Validates syntax, signature and exported kind names before a package is stored.
-    pub async fn prepare(&self, mut manifest: Manifest, bytes: Arc<[u8]>) -> Result<Prepared> {
+    pub async fn prepare(&self, manifest: Manifest, bytes: Arc<[u8]>) -> Result<Prepared> {
+        self.prepare_build(manifest, bytes, false).await
+    }
+
+    pub(crate) async fn prepare_build(
+        &self,
+        mut manifest: Manifest,
+        bytes: Arc<[u8]>,
+        dev: bool,
+    ) -> Result<Prepared> {
         manifest.validate()?;
         ensure!(
             !bytes.is_empty() && bytes.len() <= MAX_UPLOAD_BYTES,
@@ -650,7 +679,7 @@ impl Catalog {
             bytes.len()
         ));
         let digest = Sha256::digest(&bytes).into();
-        let signer = manifest.verify(digest)?;
+        let signer = if dev { None } else { manifest.verify(digest)? };
         self.report("Manifest and signature policy checks passed.");
         let (_, compiled) = self.compile(digest, bytes).await?;
         self.report("Checking node forms and exported kinds against the manifest.");
@@ -659,7 +688,13 @@ impl Catalog {
         self.report(format!("Validated {} node export(s).", kinds.len()));
         let qualified_kinds = kinds
             .iter()
-            .map(|kind| qualify(&manifest.id, &manifest.version, &digest, kind))
+            .map(|kind| {
+                if dev {
+                    format!("devlink.{}.{kind}", manifest.id)
+                } else {
+                    qualify(&manifest.id, &manifest.version, &digest, kind)
+                }
+            })
             .collect();
         Ok(Prepared {
             signer,
@@ -740,10 +775,17 @@ impl Catalog {
         only: Option<&HashSet<&str>>,
     ) -> Result<Registry> {
         let mut registry = base.clone();
-        if only.is_some_and(|kinds| !kinds.iter().any(|kind| is_qualified(kind))) {
+        if only.is_some_and(|kinds| !kinds.iter().any(|kind| needs_catalog(kind))) {
             return Ok(registry);
         }
-        for version in plugins::list(pool, tenant).await? {
+        let versions =
+            if only.is_some_and(|kinds| kinds.iter().all(|kind| !kind.starts_with("devlink."))) {
+                plugins::list(pool, tenant).await?
+            } else {
+                wormation_db::plugins_dev::runtime_versions(pool, tenant).await?
+            };
+        for version in versions {
+            let dev = version.version == "dev";
             if !version.enabled
                 || only.is_some_and(|only| {
                     !version
@@ -762,15 +804,25 @@ impl Catalog {
             let (runtime, compiled) = match self.cached(digest)? {
                 Some(cached) => cached,
                 None => {
-                    let Some(bytes) = plugins::component(
-                        pool,
-                        tenant,
-                        &version.package,
-                        &version.version,
-                        &digest,
-                    )
-                    .await?
-                    else {
+                    let bytes = if dev {
+                        wormation_db::plugins_dev::component(
+                            pool,
+                            tenant,
+                            version.installation,
+                            &digest,
+                        )
+                        .await?
+                    } else {
+                        plugins::component(
+                            pool,
+                            tenant,
+                            &version.package,
+                            &version.version,
+                            &digest,
+                        )
+                        .await?
+                    };
+                    let Some(bytes) = bytes else {
                         continue;
                     };
                     self.compile(digest, bytes.into()).await?
@@ -786,7 +838,12 @@ impl Catalog {
             let nodes = compiled.descriptors.iter().map(|descriptor| {
                 let guest_kind = descriptor.kind.to_string();
                 let mut descriptor = descriptor.clone();
-                descriptor.kind = qualify(&version.package, &version.version, &digest, &guest_kind).into();
+                descriptor.kind = if dev {
+                    descriptor.config_schema["devDigest"] = json!(hex::encode(digest));
+                    format!("devlink.{}.{guest_kind}", version.package)
+                } else {
+                    qualify(&version.package, &version.version, &digest, &guest_kind)
+                }.into();
                 descriptor.display_name = format!("{} · {}", descriptor.display_name, version.version).into();
                 let binding = bind_credential(pool,tenant,&version,&guest_kind,&mut descriptor);
                 attach_icon(&version.icons, &mut descriptor);
@@ -798,6 +855,7 @@ impl Catalog {
                     }
                 }
                 Arc::new(ComponentNode {
+                    dev_network: if dev { self.dev_network.clone() } else { None },
                     guest_kind, descriptor, component: compiled.instance.clone(), runtime: runtime.clone(),
                     hosts: hosts.clone(), credential: version.allow_credential, binding,
                 }) as Arc<dyn Node>

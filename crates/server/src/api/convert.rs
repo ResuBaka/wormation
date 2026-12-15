@@ -496,6 +496,7 @@ pub fn run_to_pb(r: RunSummary) -> pb::Run {
 
 pub fn node_state_to_pb(s: NodeState) -> pb::NodeRunState {
     pb::NodeRunState {
+        plugin_digest: s.plugin_digest.unwrap_or_default(),
         node_id: s.node_id,
         status: s.status.as_str().into(),
         item_counts: s.item_counts.0.into_iter().collect(),

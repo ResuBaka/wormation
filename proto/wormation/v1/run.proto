@@ -131,6 +131,7 @@ message NodeRunState {
   // Provider token and estimated cost metadata, if applicable.
   string usage_json = 11;
   string reused_from = 12;
+  string plugin_digest = 13;
 }
 
 message RunState {

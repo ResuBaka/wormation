@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLibraryPage } from '@/composables/useLibraryPage'
 import FlowRowMenu from '@/flow/FlowRowMenu.vue'
+import { warnDevelopmentLinks } from '@/lib/download'
 import type { PackageReleaseKey } from '@/gen/wormation/v1/flow_package_pb'
 import { formatPackageVersion, packageContentsLabel } from '@/lib/packageVersion'
 
@@ -49,6 +50,7 @@ async function act(release: PackageReleaseKey, work: () => Promise<void>) {
 function exportRelease(release: PackageReleaseKey) {
   return act(release, async () => {
     const { artifact } = await packageClient.exportPackage({ packageName: release.packageName, version: release.version })
+    warnDevelopmentLinks(new TextDecoder().decode(artifact))
     const url = URL.createObjectURL(new Blob([new Uint8Array(artifact)], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url

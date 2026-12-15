@@ -39,6 +39,7 @@ pub use pb::version_service_server::VersionServiceServer;
 pub use pb::workflow_chat_service_server::WorkflowChatServiceServer;
 pub use pb::workflow_endpoint_service_server::WorkflowEndpointServiceServer;
 pub use plugin::PluginApi;
+pub(crate) use plugin::dev_links_enabled;
 pub use run::RunApi;
 pub use search::SearchApi;
 pub use system::SystemApi;

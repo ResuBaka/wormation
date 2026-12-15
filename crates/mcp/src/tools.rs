@@ -343,6 +343,12 @@ fn package_bindings(parts: &Parts, value: Value) -> Result<packages::Bindings, E
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct DevPluginId {
+    /// Local manifest package ID.
+    id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct Id {
     /// UUID of the flow or run.
     id: String,
@@ -1355,6 +1361,23 @@ impl Mcp {
     }
 
     #[tool(
+        description = "Reload a linked local plugin after building it and await validation. Development servers and administrators only."
+    )]
+    async fn reload_dev_plugin(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<DevPluginId>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::Admin)?;
+        let digest = self
+            .plugins
+            .reload_dev(&self.pool, tenant, &input.id)
+            .await
+            .map_err(|e| ErrorData::invalid_params(format!("{e:#}"), None))?;
+        output(json!({"id":input.id,"digest":digest}))
+    }
+
+    #[tool(
         description = "Preview credential reuse for an installed plugin. Admin only. Returns public metadata and review revisions."
     )]
     async fn list_plugin_credentials(
@@ -1573,6 +1596,7 @@ impl Mcp {
         let registry = self.tenant_nodes(tenant).await?;
         output(
             json!({"node_types": registry.versioned_descriptors().into_iter().map(|(node,version,default)| json!({
+            "development":node.kind.starts_with("devlink."),
             "behavior_version": version, "insertion_default": if registry.versioned_writes { default } else { version.unwrap_or(1)==1 },
             "type": node.kind, "name": node.display_name, "category": node.category, "trigger": node.trigger,
             "inputs": node.inputs, "outputs": node.outputs,

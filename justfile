@@ -40,7 +40,7 @@ dev:
 
     just dev-deps
     trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
-    cargo run -p wormation-server &
+    cargo run -p wormation-server --features plugin-dev-links &
     server_pid=$!
 
     case "$listen" in
@@ -105,7 +105,7 @@ dev-free-port port:
 
 # Run the server (applies migrations on start)
 server *args:
-    cargo run -p wormation-server -- {{args}}
+    cargo run -p wormation-server --features plugin-dev-links -- {{args}}
 
 # Run a worker
 worker *args:

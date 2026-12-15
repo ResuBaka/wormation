@@ -5,7 +5,8 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import JsonTextarea from '@/components/JsonTextarea.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { ModelListPurpose } from '@/gen/wormation/v1/credential_pb'
+import { ModelListPurpose, type Credential } from '@/gen/wormation/v1/credential_pb'
+import { forgeProviders } from '@/lib/forgeCredentials'
 import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 import InternalTableNodeConfig from '@/tables/InternalTableNodeConfig.vue'
 
@@ -87,7 +88,12 @@ const relationParameter = computed(() => {
     ? 'table' : 'relation'
 })
 
-function setCredential(name: string, id: string | undefined) {
+function setCredential(name: string, credential?: Credential) {
+  const id = credential?.id
+  if (credential && forgeProviders.some(p => p.type === credential.type)) {
+    change({ [name]: id, baseUrl: credential.publicMeta.baseUrl })
+    return
+  }
   if (database.value && stringValue(name) && stringValue(name) !== id) {
     change({ ...clearedColumns, [name]: id, namespace: undefined, relation: undefined, table: undefined })
   } else {
@@ -222,10 +228,12 @@ function applyJson() {
             v-if="field.type === 'credential'"
             :input-id="`${nodeId}-${field.name}`"
             :types="nodeType?.credentials.find((entry) => entry.field === field.name)?.types ?? []"
+            :anonymous="nodeType?.type.startsWith('tenantpkg.') && nodeType.credentials.some(entry => entry.field === field.name && !entry.required)"
             :node-type="nodeType?.type"
             :disabled="readonly"
             :model-value="stringValue(field.name)"
-            @update:model-value="setCredential(field.name, $event)"
+            :base-url="stringValue('baseUrl')"
+            @picked="setCredential(field.name, $event)"
           />
           <SubflowField
             v-else-if="field.type === 'subflow'"

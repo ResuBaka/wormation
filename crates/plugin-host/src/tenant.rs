@@ -9,6 +9,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use wormation_credentials::plugin::{Binding, Definition, Recipe};
 use wormation_db::{PgPool, Uuid, plugins};
 use wormation_nodes::{CredentialField, HTTP_CREDENTIALS, HttpOptions, Node, Registry};
 
@@ -36,6 +37,10 @@ pub struct Manifest {
     pub hosts: BTreeSet<String>,
     #[serde(default)]
     pub http_credential: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credential_types: Vec<Definition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credential_bindings: Vec<Binding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
 }
@@ -47,6 +52,67 @@ pub struct Prepared {
 }
 
 impl Manifest {
+    pub fn recipes(&self, digest: &Fingerprint) -> plugins::Recipes {
+        self.credential_types
+            .iter()
+            .map(|definition| {
+                let bytes = serde_json::to_vec(&(
+                    &self.id,
+                    &self.version,
+                    digest,
+                    &self.credential_types,
+                    &self.credential_bindings,
+                    &definition.id,
+                ))
+                .expect("serializable credential contract");
+                let id = format!("plugin:{}", hex::encode(Sha256::digest(bytes)));
+                let bindings = self
+                    .credential_bindings
+                    .iter()
+                    .filter(|b| b.local_id == definition.id)
+                    .cloned()
+                    .collect();
+                (
+                    id,
+                    Recipe {
+                        definition: definition.clone(),
+                        bindings,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) fn validate_exports(
+        &self,
+        descriptors: &[wormation_nodes::NodeDescriptor],
+    ) -> Result<()> {
+        super::validate_forms(descriptors)?;
+        let kinds = descriptors
+            .iter()
+            .map(|d| d.kind.as_ref())
+            .collect::<BTreeSet<_>>();
+        ensure!(
+            kinds == self.kinds.iter().map(String::as_str).collect(),
+            "manifest kinds do not match the component exports"
+        );
+        for d in descriptors {
+            if self
+                .credential_bindings
+                .iter()
+                .any(|b| b.kinds.iter().any(|k| k == &*d.kind))
+            {
+                ensure!(
+                    !d.config_schema["fields"]
+                        .as_array()
+                        .is_some_and(|fields| fields.iter().any(|f| f["name"] == "credential")),
+                    "credential is a host-owned field"
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.id.len() <= 64 && valid_identifier(&self.id),
@@ -75,14 +141,42 @@ impl Manifest {
             !self.http_credential || !self.hosts.is_empty(),
             "HTTP credentials require at least one requested host"
         );
+        ensure!(
+            self.credential_types.len() <= 16
+                && (self.credential_types.is_empty() || !self.http_credential),
+            "request up to 16 credential types without http_credential"
+        );
+        let mut ids = HashSet::new();
+        for d in &self.credential_types {
+            d.validate(&self.hosts).map_err(anyhow::Error::msg)?;
+            ensure!(
+                ids.insert(&d.id) && self.credential_bindings.iter().any(|b| b.local_id == d.id),
+                "duplicate or unbound credential type"
+            );
+        }
+        let mut bound = HashSet::new();
+        for b in &self.credential_bindings {
+            ensure!(
+                ids.contains(&b.local_id)
+                    && !b.kinds.is_empty()
+                    && b.kinds
+                        .iter()
+                        .all(|k| self.kinds.contains(k) && bound.insert(k)),
+                "unknown or duplicate credential binding"
+            );
+        }
         Ok(())
     }
 
     fn verify(&mut self, digest: Fingerprint) -> Result<()> {
-        let signature = self.signature.take();
         let trusted = std::env::var("WORMATION_PLUGIN_SIGNING_KEY")
             .ok()
             .filter(|key| !key.is_empty());
+        self.verify_with_key(digest, trusted)
+    }
+
+    fn verify_with_key(&mut self, digest: Fingerprint, trusted: Option<String>) -> Result<()> {
+        let signature = self.signature.take();
         match (trusted, signature) {
             (Some(trusted), Some(signature)) => {
                 let trusted: [u8; 32] = hex::decode(trusted)?
@@ -107,6 +201,61 @@ impl Manifest {
     }
 }
 
+#[test]
+fn credential_contract_is_bound_to_the_manifest_and_artifact() {
+    let mut m: Manifest = toml::from_str(include_str!(
+        "../../../examples/plugins/hello/manifest-credential.toml"
+    ))
+    .unwrap();
+    m.validate().unwrap();
+    let id = |m: &Manifest, digest| m.recipes(&digest).into_keys().next().unwrap();
+    let original = id(&m, [1; 32]);
+    let signed = m.signing_message([1; 32]).unwrap();
+    assert_ne!(original, id(&m, [2; 32]));
+    m.credential_bindings[0].required = false;
+    assert_ne!(original, id(&m, [1; 32]));
+    assert_ne!(signed, m.signing_message([1; 32]).unwrap());
+    m.credential_bindings[0].required = true;
+    m.version = "1.1.0".into();
+    assert_ne!(original, id(&m, [1; 32]));
+    m.http_credential = true;
+    assert!(m.validate().is_err());
+    m.http_credential = false;
+    m.credential_bindings.push(m.credential_bindings[0].clone());
+    assert!(m.validate().is_err());
+    m.credential_bindings.clear();
+    assert!(m.validate().is_err());
+}
+
+#[test]
+fn signing_policy_binds_the_manifest_and_component_digest() {
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let trusted = Some(hex::encode(key.verifying_key().as_bytes()));
+    let mut manifest: Manifest = serde_json::from_value(json!({
+        "id":"demo", "version":"1.0.0", "kinds":["example.demo"]
+    }))
+    .unwrap();
+    let digest = [1; 32];
+    assert_eq!(
+        serde_json::to_string(&manifest).unwrap(),
+        r#"{"id":"demo","version":"1.0.0","kinds":["example.demo"],"hosts":[],"http_credential":false}"#
+    );
+    assert!(manifest.verify_with_key(digest, trusted.clone()).is_err());
+    let signature = hex::encode(
+        key.sign(&manifest.signing_message(digest).unwrap())
+            .to_bytes(),
+    );
+    manifest.signature = Some(signature.clone());
+    manifest.verify_with_key(digest, trusted.clone()).unwrap();
+    manifest.signature = Some(signature.clone());
+    assert!(manifest.verify_with_key([2; 32], trusted.clone()).is_err());
+    manifest.signature = Some(signature);
+    manifest.version = "2.0.0".into();
+    assert!(manifest.verify_with_key(digest, trusted).is_err());
+}
+
 pub fn is_qualified(kind: &str) -> bool {
     kind.starts_with(PREFIX)
 }
@@ -117,6 +266,7 @@ fn qualify(package: &str, version: &str, digest: &[u8], kind: &str) -> String {
 
 #[derive(Clone)]
 pub struct Catalog {
+    progress: Option<Arc<dyn Fn(String) + Send + Sync>>,
     cache: Arc<Mutex<Cache>>,
     compiler: Arc<tokio::sync::Semaphore>,
 }
@@ -124,6 +274,7 @@ pub struct Catalog {
 impl Default for Catalog {
     fn default() -> Self {
         Self {
+            progress: None,
             cache: Arc::new(Mutex::new(Cache::default())),
             compiler: Arc::new(tokio::sync::Semaphore::new(1)),
         }
@@ -137,6 +288,20 @@ struct Cache {
 }
 
 impl Catalog {
+    /// Share the compiler and cache, but scope reporting to one preview.
+    pub fn with_progress(&self, report: impl Fn(String) + Send + Sync + 'static) -> Self {
+        Self {
+            progress: Some(Arc::new(report)),
+            ..self.clone()
+        }
+    }
+
+    fn report(&self, message: impl Into<String>) {
+        if let Some(report) = &self.progress {
+            report(message.into());
+        }
+    }
+
     /// Validates syntax, signature and exported kind names before a package is stored.
     pub async fn prepare(&self, mut manifest: Manifest, bytes: Arc<[u8]>) -> Result<Prepared> {
         manifest.validate()?;
@@ -144,20 +309,20 @@ impl Catalog {
             !bytes.is_empty() && bytes.len() <= MAX_UPLOAD_BYTES,
             "component upload must be 1 byte to 24 MiB"
         );
+        self.report(format!(
+            "Decoded {} bytes of WebAssembly. Checking SHA-256 and signature policy.",
+            bytes.len()
+        ));
         let digest = Sha256::digest(&bytes).into();
         manifest.verify(digest)?;
+        self.report("Manifest and signature policy checks passed.");
         let (_, compiled) = self.compile(digest, bytes).await?;
-        let kinds = compiled
-            .descriptors
-            .iter()
-            .map(|descriptor| descriptor.kind.as_ref())
-            .collect::<BTreeSet<_>>();
-        ensure!(
-            kinds == manifest.kinds.iter().map(String::as_str).collect(),
-            "manifest kinds do not match the component exports"
-        );
+        self.report("Checking node forms and exported kinds against the manifest.");
+        manifest.validate_exports(&compiled.descriptors)?;
+        let kinds = &manifest.kinds;
+        self.report(format!("Validated {} node export(s).", kinds.len()));
         let qualified_kinds = kinds
-            .into_iter()
+            .iter()
             .map(|kind| qualify(&manifest.id, &manifest.version, &digest, kind))
             .collect();
         Ok(Prepared {
@@ -177,10 +342,15 @@ impl Catalog {
 
     async fn compile(&self, digest: Fingerprint, bytes: Arc<[u8]>) -> Result<Loaded> {
         if let Some(compiled) = self.cached(digest)? {
+            self.report("Reusing the compiled component from memory.");
             return Ok(compiled);
+        }
+        if self.compiler.available_permits() == 0 {
+            self.report("Waiting for the worker’s compiler.");
         }
         let permit = self.compiler.clone().acquire_owned().await?;
         if let Some(compiled) = self.cached(digest)? {
+            self.report("Reusing the compiled component from memory.");
             return Ok(compiled);
         }
         let catalog = self.clone();
@@ -206,7 +376,9 @@ impl Catalog {
                     }
                 }
             };
+            catalog.report("Compiling the component with Wasmtime and loading node descriptors.");
             let compiled = Arc::new(runtime.compile(&bytes)?);
+            catalog.report("Component loaded.");
             let mut cache = catalog
                 .cache
                 .lock()
@@ -267,12 +439,19 @@ impl Catalog {
                     self.compile(digest, bytes.into()).await?
                 }
             };
-            let hosts = Arc::new(version.approved_hosts.into_iter().collect::<HashSet<_>>());
+            let hosts = Arc::new(
+                version
+                    .approved_hosts
+                    .iter()
+                    .cloned()
+                    .collect::<HashSet<_>>(),
+            );
             let nodes = compiled.descriptors.iter().map(|descriptor| {
                 let guest_kind = descriptor.kind.to_string();
                 let mut descriptor = descriptor.clone();
                 descriptor.kind = qualify(&version.package, &version.version, &digest, &guest_kind).into();
                 descriptor.display_name = format!("{} · {}", descriptor.display_name, version.version).into();
+                let binding = bind_credential(pool,tenant,&version,&guest_kind,&mut descriptor);
                 if version.allow_credential {
                     descriptor.credentials = CREDENTIAL_FIELDS;
                     if let Some(fields) = descriptor.config_schema["fields"].as_array_mut() {
@@ -282,13 +461,64 @@ impl Catalog {
                 }
                 Arc::new(ComponentNode {
                     guest_kind, descriptor, component: compiled.instance.clone(), runtime: runtime.clone(),
-                    hosts: hosts.clone(), credential: version.allow_credential,
+                    hosts: hosts.clone(), credential: version.allow_credential, binding,
                 }) as Arc<dyn Node>
             }).collect();
             registry.register_all(nodes).map_err(anyhow::Error::msg)?;
         }
         Ok(registry)
     }
+}
+
+fn bind_credential(
+    pool: &PgPool,
+    tenant: Uuid,
+    version: &plugins::Version,
+    guest_kind: &str,
+    descriptor: &mut wormation_nodes::NodeDescriptor,
+) -> Option<super::GrantedBinding> {
+    let (id, definition, required) =
+        version.credential_recipes.iter().find_map(|(id, recipe)| {
+            let binding = recipe
+                .bindings
+                .iter()
+                .find(|b| b.kinds.iter().any(|k| k == guest_kind))?;
+            Some((id, &recipe.definition, binding.required))
+        })?;
+    let approved = version.approved_types.contains(id)
+        && version
+            .approved_hosts
+            .iter()
+            .any(|h| h == definition.host());
+    descriptor.credentials = if required {
+        &[CredentialField {
+            field: "credential",
+            types: &[],
+            required: true,
+        }]
+    } else {
+        &[CredentialField {
+            field: "credential",
+            types: &[],
+            required: false,
+        }]
+    };
+    descriptor.config_schema["pluginCredential"] = json!({
+        "type": id, "package": version.package, "version": version.version,
+        "origin": definition.origin, "approved": approved, "required": required
+    });
+    if let Some(fields) = descriptor.config_schema["fields"].as_array_mut() {
+        fields.push(json!({
+            "name":"credential", "label": definition.label, "type":"credential", "required":required
+        }));
+    }
+    Some(super::GrantedBinding {
+        pool: pool.clone(),
+        tenant,
+        id: id.clone(),
+        required,
+        approved,
+    })
 }
 
 fn touch(cache: &mut Cache, digest: Fingerprint) -> Option<Loaded> {

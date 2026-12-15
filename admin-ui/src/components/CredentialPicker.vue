@@ -10,7 +10,16 @@ import { useAuthStore } from '@/stores/auth'
 import CredentialEditor from './CredentialEditor.vue'
 import SimpleSelect from './SimpleSelect.vue'
 
-const props = defineProps<{ inputId: string; types: readonly string[]; nodeType?: string; disabled?: boolean }>()
+const props = defineProps<{
+  inputId: string
+  types: readonly string[]
+  nodeType?: string
+  disabled?: boolean
+  anonymous?: boolean
+  baseUrl?: string
+  fixedBaseUrl?: string
+}>()
+const emit = defineEmits<{ picked: [credential: Credential | undefined] }>()
 const model = defineModel<string>()
 const auth = useAuthStore()
 const credentials = ref<Credential[]>([])
@@ -19,8 +28,13 @@ const open = ref(false)
 const editing = ref<Credential>()
 const loading = ref(true)
 
-const options = computed(() => credentials.value.filter((item) => props.types.includes(item.type))
-  .map((item) => ({ label: item.name, value: item.id })))
+const options = computed(() => {
+  const items = credentials.value.filter(item => props.types.includes(item.type)
+    && (!props.fixedBaseUrl || item.publicMeta.baseUrl === props.fixedBaseUrl))
+    .map(item => ({ label: item.name, value: item.id }))
+  if (props.anonymous) items.unshift({ label: 'Anonymous', value: 'anonymous' })
+  return items
+})
 const selected = computed(() => credentials.value.find((item) => item.id === model.value))
 const missing = computed(() => !loading.value && !!model.value && !options.value.some((item) => item.value === model.value))
 const oauthNotice = computed(() => {
@@ -67,7 +81,13 @@ function onSaved(credential: Credential) {
   const index = credentials.value.findIndex((item) => item.id === credential.id)
   if (index >= 0) credentials.value[index] = credential
   else credentials.value.push(credential)
-  if (!editing.value) model.value = credential.id
+  if (!editing.value) pick(credential.id)
+}
+
+function pick(value?: string) {
+  const id = props.anonymous && value === 'anonymous' ? '' : value
+  model.value = id
+  emit('picked', credentials.value.find(item => item.id === id))
 }
 </script>
 
@@ -75,12 +95,17 @@ function onSaved(credential: Credential) {
   <div class="flex items-center gap-2">
     <SimpleSelect
       :id="inputId"
-      v-model="model"
+      :model-value="anonymous && !model ? 'anonymous' : model"
       class="min-w-0 flex-1 [&_[data-slot=select-value]]:truncate"
       :options="options"
       :disabled="disabled || loading"
       placeholder="Select credential…"
-    />
+      @update:model-value="pick"
+    >
+      <template #selected="{ option }">
+        {{ option.label }}
+      </template>
+    </SimpleSelect>
     <Button
       v-if="auth.administrator && selected && !missing && !disabled"
       type="button"
@@ -132,6 +157,8 @@ function onSaved(credential: Credential) {
     :credential="editing"
     :allowed-types="types"
     :node-type="nodeType"
+    :initial-base-url="fixedBaseUrl || baseUrl"
+    :lock-base-url="!!fixedBaseUrl"
     @saved="onSaved"
   />
 </template>

@@ -1,7 +1,8 @@
 import json
 
+from componentize_py_types import Err
 from wit.exports.rustmation.node_v0_2 import node
-from wit.imports.rustmation.node_v0_2.types import Descriptor, NodeResult_Output, PortItems
+from wit.imports.rustmation.node_v0_2.types import Descriptor, NodeError_Config, NodeResult_Output, PortItems
 
 
 @node.guest
@@ -17,7 +18,9 @@ class Greeting:
                 inputs=["main"],
                 outputs=["main"],
                 dynamic_outputs=False,
-                config_schema=json.dumps({"fields": []}),
+                config_schema=json.dumps({"fields": [
+                    {"name": "greeting", "label": "Greeting", "type": "string", "default": "Hello"},
+                ]}),
             )
         ]
 
@@ -26,5 +29,11 @@ class Greeting:
 
     def execute(self, kind, context):
         main = next((entry.items for entry in context.inputs if entry.port == "main"), "[]")
-        items = [dict(item, greeting="Hello from Python") for item in json.loads(main)]
+        greeting = json.loads(context.config).get("greeting", "Hello")
+        if not isinstance(greeting, str):
+            raise Err(NodeError_Config("greeting must be a string"))
+        items = json.loads(main)
+        for item in items:
+            name = item.get("name")
+            item["message"] = f"{greeting} {name if isinstance(name, str) else 'world'}"
         return NodeResult_Output([PortItems("main", json.dumps(items))])

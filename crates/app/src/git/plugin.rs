@@ -110,6 +110,7 @@ impl<'a> Remote<'a> {
         let items = tags
             .into_iter()
             .map(|(tag, commit)| Release {
+                asset_path: None,
                 prerelease: marketplace::version(&tag).is_some_and(|v| !v.pre.is_empty()),
                 tag,
                 commit,

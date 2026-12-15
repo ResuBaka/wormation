@@ -219,6 +219,7 @@ pub fn definition_from_pb(flow: &pb::Flow) -> Result<FlowDefinition, Status> {
 }
 
 pub fn node_type_to_pb(d: NodeDescriptor) -> pb::NodeType {
+    let plugin_type = d.plugin_type().map(str::to_owned);
     let trigger_input = d.trigger_input().map(|contract| pb::TriggerInputContract {
         item_input: contract.item_input,
         fields: contract
@@ -259,7 +260,12 @@ pub fn node_type_to_pb(d: NodeDescriptor) -> pb::NodeType {
             .iter()
             .map(|field| pb::NodeCredentialField {
                 field: field.field.into(),
-                types: field.types.iter().map(|id| (*id).into()).collect(),
+                types: field
+                    .types
+                    .iter()
+                    .map(|id| (*id).into())
+                    .chain(plugin_type.iter().cloned())
+                    .collect(),
                 required: field.required,
             })
             .collect(),

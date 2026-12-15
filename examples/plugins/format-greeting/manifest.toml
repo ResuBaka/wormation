@@ -1,0 +1,3 @@
+id = "format-greeting"
+version = "1.0.0"
+kinds = ["example.format"]

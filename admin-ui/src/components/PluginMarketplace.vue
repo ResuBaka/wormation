@@ -1,14 +1,25 @@
 <script setup lang="ts">
 import { create } from '@bufbuild/protobuf'
+import { ChevronRight, ExternalLink, LoaderCircle, Search, Terminal } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { credentialClient, errorMessage, pluginClient } from '@/api/client'
+import { errorMessage, pluginClient } from '@/api/client'
+import CredentialPicker from '@/components/CredentialPicker.vue'
+import { forgeProviders } from '@/lib/forgeCredentials'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import SegmentedControl from '@/components/SegmentedControl.vue'
+import PluginStatus from '@/components/PluginStatus.vue'
+import PluginProgress from '@/components/PluginProgress.vue'
+import PluginDevelopment from '@/components/PluginDevelopment.vue'
+import MarketplaceInstances from '@/components/MarketplaceInstances.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import {
   PluginSourceSchema,
+  MarketplaceQuerySchema,
+  type MarketplaceInstance,
+  type PluginRepository,
+  PluginFetchPhase,
   PluginRepositorySchema,
   PluginSelectionSchema,
   type FetchPluginRequest,
@@ -21,18 +32,21 @@ import {
 
 const tab = defineModel<string>({ required: true })
 const props = defineProps<{ installed: PluginVersion[] }>()
-const emit = defineEmits<{ installed: [] }>()
+const emit = defineEmits<{ installed: [plugin: PluginVersion | undefined] }>()
 const confirm = useConfirm()
-const tabs = ['Installed', 'Marketplace', 'Private sources'].map((value) => ({ value, label: value }))
+const tabs = ['Installed', 'Marketplace', 'Marketplace instances', 'Private sources', 'Development'].map((value) => ({ value, label: value }))
+const instances = ref<MarketplaceInstance[]>([])
+const available = computed(() => instances.value.filter(i => i.enabled))
+const instanceId = ref('')
+const selected = computed(() => available.value.find(i => i.id === instanceId.value))
 const sources = ref<PluginSource[]>([])
-const credentials = ref<{ id: string; name: string }[]>([])
 const discovery = ref(false)
 const form = ref<PluginSource>()
 const query = ref('')
 const results = ref<SearchPluginsResponse>()
 const searchPage = ref(0)
 type Target = FetchPluginRequest['target']
-type Remote = Extract<Target, { case: 'github' | 'sourceId' }>
+type Remote = Extract<Target, { case: 'github' | 'sourceId' | 'marketplace' }>
 const remote = ref<Remote>()
 const prerelease = ref(false)
 const page = ref(0)
@@ -41,6 +55,19 @@ const listing = ref<Job>()
 const review = ref<Job>()
 const accepted = ref(false)
 const busy = ref(false)
+const phase = ref<'Queue' | 'Download' | 'Validate' | 'Install'>()
+const selection = ref('')
+const validationLog = ref<string[]>([])
+const logPanel = ref<HTMLElement>()
+watch(() => validationLog.value.length, () => {
+  const panel = logPanel.value
+  if (panel) panel.scrollTop = panel.scrollHeight
+}, { flush: 'post' })
+watch(() => props.installed, versions => {
+  for (const repo of results.value?.repositories ?? []) {
+    repo.installed = versions.some(v => v.origin?.repositoryId === repo.id && v.origin.instanceId === instanceId.value)
+  }
+})
 const error = ref('')
 const preview = computed(() => review.value?.data.preview)
 const previous = computed(() => props.installed.filter((v) => v.package === preview.value?.package))
@@ -49,6 +76,7 @@ const signal = controller.signal
 onUnmounted(() => controller.abort())
 
 function reset() {
+  validationLog.value = []
   listing.value = undefined
   review.value = undefined
   remote.value = undefined
@@ -56,39 +84,91 @@ function reset() {
   error.value = ''
 }
 watch(tab, reset, { flush: 'sync' })
+let generation = 0
+watch(instanceId, () => {
+  generation++
+  reset()
+  query.value = ''
+  results.value = undefined
+  searchPage.value = page.value = 0
+  prerelease.value = accepted.value = busy.value = false
+  phase.value = undefined
+}, { flush: 'sync' })
 async function run(action: () => Promise<void>) {
   if (busy.value) return
+  const current = generation
   busy.value = true
   error.value = ''
   try {
     await action()
   } catch (e) {
-    error.value = errorMessage(e)
+    if (generation === current) error.value = errorMessage(e)
   } finally {
-    busy.value = false
+    if (generation === current) {
+      busy.value = false
+      phase.value = undefined
+    }
   }
 }
 async function load() {
   const data = await pluginClient.listPluginSources({}, { signal })
   discovery.value = data.discoveryEnabled
   sources.value = data.sources
+  instances.value = data.instances
+  if (!selected.value) instanceId.value = ''
+  results.value = undefined
 }
 onMounted(() => run(load))
+function testInstance(item: MarketplaceInstance) {
+  return run(async () => {
+    await fetchJob({ case: 'testInstance', value: item })
+    toast.success('Connection verified')
+  })
+}
+function repoTarget(repo: PluginRepository): Remote {
+  if (!selected.value) return { case: 'github', value: repo }
+  return { case: 'marketplace', value: create(MarketplaceQuerySchema, {
+    instanceId: selected.value.id, revision: selected.value.revision, operation: { case: 'repository', value: repo },
+  }) }
+}
 function search(index: number) {
   return run(async () => {
     reset()
     results.value = undefined
-    results.value = await pluginClient.searchPlugins({ query: query.value, page: index }, { signal })
+    const current = generation
+    const data = selected.value
+      ? (await fetchJob({ case: 'marketplace', value: create(MarketplaceQuerySchema, {
+        instanceId: selected.value.id, revision: selected.value.revision, operation: { case: 'search', value: query.value },
+      }) }, index)).data.search
+      : await pluginClient.searchPlugins({ query: query.value, page: index }, { signal })
+    if (current !== generation) return
+    results.value = data
     searchPage.value = index
   })
 }
 async function fetchJob(target: Target, index = 0): Promise<Job> {
+  const current = generation
+  const isPreview = target.case === 'preview'
+  if (isPreview) {
+    validationLog.value = []
+    phase.value = 'Queue'
+  }
   const { id } = await pluginClient.fetchPlugin({ target, page: index, prerelease: prerelease.value }, { signal })
-  for (let i = 0; i < 100; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+  const start = Date.now()
+  // Preview jobs have a 15-minute lifetime, including cold Wasm compilation.
+  while (Date.now() - start < (isPreview ? 900_000 : 100_000)) {
+    const slow = isPreview && Date.now() - start >= 15_000
+    await new Promise((resolve) => setTimeout(resolve, slow ? 3000 : 1000))
+    if (current !== generation || signal.aborted) throw new Error('Search cancelled')
     const data = await pluginClient.getPluginFetch({ id }, { signal })
+    if (current !== generation) throw new Error('Search cancelled')
+    if (isPreview) validationLog.value = data.validationLog
     if (data.error) throw new Error(data.error)
     if (data.ready) return { id, data }
+    if (isPreview) {
+      phase.value = data.phase === PluginFetchPhase.VALIDATING ? 'Validate'
+        : data.phase === PluginFetchPhase.DOWNLOADING ? 'Download' : 'Queue'
+    }
   }
   throw new Error('Fetch still pending. Check worker availability and retry.')
 }
@@ -103,22 +183,23 @@ function versions(target: Remote, index = 0) {
 function updates(origin: PluginOrigin) {
   if (busy.value) return
   tab.value = origin.sourceId ? 'Private sources' : 'Marketplace'
+  if (origin.instanceId && !available.value.some(i => i.id === origin.instanceId)) {
+    reset()
+    error.value = `${origin.instanceName} is disabled or no longer registered.`
+    return
+  }
+  instanceId.value = origin.instanceId
   prerelease.value = false
   return versions(
     origin.sourceId
       ? { case: 'sourceId', value: origin.sourceId }
-      : { case: 'github', value: create(PluginRepositorySchema, { name: origin.repository, id: origin.repositoryId }) },
+      : repoTarget(create(PluginRepositorySchema, { name: origin.repository, id: origin.repositoryId })),
   )
 }
 defineExpose({ updates })
 function edit(item?: PluginSource) {
-  return run(async () => {
-    reset()
-    form.value = create(PluginSourceSchema, item ? { ...item } : {})
-    credentials.value = (await credentialClient.listCredentials({}, { signal })).credentials.filter(
-      (c) => c.type === 'httpBasic',
-    )
-  })
+  reset()
+  form.value = create(PluginSourceSchema, item ? { ...item } : {})
 }
 function save(source: PluginSource) {
   return run(async () => {
@@ -143,6 +224,9 @@ async function remove(source: PluginSource) {
 }
 function inspect(listingId: string, index: number) {
   return run(async () => {
+    const release = listing.value?.data.releases[index]
+    if (!release) return
+    selection.value = `${release.package} ${release.tag}`
     accepted.value = false
     review.value = undefined
     review.value = await fetchJob({ case: 'preview', value: create(PluginSelectionSchema, { listingId, index }) })
@@ -150,10 +234,10 @@ function inspect(listingId: string, index: number) {
 }
 function install(previewId: string) {
   return run(async () => {
-    await pluginClient.installPlugin({ previewId, acceptSourceChange: accepted.value }, { signal })
+    phase.value = 'Install'
+    const { plugin } = await pluginClient.installPlugin({ previewId, acceptSourceChange: accepted.value }, { signal })
     tab.value = 'Installed'
-    emit('installed')
-    toast.success('Installed disabled. Review permissions in Manage capabilities.')
+    emit('installed', plugin)
   })
 }
 </script>
@@ -165,15 +249,48 @@ function install(previewId: string) {
     >
       <SegmentedControl
         v-model="tab"
+        class="max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:gap-1"
         :options="tabs"
       />
+    </fieldset>
+    <label
+      v-if="tab === 'Marketplace' && discovery"
+      class="block"
+    >
+      Marketplace instance
+      <select
+        v-model="instanceId"
+        :disabled="phase === 'Install'"
+        class="mt-1 block w-full max-w-xl rounded-md border bg-background p-2"
+      >
+        <option value="">GitHub · github.com</option>
+        <option
+          v-for="i in available"
+          :key="i.id"
+          :value="i.id"
+        >{{ i.name }} · {{ forgeProviders.find(p => p.value === i.provider)?.label }} · {{ i.baseUrl }}</option>
+      </select>
+    </label>
+    <fieldset
+      :disabled="busy"
+      class="min-w-0 space-y-4"
+    >
+      <MarketplaceInstances
+        v-if="tab === 'Marketplace instances'"
+        :instances="instances"
+        :discovery="discovery"
+        :run="run"
+        :reload="load"
+        :test="testInstance"
+      />
+      <PluginDevelopment v-if="tab === 'Development'" />
       <template v-if="tab === 'Marketplace'">
         <p v-if="!discovery">
-          Public discovery is disabled by the operator.
+          Marketplace discovery is disabled by the operator.
         </p>
         <template v-else>
           <p>
-            GitHub authors apply the wormation-plugin topic themselves. Review each publisher and release before
+            Authors apply the wormation-plugin topic themselves. Review each publisher and release before
             installing.
           </p>
           <form
@@ -182,15 +299,15 @@ function install(previewId: string) {
           >
             <Input
               v-model="query"
-              aria-label="Search public plugins"
-              placeholder="Search public plugins"
+              aria-label="Search plugins"
+              placeholder="Search plugins"
               maxlength="100"
             />
-            <Button>Search GitHub</Button>
+            <Button><Search /> {{ selected ? 'Search' : 'Search GitHub' }}</Button>
           </form>
           <template v-if="results && !remote">
             <p v-if="results.partial">
-              GitHub returned partial results. Narrow your search.
+              The instance returned partial results. Narrow your search.
             </p>
             <p v-if="!results.repositories.length">
               No matching repositories.
@@ -198,23 +315,27 @@ function install(previewId: string) {
             <div
               v-for="repo in results.repositories"
               :key="repo.name"
-              class="flex items-center justify-between gap-3 border-b pb-3"
+              class="flex flex-wrap items-center justify-between gap-3 border-b pb-4"
             >
-              <div>
-                <a
-                  class="font-semibold underline"
-                  :href="`https://github.com/${repo.name}`"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >{{ repo.name }}</a>
-                · {{ repo.installed ? 'Installed' : 'Not installed' }}
-                <p>{{ repo.description }}</p>
+              <div class="min-w-0 flex-1 basis-64 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <a
+                    class="inline-flex min-w-0 items-center gap-1 font-semibold [overflow-wrap:anywhere] hover:underline"
+                    :href="`${selected && selected.provider !== 'github' ? selected.baseUrl : 'https://github.com'}/${repo.name}`"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >{{ repo.name }} <ExternalLink class="size-3.5 shrink-0 text-muted-foreground" /></a>
+                  <PluginStatus :state="repo.installed ? 'Installed' : 'Not installed'" />
+                </div>
+                <p class="max-w-prose text-muted-foreground [overflow-wrap:anywhere]">
+                  {{ repo.description }}
+                </p>
               </div>
               <Button
                 variant="outline"
-                @click="versions({ case: 'github', value: repo })"
+                @click="versions(repoTarget(repo))"
               >
-                Versions
+                Versions <ChevronRight />
               </Button>
             </div>
             <Button
@@ -255,19 +376,15 @@ function install(previewId: string) {
             required
             :disabled="!!form.id"
           /></label>
-          <label>Read-only HTTP Basic credential
-            <select
+          <div class="space-y-1">
+            <label for="git-source-credential">Read-only HTTP Basic credential</label>
+            <CredentialPicker
               v-model="form.credentialId"
-              class="block w-full rounded-md border bg-background p-2"
-            >
-              <option value="">Anonymous</option>
-              <option
-                v-for="c in credentials"
-                :key="c.id"
-                :value="c.id"
-              >{{ c.name }}</option>
-            </select>
-          </label>
+              input-id="git-source-credential"
+              :types="['httpBasic']"
+              anonymous
+            />
+          </div>
           <div class="flex gap-2">
             <Button
               type="button"
@@ -330,7 +447,39 @@ function install(previewId: string) {
           </div>
         </template>
       </template>
-      <template v-if="remote && !review">
+      <PluginProgress
+        v-if="phase || review"
+        :name="selection"
+        :stage="phase ?? 'Review'"
+      />
+      <details
+        v-if="validationLog.length && (phase || review || error)"
+        :open="phase === 'Validate' || !!error"
+        class="group overflow-hidden rounded-lg border bg-muted/30"
+      >
+        <summary class="flex cursor-pointer items-center gap-2 px-4 py-2 text-xs font-medium">
+          <Terminal class="size-4" />
+          Validation log
+          <span class="ml-auto text-muted-foreground">Seconds since validation started</span>
+          <ChevronRight class="size-4 group-open:rotate-90" />
+        </summary>
+        <ol
+          ref="logPanel"
+          role="log"
+          aria-label="Validation log"
+          tabindex="0"
+          class="max-h-52 overflow-y-auto border-t bg-zinc-950 px-4 py-3 font-mono text-xs leading-6 text-zinc-200"
+        >
+          <li
+            v-for="(line, index) in validationLog"
+            :key="index"
+            class="whitespace-pre-wrap [overflow-wrap:anywhere] last:text-emerald-300"
+          >
+            {{ line }}
+          </li>
+        </ol>
+      </details>
+      <template v-if="remote && !review && !phase">
         <div class="flex flex-wrap items-center gap-3">
           <Button
             variant="ghost"
@@ -339,7 +488,8 @@ function install(previewId: string) {
             Back
           </Button>
           <strong>{{
-            remote.case === 'github' ? remote.value.name : sources.find((s) => s.id === remote?.value)?.name
+            remote.case === 'github' ? remote.value.name : remote.case === 'marketplace' && remote.value.operation.case === 'repository'
+              ? `${selected?.name} · ${remote.value.operation.value.name}` : sources.find((s) => s.id === remote?.value)?.name
           }}</strong>
           <label><input
             v-model="prerelease"
@@ -398,13 +548,14 @@ function install(previewId: string) {
         </template>
       </template>
       <div
-        v-if="review && preview && preview.origin"
+        v-if="review && preview && preview.origin && !phase"
         class="space-y-3 break-all rounded-lg border p-4"
       >
         <h2 class="text-lg font-semibold">
           {{ preview.package }} {{ preview.version }}
         </h2>
         <p>
+          <span v-if="preview.origin.instanceName">{{ preview.origin.instanceName }} · {{ preview.origin.baseUrl }} · </span>
           {{ preview.origin.repository }} · {{ preview.origin.tag }} ·
           {{ preview.origin.signed ? 'Verified signature' : 'Unsigned' }}
         </p>
@@ -414,7 +565,18 @@ function install(previewId: string) {
         </p>
         <p>
           Exports: {{ preview.kinds.join(', ') }}<br>Hosts: {{ preview.requestedHosts.join(', ') || 'None' }} ·
-          Credential: {{ preview.requestsCredential ? 'Requested' : 'None' }}
+          Generic HTTP credential: {{ preview.requestsCredential ? 'Requested' : 'None' }}
+        </p>
+        <p
+          v-for="request in preview.credentialRequests"
+          :key="request.id"
+        >
+          {{ request.label }} · {{ request.strategy }} · {{ request.origin }}<br>
+          {{ request.fields.join(', ') }} · {{ request.bindings.join('; ') }}
+          <span v-if="request.testPath"> · Test: GET {{ request.testPath }}</span>
+        </p>
+        <p v-if="preview.credentialRequests.length">
+          This version requires new approvals and separate credential selections.
         </p>
         <details
           v-for="v in previous"
@@ -423,8 +585,15 @@ function install(previewId: string) {
           <summary>
             Compare with {{ v.version }} · {{ v.digest === preview.digest ? 'Same component' : 'Changed component' }}
           </summary>
+          <span v-if="v.origin?.instanceName">{{ v.origin.instanceName }} · </span>
           {{ v.origin?.repository || 'Manual upload' }} · {{ v.kinds.join(', ') }} · Hosts:
-          {{ v.requestedHosts.join(', ') || 'None' }} · Credential: {{ v.requestsCredential ? 'Requested' : 'None' }}
+          {{ v.requestedHosts.join(', ') || 'None' }} · Generic HTTP credential: {{ v.requestsCredential ? 'Requested' : 'None' }}
+          <p
+            v-for="request in v.credentialRequests"
+            :key="request.id"
+          >
+            {{ request.label }} · {{ request.strategy }} · {{ request.origin }} · {{ request.bindings.join('; ') }}
+          </p>
         </details>
         <label v-if="review.data.sourceChange"><input
           v-model="accepted"
@@ -449,10 +618,11 @@ function install(previewId: string) {
       </div>
     </fieldset>
     <p
-      v-if="busy"
+      v-if="busy && !phase"
       role="status"
+      class="flex items-center gap-2 text-sm text-muted-foreground"
     >
-      Working…
+      <LoaderCircle class="size-4 shrink-0 motion-safe:animate-spin" /> Loading…
     </p>
     <p
       v-if="error"

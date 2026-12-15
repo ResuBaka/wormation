@@ -1,3 +1,5 @@
+import { docsUrl } from '@/lib/docs'
+
 export interface GuideFigure {
   file: string
   width: number
@@ -8,7 +10,12 @@ export interface GuideFigure {
 
 export const cliReference = {
   label: 'Read the wormationctl reference',
-  href: 'https://github.com/wormation/wormation/blob/main/docs/modules/ROOT/pages/wormationctl.adoc',
+  href: docsUrl('wormationctl'),
+}
+
+export const mcpGuide = {
+  label: 'Read the MCP connection guide for agent tools',
+  href: docsUrl('ai-agents'),
 }
 
 export interface GuideArticle {

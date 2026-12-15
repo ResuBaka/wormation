@@ -2,15 +2,15 @@
 // @generated from file wormation/v1/plugin.proto (package wormation.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file wormation/v1/plugin.proto.
  */
 export const file_wormation_v1_plugin: GenFile = /*@__PURE__*/
-  fileDesc("Chl3b3JtYXRpb24vdjEvcGx1Z2luLnByb3RvEgx3b3JtYXRpb24udjEi9QEKDVBsdWdpblZlcnNpb24SDwoHcGFja2FnZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg4KBmRpZ2VzdBgDIAEoCRINCgVraW5kcxgEIAMoCRIXCg9yZXF1ZXN0ZWRfaG9zdHMYBSADKAkSFgoOYXBwcm92ZWRfaG9zdHMYBiADKAkSGwoTcmVxdWVzdHNfY3JlZGVudGlhbBgHIAEoCBIYChBhbGxvd19jcmVkZW50aWFsGAggASgIEg8KB2VuYWJsZWQYCSABKAgSKgoGb3JpZ2luGAogASgLMhoud29ybWF0aW9uLnYxLlBsdWdpbk9yaWdpbiLJAQoMUGx1Z2luT3JpZ2luEhIKCnJlcG9zaXRvcnkYASABKAkSFQoNcmVwb3NpdG9yeV9pZBgCIAEoBBIRCglzb3VyY2VfaWQYAyABKAkSCwoDdGFnGAQgASgJEg4KBmNvbW1pdBgFIAEoCRISCgpyZWxlYXNlX2lkGAYgASgEEhAKCGFzc2V0X2lkGAcgASgEEhUKDWJ1bmRsZV9kaWdlc3QYCCABKAkSDgoGc2lnbmVkGAkgASgIEhEKCXRyYW5zcG9ydBgKIAEoCSIzChRTZWFyY2hQbHVnaW5zUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIMCgRwYWdlGAIgASgNIlQKEFBsdWdpblJlcG9zaXRvcnkSCgoCaWQYASABKAQSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIRCglpbnN0YWxsZWQYBCABKAgibAoVU2VhcmNoUGx1Z2luc1Jlc3BvbnNlEjQKDHJlcG9zaXRvcmllcxgBIAMoCzIeLndvcm1hdGlvbi52MS5QbHVnaW5SZXBvc2l0b3J5Eg8KB3BhcnRpYWwYAiABKAgSDAoEbW9yZRgDIAEoCCJ2CgxQbHVnaW5Tb3VyY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgpyZXBvc2l0b3J5GAMgASgJEg8KB3BhY2thZ2UYBCABKAkSFQoNY3JlZGVudGlhbF9pZBgFIAEoCRIQCghyZXZpc2lvbhgGIAEoAyIaChhMaXN0UGx1Z2luU291cmNlc1JlcXVlc3QiYwoZTGlzdFBsdWdpblNvdXJjZXNSZXNwb25zZRIrCgdzb3VyY2VzGAEgAygLMhoud29ybWF0aW9uLnYxLlBsdWdpblNvdXJjZRIZChFkaXNjb3ZlcnlfZW5hYmxlZBgCIAEoCCJFChdTYXZlUGx1Z2luU291cmNlUmVxdWVzdBIqCgZzb3VyY2UYASABKAsyGi53b3JtYXRpb24udjEuUGx1Z2luU291cmNlIiYKGFNhdmVQbHVnaW5Tb3VyY2VSZXNwb25zZRIKCgJpZBgBIAEoCSInChlSZW1vdmVQbHVnaW5Tb3VyY2VSZXF1ZXN0EgoKAmlkGAEgASgJIhwKGlJlbW92ZVBsdWdpblNvdXJjZVJlc3BvbnNlIjQKD1BsdWdpblNlbGVjdGlvbhISCgpsaXN0aW5nX2lkGAEgASgJEg0KBWluZGV4GAIgASgNIuUBChJGZXRjaFBsdWdpblJlcXVlc3QSMAoGZ2l0aHViGAEgASgLMh4ud29ybWF0aW9uLnYxLlBsdWdpblJlcG9zaXRvcnlIABITCglzb3VyY2VfaWQYAiABKAlIABIqCgR0ZXN0GAMgASgLMhoud29ybWF0aW9uLnYxLlBsdWdpblNvdXJjZUgAEjAKB3ByZXZpZXcYBCABKAsyHS53b3JtYXRpb24udjEuUGx1Z2luU2VsZWN0aW9uSAASEgoKcHJlcmVsZWFzZRgFIAEoCBIMCgRwYWdlGAYgASgNQggKBnRhcmdldCIhChNGZXRjaFBsdWdpblJlc3BvbnNlEgoKAmlkGAEgASgJIiMKFUdldFBsdWdpbkZldGNoUmVxdWVzdBIKCgJpZBgBIAEoCSJRCg1QbHVnaW5SZWxlYXNlEgsKA3RhZxgBIAEoCRIPCgdwYWNrYWdlGAIgASgJEg4KBmNvbW1pdBgDIAEoCRISCgpwcmVyZWxlYXNlGAQgASgIIt4BChZHZXRQbHVnaW5GZXRjaFJlc3BvbnNlEg0KBXJlYWR5GAEgASgIEg0KBWVycm9yGAIgASgJEi0KCHJlbGVhc2VzGAMgAygLMhsud29ybWF0aW9uLnYxLlBsdWdpblJlbGVhc2USEAoId2FybmluZ3MYBCADKAkSDAoEbW9yZRgFIAEoCBIsCgdwcmV2aWV3GAYgASgLMhsud29ybWF0aW9uLnYxLlBsdWdpblZlcnNpb24SEgoKZXhwaXJlc19hdBgHIAEoCRIVCg1zb3VyY2VfY2hhbmdlGAggASgIIkgKFEluc3RhbGxQbHVnaW5SZXF1ZXN0EhIKCnByZXZpZXdfaWQYASABKAkSHAoUYWNjZXB0X3NvdXJjZV9jaGFuZ2UYAiABKAgiRAoVSW5zdGFsbFBsdWdpblJlc3BvbnNlEisKBnBsdWdpbhgBIAEoCzIbLndvcm1hdGlvbi52MS5QbHVnaW5WZXJzaW9uIhQKEkxpc3RQbHVnaW5zUmVxdWVzdCJDChNMaXN0UGx1Z2luc1Jlc3BvbnNlEiwKB3BsdWdpbnMYASADKAsyGy53b3JtYXRpb24udjEuUGx1Z2luVmVyc2lvbiI/ChNVcGxvYWRQbHVnaW5SZXF1ZXN0EhUKDW1hbmlmZXN0X2pzb24YASABKAkSEQoJY29tcG9uZW50GAIgASgMIkMKFFVwbG9hZFBsdWdpblJlc3BvbnNlEisKBnBsdWdpbhgBIAEoCzIbLndvcm1hdGlvbi52MS5QbHVnaW5WZXJzaW9uIngKGlNldFBsdWdpbkFjdGl2YXRpb25SZXF1ZXN0Eg8KB3BhY2thZ2UYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIPCgdlbmFibGVkGAMgASgIEg0KBWhvc3RzGAQgAygJEhgKEGFsbG93X2NyZWRlbnRpYWwYBSABKAgiSgobU2V0UGx1Z2luQWN0aXZhdGlvblJlc3BvbnNlEisKBnBsdWdpbhgBIAEoCzIbLndvcm1hdGlvbi52MS5QbHVnaW5WZXJzaW9uIjcKE0RlbGV0ZVBsdWdpblJlcXVlc3QSDwoHcGFja2FnZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIhYKFERlbGV0ZVBsdWdpblJlc3BvbnNlMpQICg1QbHVnaW5TZXJ2aWNlElgKDVNlYXJjaFBsdWdpbnMSIi53b3JtYXRpb24udjEuU2VhcmNoUGx1Z2luc1JlcXVlc3QaIy53b3JtYXRpb24udjEuU2VhcmNoUGx1Z2luc1Jlc3BvbnNlEmQKEUxpc3RQbHVnaW5Tb3VyY2VzEiYud29ybWF0aW9uLnYxLkxpc3RQbHVnaW5Tb3VyY2VzUmVxdWVzdBonLndvcm1hdGlvbi52MS5MaXN0UGx1Z2luU291cmNlc1Jlc3BvbnNlEmEKEFNhdmVQbHVnaW5Tb3VyY2USJS53b3JtYXRpb24udjEuU2F2ZVBsdWdpblNvdXJjZVJlcXVlc3QaJi53b3JtYXRpb24udjEuU2F2ZVBsdWdpblNvdXJjZVJlc3BvbnNlEmcKElJlbW92ZVBsdWdpblNvdXJjZRInLndvcm1hdGlvbi52MS5SZW1vdmVQbHVnaW5Tb3VyY2VSZXF1ZXN0Gigud29ybWF0aW9uLnYxLlJlbW92ZVBsdWdpblNvdXJjZVJlc3BvbnNlElIKC0ZldGNoUGx1Z2luEiAud29ybWF0aW9uLnYxLkZldGNoUGx1Z2luUmVxdWVzdBohLndvcm1hdGlvbi52MS5GZXRjaFBsdWdpblJlc3BvbnNlElsKDkdldFBsdWdpbkZldGNoEiMud29ybWF0aW9uLnYxLkdldFBsdWdpbkZldGNoUmVxdWVzdBokLndvcm1hdGlvbi52MS5HZXRQbHVnaW5GZXRjaFJlc3BvbnNlElgKDUluc3RhbGxQbHVnaW4SIi53b3JtYXRpb24udjEuSW5zdGFsbFBsdWdpblJlcXVlc3QaIy53b3JtYXRpb24udjEuSW5zdGFsbFBsdWdpblJlc3BvbnNlElIKC0xpc3RQbHVnaW5zEiAud29ybWF0aW9uLnYxLkxpc3RQbHVnaW5zUmVxdWVzdBohLndvcm1hdGlvbi52MS5MaXN0UGx1Z2luc1Jlc3BvbnNlElUKDFVwbG9hZFBsdWdpbhIhLndvcm1hdGlvbi52MS5VcGxvYWRQbHVnaW5SZXF1ZXN0GiIud29ybWF0aW9uLnYxLlVwbG9hZFBsdWdpblJlc3BvbnNlEmoKE1NldFBsdWdpbkFjdGl2YXRpb24SKC53b3JtYXRpb24udjEuU2V0UGx1Z2luQWN0aXZhdGlvblJlcXVlc3QaKS53b3JtYXRpb24udjEuU2V0UGx1Z2luQWN0aXZhdGlvblJlc3BvbnNlElUKDERlbGV0ZVBsdWdpbhIhLndvcm1hdGlvbi52MS5EZWxldGVQbHVnaW5SZXF1ZXN0GiIud29ybWF0aW9uLnYxLkRlbGV0ZVBsdWdpblJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("Chl3b3JtYXRpb24vdjEvcGx1Z2luLnByb3RvEgx3b3JtYXRpb24udjEi0QIKDVBsdWdpblZlcnNpb24SDwoHcGFja2FnZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg4KBmRpZ2VzdBgDIAEoCRINCgVraW5kcxgEIAMoCRIXCg9yZXF1ZXN0ZWRfaG9zdHMYBSADKAkSFgoOYXBwcm92ZWRfaG9zdHMYBiADKAkSGwoTcmVxdWVzdHNfY3JlZGVudGlhbBgHIAEoCBIYChBhbGxvd19jcmVkZW50aWFsGAggASgIEg8KB2VuYWJsZWQYCSABKAgSKgoGb3JpZ2luGAogASgLMhoud29ybWF0aW9uLnYxLlBsdWdpbk9yaWdpbhJCChNjcmVkZW50aWFsX3JlcXVlc3RzGAsgAygLMiUud29ybWF0aW9uLnYxLlBsdWdpbkNyZWRlbnRpYWxSZXF1ZXN0EhYKDmFwcHJvdmVkX3R5cGVzGAwgAygJIosBChdQbHVnaW5DcmVkZW50aWFsUmVxdWVzdBIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIOCgZvcmlnaW4YAyABKAkSEAoIc3RyYXRlZ3kYBCABKAkSDgoGZmllbGRzGAUgAygJEhAKCGJpbmRpbmdzGAYgAygJEhEKCXRlc3RfcGF0aBgHIAEoCSKHAgoMUGx1Z2luT3JpZ2luEhIKCnJlcG9zaXRvcnkYASABKAkSFQoNcmVwb3NpdG9yeV9pZBgCIAEoBBIRCglzb3VyY2VfaWQYAyABKAkSCwoDdGFnGAQgASgJEg4KBmNvbW1pdBgFIAEoCRISCgpyZWxlYXNlX2lkGAYgASgEEhAKCGFzc2V0X2lkGAcgASgEEhUKDWJ1bmRsZV9kaWdlc3QYCCABKAkSDgoGc2lnbmVkGAkgASgIEhEKCXRyYW5zcG9ydBgKIAEoCRITCgtpbnN0YW5jZV9pZBgLIAEoCRIVCg1pbnN0YW5jZV9uYW1lGAwgASgJEhAKCGJhc2VfdXJsGA0gASgJIo0BChNNYXJrZXRwbGFjZUluc3RhbmNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJvdmlkZXIYAyABKAkSEAoIYmFzZV91cmwYBCABKAkSFQoNY3JlZGVudGlhbF9pZBgFIAEoCRIPCgdlbmFibGVkGAYgASgIEhAKCHJldmlzaW9uGAcgASgDIlUKHlNhdmVNYXJrZXRwbGFjZUluc3RhbmNlUmVxdWVzdBIzCghpbnN0YW5jZRgBIAEoCzIhLndvcm1hdGlvbi52MS5NYXJrZXRwbGFjZUluc3RhbmNlIi0KH1NhdmVNYXJrZXRwbGFjZUluc3RhbmNlUmVzcG9uc2USCgoCaWQYASABKAkiQAogUmVtb3ZlTWFya2V0cGxhY2VJbnN0YW5jZVJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAMiIwohUmVtb3ZlTWFya2V0cGxhY2VJbnN0YW5jZVJlc3BvbnNlIo4BChBNYXJrZXRwbGFjZVF1ZXJ5EhMKC2luc3RhbmNlX2lkGAEgASgJEhAKCHJldmlzaW9uGAIgASgDEhAKBnNlYXJjaBgDIAEoCUgAEjQKCnJlcG9zaXRvcnkYBCABKAsyHi53b3JtYXRpb24udjEuUGx1Z2luUmVwb3NpdG9yeUgAQgsKCW9wZXJhdGlvbiIzChRTZWFyY2hQbHVnaW5zUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIMCgRwYWdlGAIgASgNIlQKEFBsdWdpblJlcG9zaXRvcnkSCgoCaWQYASABKAQSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIRCglpbnN0YWxsZWQYBCABKAgibAoVU2VhcmNoUGx1Z2luc1Jlc3BvbnNlEjQKDHJlcG9zaXRvcmllcxgBIAMoCzIeLndvcm1hdGlvbi52MS5QbHVnaW5SZXBvc2l0b3J5Eg8KB3BhcnRpYWwYAiABKAgSDAoEbW9yZRgDIAEoCCJ2CgxQbHVnaW5Tb3VyY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgpyZXBvc2l0b3J5GAMgASgJEg8KB3BhY2thZ2UYBCABKAkSFQoNY3JlZGVudGlhbF9pZBgFIAEoCRIQCghyZXZpc2lvbhgGIAEoAyIaChhMaXN0UGx1Z2luU291cmNlc1JlcXVlc3QimQEKGUxpc3RQbHVnaW5Tb3VyY2VzUmVzcG9uc2USKwoHc291cmNlcxgBIAMoCzIaLndvcm1hdGlvbi52MS5QbHVnaW5Tb3VyY2USGQoRZGlzY292ZXJ5X2VuYWJsZWQYAiABKAgSNAoJaW5zdGFuY2VzGAMgAygLMiEud29ybWF0aW9uLnYxLk1hcmtldHBsYWNlSW5zdGFuY2UiRQoXU2F2ZVBsdWdpblNvdXJjZVJlcXVlc3QSKgoGc291cmNlGAEgASgLMhoud29ybWF0aW9uLnYxLlBsdWdpblNvdXJjZSImChhTYXZlUGx1Z2luU291cmNlUmVzcG9uc2USCgoCaWQYASABKAkiJwoZUmVtb3ZlUGx1Z2luU291cmNlUmVxdWVzdBIKCgJpZBgBIAEoCSIcChpSZW1vdmVQbHVnaW5Tb3VyY2VSZXNwb25zZSI0Cg9QbHVnaW5TZWxlY3Rpb24SEgoKbGlzdGluZ19pZBgBIAEoCRINCgVpbmRleBgCIAEoDSLYAgoSRmV0Y2hQbHVnaW5SZXF1ZXN0EjAKBmdpdGh1YhgBIAEoCzIeLndvcm1hdGlvbi52MS5QbHVnaW5SZXBvc2l0b3J5SAASEwoJc291cmNlX2lkGAIgASgJSAASKgoEdGVzdBgDIAEoCzIaLndvcm1hdGlvbi52MS5QbHVnaW5Tb3VyY2VIABIwCgdwcmV2aWV3GAQgASgLMh0ud29ybWF0aW9uLnYxLlBsdWdpblNlbGVjdGlvbkgAEjoKDXRlc3RfaW5zdGFuY2UYByABKAsyIS53b3JtYXRpb24udjEuTWFya2V0cGxhY2VJbnN0YW5jZUgAEjUKC21hcmtldHBsYWNlGAggASgLMh4ud29ybWF0aW9uLnYxLk1hcmtldHBsYWNlUXVlcnlIABISCgpwcmVyZWxlYXNlGAUgASgIEgwKBHBhZ2UYBiABKA1CCAoGdGFyZ2V0IiEKE0ZldGNoUGx1Z2luUmVzcG9uc2USCgoCaWQYASABKAkiIwoVR2V0UGx1Z2luRmV0Y2hSZXF1ZXN0EgoKAmlkGAEgASgJIlEKDVBsdWdpblJlbGVhc2USCwoDdGFnGAEgASgJEg8KB3BhY2thZ2UYAiABKAkSDgoGY29tbWl0GAMgASgJEhIKCnByZXJlbGVhc2UYBCABKAgi2gIKFkdldFBsdWdpbkZldGNoUmVzcG9uc2USDQoFcmVhZHkYASABKAgSDQoFZXJyb3IYAiABKAkSLQoIcmVsZWFzZXMYAyADKAsyGy53b3JtYXRpb24udjEuUGx1Z2luUmVsZWFzZRIQCgh3YXJuaW5ncxgEIAMoCRIMCgRtb3JlGAUgASgIEiwKB3ByZXZpZXcYBiABKAsyGy53b3JtYXRpb24udjEuUGx1Z2luVmVyc2lvbhISCgpleHBpcmVzX2F0GAcgASgJEhUKDXNvdXJjZV9jaGFuZ2UYCCABKAgSLQoFcGhhc2UYCSABKA4yHi53b3JtYXRpb24udjEuUGx1Z2luRmV0Y2hQaGFzZRIWCg52YWxpZGF0aW9uX2xvZxgKIAMoCRIzCgZzZWFyY2gYCyABKAsyIy53b3JtYXRpb24udjEuU2VhcmNoUGx1Z2luc1Jlc3BvbnNlIkgKFEluc3RhbGxQbHVnaW5SZXF1ZXN0EhIKCnByZXZpZXdfaWQYASABKAkSHAoUYWNjZXB0X3NvdXJjZV9jaGFuZ2UYAiABKAgiRAoVSW5zdGFsbFBsdWdpblJlc3BvbnNlEisKBnBsdWdpbhgBIAEoCzIbLndvcm1hdGlvbi52MS5QbHVnaW5WZXJzaW9uIhQKEkxpc3RQbHVnaW5zUmVxdWVzdCJDChNMaXN0UGx1Z2luc1Jlc3BvbnNlEiwKB3BsdWdpbnMYASADKAsyGy53b3JtYXRpb24udjEuUGx1Z2luVmVyc2lvbiI/ChNVcGxvYWRQbHVnaW5SZXF1ZXN0EhUKDW1hbmlmZXN0X2pzb24YASABKAkSEQoJY29tcG9uZW50GAIgASgMIkMKFFVwbG9hZFBsdWdpblJlc3BvbnNlEisKBnBsdWdpbhgBIAEoCzIbLndvcm1hdGlvbi52MS5QbHVnaW5WZXJzaW9uIpABChpTZXRQbHVnaW5BY3RpdmF0aW9uUmVxdWVzdBIPCgdwYWNrYWdlGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDwoHZW5hYmxlZBgDIAEoCBINCgVob3N0cxgEIAMoCRIYChBhbGxvd19jcmVkZW50aWFsGAUgASgIEhYKDmFwcHJvdmVkX3R5cGVzGAYgAygJIkoKG1NldFBsdWdpbkFjdGl2YXRpb25SZXNwb25zZRIrCgZwbHVnaW4YASABKAsyGy53b3JtYXRpb24udjEuUGx1Z2luVmVyc2lvbiI3ChNEZWxldGVQbHVnaW5SZXF1ZXN0Eg8KB3BhY2thZ2UYASABKAkSDwoHdmVyc2lvbhgCIAEoCSIWChREZWxldGVQbHVnaW5SZXNwb25zZSqcAQoQUGx1Z2luRmV0Y2hQaGFzZRIiCh5QTFVHSU5fRkVUQ0hfUEhBU0VfVU5TUEVDSUZJRUQQABIdChlQTFVHSU5fRkVUQ0hfUEhBU0VfUVVFVUVEEAESIgoeUExVR0lOX0ZFVENIX1BIQVNFX0RPV05MT0FESU5HEAISIQodUExVR0lOX0ZFVENIX1BIQVNFX1ZBTElEQVRJTkcQAzKKCgoNUGx1Z2luU2VydmljZRJ2ChdTYXZlTWFya2V0cGxhY2VJbnN0YW5jZRIsLndvcm1hdGlvbi52MS5TYXZlTWFya2V0cGxhY2VJbnN0YW5jZVJlcXVlc3QaLS53b3JtYXRpb24udjEuU2F2ZU1hcmtldHBsYWNlSW5zdGFuY2VSZXNwb25zZRJ8ChlSZW1vdmVNYXJrZXRwbGFjZUluc3RhbmNlEi4ud29ybWF0aW9uLnYxLlJlbW92ZU1hcmtldHBsYWNlSW5zdGFuY2VSZXF1ZXN0Gi8ud29ybWF0aW9uLnYxLlJlbW92ZU1hcmtldHBsYWNlSW5zdGFuY2VSZXNwb25zZRJYCg1TZWFyY2hQbHVnaW5zEiIud29ybWF0aW9uLnYxLlNlYXJjaFBsdWdpbnNSZXF1ZXN0GiMud29ybWF0aW9uLnYxLlNlYXJjaFBsdWdpbnNSZXNwb25zZRJkChFMaXN0UGx1Z2luU291cmNlcxImLndvcm1hdGlvbi52MS5MaXN0UGx1Z2luU291cmNlc1JlcXVlc3QaJy53b3JtYXRpb24udjEuTGlzdFBsdWdpblNvdXJjZXNSZXNwb25zZRJhChBTYXZlUGx1Z2luU291cmNlEiUud29ybWF0aW9uLnYxLlNhdmVQbHVnaW5Tb3VyY2VSZXF1ZXN0GiYud29ybWF0aW9uLnYxLlNhdmVQbHVnaW5Tb3VyY2VSZXNwb25zZRJnChJSZW1vdmVQbHVnaW5Tb3VyY2USJy53b3JtYXRpb24udjEuUmVtb3ZlUGx1Z2luU291cmNlUmVxdWVzdBooLndvcm1hdGlvbi52MS5SZW1vdmVQbHVnaW5Tb3VyY2VSZXNwb25zZRJSCgtGZXRjaFBsdWdpbhIgLndvcm1hdGlvbi52MS5GZXRjaFBsdWdpblJlcXVlc3QaIS53b3JtYXRpb24udjEuRmV0Y2hQbHVnaW5SZXNwb25zZRJbCg5HZXRQbHVnaW5GZXRjaBIjLndvcm1hdGlvbi52MS5HZXRQbHVnaW5GZXRjaFJlcXVlc3QaJC53b3JtYXRpb24udjEuR2V0UGx1Z2luRmV0Y2hSZXNwb25zZRJYCg1JbnN0YWxsUGx1Z2luEiIud29ybWF0aW9uLnYxLkluc3RhbGxQbHVnaW5SZXF1ZXN0GiMud29ybWF0aW9uLnYxLkluc3RhbGxQbHVnaW5SZXNwb25zZRJSCgtMaXN0UGx1Z2lucxIgLndvcm1hdGlvbi52MS5MaXN0UGx1Z2luc1JlcXVlc3QaIS53b3JtYXRpb24udjEuTGlzdFBsdWdpbnNSZXNwb25zZRJVCgxVcGxvYWRQbHVnaW4SIS53b3JtYXRpb24udjEuVXBsb2FkUGx1Z2luUmVxdWVzdBoiLndvcm1hdGlvbi52MS5VcGxvYWRQbHVnaW5SZXNwb25zZRJqChNTZXRQbHVnaW5BY3RpdmF0aW9uEigud29ybWF0aW9uLnYxLlNldFBsdWdpbkFjdGl2YXRpb25SZXF1ZXN0Gikud29ybWF0aW9uLnYxLlNldFBsdWdpbkFjdGl2YXRpb25SZXNwb25zZRJVCgxEZWxldGVQbHVnaW4SIS53b3JtYXRpb24udjEuRGVsZXRlUGx1Z2luUmVxdWVzdBoiLndvcm1hdGlvbi52MS5EZWxldGVQbHVnaW5SZXNwb25zZWIGcHJvdG8z");
 
 /**
  * @generated from message wormation.v1.PluginVersion
@@ -65,6 +65,16 @@ export type PluginVersion = Message<"wormation.v1.PluginVersion"> & {
    * @generated from field: wormation.v1.PluginOrigin origin = 10;
    */
   origin?: PluginOrigin | undefined;
+
+  /**
+   * @generated from field: repeated wormation.v1.PluginCredentialRequest credential_requests = 11;
+   */
+  credentialRequests: PluginCredentialRequest[];
+
+  /**
+   * @generated from field: repeated string approved_types = 12;
+   */
+  approvedTypes: string[];
 };
 
 /**
@@ -73,6 +83,53 @@ export type PluginVersion = Message<"wormation.v1.PluginVersion"> & {
  */
 export const PluginVersionSchema: GenMessage<PluginVersion> = /*@__PURE__*/
   messageDesc(file_wormation_v1_plugin, 0);
+
+/**
+ * @generated from message wormation.v1.PluginCredentialRequest
+ */
+export type PluginCredentialRequest = Message<"wormation.v1.PluginCredentialRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * @generated from field: string origin = 3;
+   */
+  origin: string;
+
+  /**
+   * @generated from field: string strategy = 4;
+   */
+  strategy: string;
+
+  /**
+   * @generated from field: repeated string fields = 5;
+   */
+  fields: string[];
+
+  /**
+   * @generated from field: repeated string bindings = 6;
+   */
+  bindings: string[];
+
+  /**
+   * @generated from field: string test_path = 7;
+   */
+  testPath: string;
+};
+
+/**
+ * Describes the message wormation.v1.PluginCredentialRequest.
+ * Use `create(PluginCredentialRequestSchema)` to create a new message.
+ */
+export const PluginCredentialRequestSchema: GenMessage<PluginCredentialRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_plugin, 1);
 
 /**
  * @generated from message wormation.v1.PluginOrigin
@@ -127,6 +184,21 @@ export type PluginOrigin = Message<"wormation.v1.PluginOrigin"> & {
    * @generated from field: string transport = 10;
    */
   transport: string;
+
+  /**
+   * @generated from field: string instance_id = 11;
+   */
+  instanceId: string;
+
+  /**
+   * @generated from field: string instance_name = 12;
+   */
+  instanceName: string;
+
+  /**
+   * @generated from field: string base_url = 13;
+   */
+  baseUrl: string;
 };
 
 /**
@@ -134,7 +206,162 @@ export type PluginOrigin = Message<"wormation.v1.PluginOrigin"> & {
  * Use `create(PluginOriginSchema)` to create a new message.
  */
 export const PluginOriginSchema: GenMessage<PluginOrigin> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 1);
+  messageDesc(file_wormation_v1_plugin, 2);
+
+/**
+ * @generated from message wormation.v1.MarketplaceInstance
+ */
+export type MarketplaceInstance = Message<"wormation.v1.MarketplaceInstance"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string provider = 3;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string base_url = 4;
+   */
+  baseUrl: string;
+
+  /**
+   * @generated from field: string credential_id = 5;
+   */
+  credentialId: string;
+
+  /**
+   * @generated from field: bool enabled = 6;
+   */
+  enabled: boolean;
+
+  /**
+   * @generated from field: int64 revision = 7;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message wormation.v1.MarketplaceInstance.
+ * Use `create(MarketplaceInstanceSchema)` to create a new message.
+ */
+export const MarketplaceInstanceSchema: GenMessage<MarketplaceInstance> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_plugin, 3);
+
+/**
+ * @generated from message wormation.v1.SaveMarketplaceInstanceRequest
+ */
+export type SaveMarketplaceInstanceRequest = Message<"wormation.v1.SaveMarketplaceInstanceRequest"> & {
+  /**
+   * @generated from field: wormation.v1.MarketplaceInstance instance = 1;
+   */
+  instance?: MarketplaceInstance | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.SaveMarketplaceInstanceRequest.
+ * Use `create(SaveMarketplaceInstanceRequestSchema)` to create a new message.
+ */
+export const SaveMarketplaceInstanceRequestSchema: GenMessage<SaveMarketplaceInstanceRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_plugin, 4);
+
+/**
+ * @generated from message wormation.v1.SaveMarketplaceInstanceResponse
+ */
+export type SaveMarketplaceInstanceResponse = Message<"wormation.v1.SaveMarketplaceInstanceResponse"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message wormation.v1.SaveMarketplaceInstanceResponse.
+ * Use `create(SaveMarketplaceInstanceResponseSchema)` to create a new message.
+ */
+export const SaveMarketplaceInstanceResponseSchema: GenMessage<SaveMarketplaceInstanceResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_plugin, 5);
+
+/**
+ * @generated from message wormation.v1.RemoveMarketplaceInstanceRequest
+ */
+export type RemoveMarketplaceInstanceRequest = Message<"wormation.v1.RemoveMarketplaceInstanceRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: int64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message wormation.v1.RemoveMarketplaceInstanceRequest.
+ * Use `create(RemoveMarketplaceInstanceRequestSchema)` to create a new message.
+ */
+export const RemoveMarketplaceInstanceRequestSchema: GenMessage<RemoveMarketplaceInstanceRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_plugin, 6);
+
+/**
+ * @generated from message wormation.v1.RemoveMarketplaceInstanceResponse
+ */
+export type RemoveMarketplaceInstanceResponse = Message<"wormation.v1.RemoveMarketplaceInstanceResponse"> & {
+};
+
+/**
+ * Describes the message wormation.v1.RemoveMarketplaceInstanceResponse.
+ * Use `create(RemoveMarketplaceInstanceResponseSchema)` to create a new message.
+ */
+export const RemoveMarketplaceInstanceResponseSchema: GenMessage<RemoveMarketplaceInstanceResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_plugin, 7);
+
+/**
+ * @generated from message wormation.v1.MarketplaceQuery
+ */
+export type MarketplaceQuery = Message<"wormation.v1.MarketplaceQuery"> & {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId: string;
+
+  /**
+   * @generated from field: int64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from oneof wormation.v1.MarketplaceQuery.operation
+   */
+  operation: {
+    /**
+     * @generated from field: string search = 3;
+     */
+    value: string;
+    case: "search";
+  } | {
+    /**
+     * @generated from field: wormation.v1.PluginRepository repository = 4;
+     */
+    value: PluginRepository;
+    case: "repository";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message wormation.v1.MarketplaceQuery.
+ * Use `create(MarketplaceQuerySchema)` to create a new message.
+ */
+export const MarketplaceQuerySchema: GenMessage<MarketplaceQuery> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_plugin, 8);
 
 /**
  * @generated from message wormation.v1.SearchPluginsRequest
@@ -156,7 +383,7 @@ export type SearchPluginsRequest = Message<"wormation.v1.SearchPluginsRequest"> 
  * Use `create(SearchPluginsRequestSchema)` to create a new message.
  */
 export const SearchPluginsRequestSchema: GenMessage<SearchPluginsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 2);
+  messageDesc(file_wormation_v1_plugin, 9);
 
 /**
  * @generated from message wormation.v1.PluginRepository
@@ -188,7 +415,7 @@ export type PluginRepository = Message<"wormation.v1.PluginRepository"> & {
  * Use `create(PluginRepositorySchema)` to create a new message.
  */
 export const PluginRepositorySchema: GenMessage<PluginRepository> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 3);
+  messageDesc(file_wormation_v1_plugin, 10);
 
 /**
  * @generated from message wormation.v1.SearchPluginsResponse
@@ -215,7 +442,7 @@ export type SearchPluginsResponse = Message<"wormation.v1.SearchPluginsResponse"
  * Use `create(SearchPluginsResponseSchema)` to create a new message.
  */
 export const SearchPluginsResponseSchema: GenMessage<SearchPluginsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 4);
+  messageDesc(file_wormation_v1_plugin, 11);
 
 /**
  * @generated from message wormation.v1.PluginSource
@@ -257,7 +484,7 @@ export type PluginSource = Message<"wormation.v1.PluginSource"> & {
  * Use `create(PluginSourceSchema)` to create a new message.
  */
 export const PluginSourceSchema: GenMessage<PluginSource> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 5);
+  messageDesc(file_wormation_v1_plugin, 12);
 
 /**
  * @generated from message wormation.v1.ListPluginSourcesRequest
@@ -270,7 +497,7 @@ export type ListPluginSourcesRequest = Message<"wormation.v1.ListPluginSourcesRe
  * Use `create(ListPluginSourcesRequestSchema)` to create a new message.
  */
 export const ListPluginSourcesRequestSchema: GenMessage<ListPluginSourcesRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 6);
+  messageDesc(file_wormation_v1_plugin, 13);
 
 /**
  * @generated from message wormation.v1.ListPluginSourcesResponse
@@ -285,6 +512,11 @@ export type ListPluginSourcesResponse = Message<"wormation.v1.ListPluginSourcesR
    * @generated from field: bool discovery_enabled = 2;
    */
   discoveryEnabled: boolean;
+
+  /**
+   * @generated from field: repeated wormation.v1.MarketplaceInstance instances = 3;
+   */
+  instances: MarketplaceInstance[];
 };
 
 /**
@@ -292,7 +524,7 @@ export type ListPluginSourcesResponse = Message<"wormation.v1.ListPluginSourcesR
  * Use `create(ListPluginSourcesResponseSchema)` to create a new message.
  */
 export const ListPluginSourcesResponseSchema: GenMessage<ListPluginSourcesResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 7);
+  messageDesc(file_wormation_v1_plugin, 14);
 
 /**
  * @generated from message wormation.v1.SavePluginSourceRequest
@@ -309,7 +541,7 @@ export type SavePluginSourceRequest = Message<"wormation.v1.SavePluginSourceRequ
  * Use `create(SavePluginSourceRequestSchema)` to create a new message.
  */
 export const SavePluginSourceRequestSchema: GenMessage<SavePluginSourceRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 8);
+  messageDesc(file_wormation_v1_plugin, 15);
 
 /**
  * @generated from message wormation.v1.SavePluginSourceResponse
@@ -326,7 +558,7 @@ export type SavePluginSourceResponse = Message<"wormation.v1.SavePluginSourceRes
  * Use `create(SavePluginSourceResponseSchema)` to create a new message.
  */
 export const SavePluginSourceResponseSchema: GenMessage<SavePluginSourceResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 9);
+  messageDesc(file_wormation_v1_plugin, 16);
 
 /**
  * @generated from message wormation.v1.RemovePluginSourceRequest
@@ -343,7 +575,7 @@ export type RemovePluginSourceRequest = Message<"wormation.v1.RemovePluginSource
  * Use `create(RemovePluginSourceRequestSchema)` to create a new message.
  */
 export const RemovePluginSourceRequestSchema: GenMessage<RemovePluginSourceRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 10);
+  messageDesc(file_wormation_v1_plugin, 17);
 
 /**
  * @generated from message wormation.v1.RemovePluginSourceResponse
@@ -356,7 +588,7 @@ export type RemovePluginSourceResponse = Message<"wormation.v1.RemovePluginSourc
  * Use `create(RemovePluginSourceResponseSchema)` to create a new message.
  */
 export const RemovePluginSourceResponseSchema: GenMessage<RemovePluginSourceResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 11);
+  messageDesc(file_wormation_v1_plugin, 18);
 
 /**
  * @generated from message wormation.v1.PluginSelection
@@ -378,7 +610,7 @@ export type PluginSelection = Message<"wormation.v1.PluginSelection"> & {
  * Use `create(PluginSelectionSchema)` to create a new message.
  */
 export const PluginSelectionSchema: GenMessage<PluginSelection> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 12);
+  messageDesc(file_wormation_v1_plugin, 19);
 
 /**
  * @generated from message wormation.v1.FetchPluginRequest
@@ -411,6 +643,18 @@ export type FetchPluginRequest = Message<"wormation.v1.FetchPluginRequest"> & {
      */
     value: PluginSelection;
     case: "preview";
+  } | {
+    /**
+     * @generated from field: wormation.v1.MarketplaceInstance test_instance = 7;
+     */
+    value: MarketplaceInstance;
+    case: "testInstance";
+  } | {
+    /**
+     * @generated from field: wormation.v1.MarketplaceQuery marketplace = 8;
+     */
+    value: MarketplaceQuery;
+    case: "marketplace";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -429,7 +673,7 @@ export type FetchPluginRequest = Message<"wormation.v1.FetchPluginRequest"> & {
  * Use `create(FetchPluginRequestSchema)` to create a new message.
  */
 export const FetchPluginRequestSchema: GenMessage<FetchPluginRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 13);
+  messageDesc(file_wormation_v1_plugin, 20);
 
 /**
  * @generated from message wormation.v1.FetchPluginResponse
@@ -446,7 +690,7 @@ export type FetchPluginResponse = Message<"wormation.v1.FetchPluginResponse"> & 
  * Use `create(FetchPluginResponseSchema)` to create a new message.
  */
 export const FetchPluginResponseSchema: GenMessage<FetchPluginResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 14);
+  messageDesc(file_wormation_v1_plugin, 21);
 
 /**
  * @generated from message wormation.v1.GetPluginFetchRequest
@@ -463,7 +707,7 @@ export type GetPluginFetchRequest = Message<"wormation.v1.GetPluginFetchRequest"
  * Use `create(GetPluginFetchRequestSchema)` to create a new message.
  */
 export const GetPluginFetchRequestSchema: GenMessage<GetPluginFetchRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 15);
+  messageDesc(file_wormation_v1_plugin, 22);
 
 /**
  * @generated from message wormation.v1.PluginRelease
@@ -495,7 +739,7 @@ export type PluginRelease = Message<"wormation.v1.PluginRelease"> & {
  * Use `create(PluginReleaseSchema)` to create a new message.
  */
 export const PluginReleaseSchema: GenMessage<PluginRelease> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 16);
+  messageDesc(file_wormation_v1_plugin, 23);
 
 /**
  * @generated from message wormation.v1.GetPluginFetchResponse
@@ -540,6 +784,25 @@ export type GetPluginFetchResponse = Message<"wormation.v1.GetPluginFetchRespons
    * @generated from field: bool source_change = 8;
    */
   sourceChange: boolean;
+
+  /**
+   * Only set while ready is false.
+   *
+   * @generated from field: wormation.v1.PluginFetchPhase phase = 9;
+   */
+  phase: PluginFetchPhase;
+
+  /**
+   * Host-generated milestones for the current attempt, relative to validation start.
+   *
+   * @generated from field: repeated string validation_log = 10;
+   */
+  validationLog: string[];
+
+  /**
+   * @generated from field: wormation.v1.SearchPluginsResponse search = 11;
+   */
+  search?: SearchPluginsResponse | undefined;
 };
 
 /**
@@ -547,7 +810,7 @@ export type GetPluginFetchResponse = Message<"wormation.v1.GetPluginFetchRespons
  * Use `create(GetPluginFetchResponseSchema)` to create a new message.
  */
 export const GetPluginFetchResponseSchema: GenMessage<GetPluginFetchResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 17);
+  messageDesc(file_wormation_v1_plugin, 24);
 
 /**
  * @generated from message wormation.v1.InstallPluginRequest
@@ -569,7 +832,7 @@ export type InstallPluginRequest = Message<"wormation.v1.InstallPluginRequest"> 
  * Use `create(InstallPluginRequestSchema)` to create a new message.
  */
 export const InstallPluginRequestSchema: GenMessage<InstallPluginRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 18);
+  messageDesc(file_wormation_v1_plugin, 25);
 
 /**
  * @generated from message wormation.v1.InstallPluginResponse
@@ -586,7 +849,7 @@ export type InstallPluginResponse = Message<"wormation.v1.InstallPluginResponse"
  * Use `create(InstallPluginResponseSchema)` to create a new message.
  */
 export const InstallPluginResponseSchema: GenMessage<InstallPluginResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 19);
+  messageDesc(file_wormation_v1_plugin, 26);
 
 /**
  * @generated from message wormation.v1.ListPluginsRequest
@@ -599,7 +862,7 @@ export type ListPluginsRequest = Message<"wormation.v1.ListPluginsRequest"> & {
  * Use `create(ListPluginsRequestSchema)` to create a new message.
  */
 export const ListPluginsRequestSchema: GenMessage<ListPluginsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 20);
+  messageDesc(file_wormation_v1_plugin, 27);
 
 /**
  * @generated from message wormation.v1.ListPluginsResponse
@@ -616,7 +879,7 @@ export type ListPluginsResponse = Message<"wormation.v1.ListPluginsResponse"> & 
  * Use `create(ListPluginsResponseSchema)` to create a new message.
  */
 export const ListPluginsResponseSchema: GenMessage<ListPluginsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 21);
+  messageDesc(file_wormation_v1_plugin, 28);
 
 /**
  * @generated from message wormation.v1.UploadPluginRequest
@@ -638,7 +901,7 @@ export type UploadPluginRequest = Message<"wormation.v1.UploadPluginRequest"> & 
  * Use `create(UploadPluginRequestSchema)` to create a new message.
  */
 export const UploadPluginRequestSchema: GenMessage<UploadPluginRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 22);
+  messageDesc(file_wormation_v1_plugin, 29);
 
 /**
  * @generated from message wormation.v1.UploadPluginResponse
@@ -655,7 +918,7 @@ export type UploadPluginResponse = Message<"wormation.v1.UploadPluginResponse"> 
  * Use `create(UploadPluginResponseSchema)` to create a new message.
  */
 export const UploadPluginResponseSchema: GenMessage<UploadPluginResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 23);
+  messageDesc(file_wormation_v1_plugin, 30);
 
 /**
  * @generated from message wormation.v1.SetPluginActivationRequest
@@ -685,6 +948,11 @@ export type SetPluginActivationRequest = Message<"wormation.v1.SetPluginActivati
    * @generated from field: bool allow_credential = 5;
    */
   allowCredential: boolean;
+
+  /**
+   * @generated from field: repeated string approved_types = 6;
+   */
+  approvedTypes: string[];
 };
 
 /**
@@ -692,7 +960,7 @@ export type SetPluginActivationRequest = Message<"wormation.v1.SetPluginActivati
  * Use `create(SetPluginActivationRequestSchema)` to create a new message.
  */
 export const SetPluginActivationRequestSchema: GenMessage<SetPluginActivationRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 24);
+  messageDesc(file_wormation_v1_plugin, 31);
 
 /**
  * @generated from message wormation.v1.SetPluginActivationResponse
@@ -709,7 +977,7 @@ export type SetPluginActivationResponse = Message<"wormation.v1.SetPluginActivat
  * Use `create(SetPluginActivationResponseSchema)` to create a new message.
  */
 export const SetPluginActivationResponseSchema: GenMessage<SetPluginActivationResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 25);
+  messageDesc(file_wormation_v1_plugin, 32);
 
 /**
  * @generated from message wormation.v1.DeletePluginRequest
@@ -731,7 +999,7 @@ export type DeletePluginRequest = Message<"wormation.v1.DeletePluginRequest"> & 
  * Use `create(DeletePluginRequestSchema)` to create a new message.
  */
 export const DeletePluginRequestSchema: GenMessage<DeletePluginRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 26);
+  messageDesc(file_wormation_v1_plugin, 33);
 
 /**
  * @generated from message wormation.v1.DeletePluginResponse
@@ -744,12 +1012,59 @@ export type DeletePluginResponse = Message<"wormation.v1.DeletePluginResponse"> 
  * Use `create(DeletePluginResponseSchema)` to create a new message.
  */
 export const DeletePluginResponseSchema: GenMessage<DeletePluginResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_plugin, 27);
+  messageDesc(file_wormation_v1_plugin, 34);
+
+/**
+ * @generated from enum wormation.v1.PluginFetchPhase
+ */
+export enum PluginFetchPhase {
+  /**
+   * @generated from enum value: PLUGIN_FETCH_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: PLUGIN_FETCH_PHASE_QUEUED = 1;
+   */
+  QUEUED = 1,
+
+  /**
+   * @generated from enum value: PLUGIN_FETCH_PHASE_DOWNLOADING = 2;
+   */
+  DOWNLOADING = 2,
+
+  /**
+   * @generated from enum value: PLUGIN_FETCH_PHASE_VALIDATING = 3;
+   */
+  VALIDATING = 3,
+}
+
+/**
+ * Describes the enum wormation.v1.PluginFetchPhase.
+ */
+export const PluginFetchPhaseSchema: GenEnum<PluginFetchPhase> = /*@__PURE__*/
+  enumDesc(file_wormation_v1_plugin, 0);
 
 /**
  * @generated from service wormation.v1.PluginService
  */
 export const PluginService: GenService<{
+  /**
+   * @generated from rpc wormation.v1.PluginService.SaveMarketplaceInstance
+   */
+  saveMarketplaceInstance: {
+    methodKind: "unary";
+    input: typeof SaveMarketplaceInstanceRequestSchema;
+    output: typeof SaveMarketplaceInstanceResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.PluginService.RemoveMarketplaceInstance
+   */
+  removeMarketplaceInstance: {
+    methodKind: "unary";
+    input: typeof RemoveMarketplaceInstanceRequestSchema;
+    output: typeof RemoveMarketplaceInstanceResponseSchema;
+  },
   /**
    * @generated from rpc wormation.v1.PluginService.SearchPlugins
    */

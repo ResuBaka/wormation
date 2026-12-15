@@ -124,6 +124,10 @@ fn pack(manifest: &Path, component: &Path, output: &Path, key: Option<&Path>) ->
     };
     manifest.validate()?;
     let bytes = read_component(component)?;
+    if !manifest.credential_types.is_empty() {
+        let runtime = Runtime::new(Limits::default(), Default::default(), None)?;
+        manifest.validate_exports(&runtime.compile(&bytes)?.descriptors)?;
+    }
     if let Some(key) = key {
         let seed: [u8; 32] = hex::decode(std::fs::read_to_string(key)?.trim())?
             .try_into()
@@ -133,6 +137,10 @@ fn pack(manifest: &Path, component: &Path, output: &Path, key: Option<&Path>) ->
             .sign(&manifest.signing_message(Sha256::digest(&bytes).into())?);
         manifest.signature = Some(hex::encode(signature.to_bytes()));
     }
+    ensure!(
+        serde_json::to_vec(&manifest)?.len() <= 16 * 1024,
+        "plugin manifest exceeds 16 KiB"
+    );
     let output_bytes = serde_json::to_vec(&Bundle {
         manifest,
         component: STANDARD.encode(bytes),

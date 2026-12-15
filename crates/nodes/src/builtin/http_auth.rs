@@ -14,6 +14,20 @@ pub const HTTP_CREDENTIALS: &[&str] = &[
 ];
 
 pub fn apply(request: &mut Request, credential: &Resolved) -> Result<Zeroizing<String>, String> {
+    if let Some(provider) = wormation_credentials::forge::Provider::from_kind(&credential.kind) {
+        let root = provider
+            .api_root(credential)
+            .ok_or("invalid API credential URL")?;
+        if !request.url().as_str().starts_with(&root)
+            || request.headers().contains_key(header::HOST)
+            || request.headers().contains_key(header::PROXY_AUTHORIZATION)
+        {
+            return Err("use the API base URL configured in this credential".into());
+        }
+        let (name, value) = provider.header(credential)?;
+        request.headers_mut().insert(name, value);
+        return Ok(Zeroizing::new(String::new()));
+    }
     let public = |key| {
         credential
             .public

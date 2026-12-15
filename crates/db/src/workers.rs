@@ -4,6 +4,16 @@ use crate::{PgPool, Result, Uuid};
 
 const ONLINE_SECONDS: i32 = 30;
 
+pub const PLUGIN_CREDENTIALS: &str = "host:plugin-credentials-v1";
+
+/// Both dispatch backends may assign a run to any live worker.
+pub async fn supports_plugin_credentials(pool: &PgPool) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(bool_and(coalesce($1 = ANY(node_capabilities), false)), false)
+         FROM worker_registrations WHERE NOT stopped AND last_seen_at >= now() - make_interval(secs=>$2)"
+    ).bind(PLUGIN_CREDENTIALS).bind(ONLINE_SECONDS).fetch_one(pool).await?)
+}
+
 #[derive(sqlx::FromRow)]
 pub struct BackendStatus {
     pub queue_backend: String,

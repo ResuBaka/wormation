@@ -2,6 +2,102 @@ use wormation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, plugins};
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn plugin_activation_requires_compatible_live_workers(pool: PgPool) {
+    use wormation_db::workers;
+    assert!(!workers::supports_plugin_credentials(&pool).await.unwrap());
+    for (name, compatible) in [("new", true), ("old", false)] {
+        let id = Uuid::new_v4();
+        workers::heartbeat(&pool, id, name, "test", None, "", None)
+            .await
+            .unwrap();
+        assert!(!workers::supports_plugin_credentials(&pool).await.unwrap());
+        let keys = if compatible {
+            vec![workers::PLUGIN_CREDENTIALS.to_owned()]
+        } else {
+            vec![]
+        };
+        workers::report_capabilities(&pool, id, &keys)
+            .await
+            .unwrap();
+        assert_eq!(
+            workers::supports_plugin_credentials(&pool).await.unwrap(),
+            compatible
+        );
+    }
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn marketplace_instance_revisions_isolate_jobs(pool: PgPool) {
+    use serde_json::json;
+    use wormation_db::marketplace::*;
+    let t: Uuid =
+        sqlx::query_scalar("INSERT INTO tenants(slug,name) VALUES('forges','Forges') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let actor:Uuid=sqlx::query_scalar("INSERT INTO users(tenant_id,email,password_hash) VALUES($1,'admin@test.invalid','unused') RETURNING id").bind(t).fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,'admin') ON CONFLICT(tenant_id,user_id) DO UPDATE SET role='admin'")
+        .bind(t).bind(actor).execute(&pool).await.unwrap();
+    for provider in ["forgejo", "gitlab"] {
+        for n in 1..=2 {
+            let mut item = Instance {
+                id: Uuid::nil(),
+                provider: provider.into(),
+                base_url: format!("https://{provider}{n}.example.org"),
+                name: format!("{provider}{n}"),
+                revision: 0,
+                credential_id: None,
+                enabled: true,
+            };
+            item.id = save_instance(&pool, t, actor, &item)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(
+                save_instance(&pool, t, actor, &item)
+                    .await
+                    .unwrap_err()
+                    .is_unique_violation()
+            );
+            assert!(
+                instance(&pool, DEFAULT_TENANT_ID, item.id, 1)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            let enqueue_job = || enqueue(&pool, t, actor, None, Some((item.id, 1)), json!({}));
+            let id = enqueue_job().await.unwrap().unwrap();
+            let c = claim(&pool).await.unwrap().unwrap();
+            assert_eq!(c.instance_id, Some(item.id));
+            item.revision = 1;
+            item.enabled = false;
+            let (a, b) = tokio::join!(
+                save_instance(&pool, t, actor, &item),
+                save_instance(&pool, t, actor, &item)
+            );
+            assert_ne!(a.unwrap(), b.unwrap());
+            assert!(
+                !finish(&pool, &c, Some(json!({})), Some(b"bundle"), None)
+                    .await
+                    .unwrap()
+            );
+            assert!(job(&pool, t, actor, id).await.unwrap().is_none());
+            assert!(enqueue_job().await.unwrap().is_none());
+            assert!(!remove_instance(&pool, t, actor, item.id, 1).await.unwrap());
+        }
+    }
+    assert_eq!(instances(&pool, t).await.unwrap().len(), 4);
+    assert!(
+        instances(&pool, DEFAULT_TENANT_ID)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn marketplace_serializes_duplicates_and_last_slot(pool: PgPool) {
     let t = DEFAULT_TENANT_ID;
     let kinds = vec!["tenantpkg.demo.example@1.0.0:fixture".into()];
@@ -10,6 +106,7 @@ async fn marketplace_serializes_duplicates_and_last_slot(pool: PgPool) {
             &pool,
             t,
             plugins::Upload {
+                recipes: Default::default(),
                 package,
                 version: "1.0.0",
                 digest: &[1; 32],
@@ -75,7 +172,7 @@ async fn marketplace_fences_leases_previews_and_rotation(pool: PgPool) {
             .unwrap()
     );
     for _ in 0..6 {
-        enqueue(&pool, t, actor, Some((source.id, 1)), json!({}))
+        enqueue(&pool, t, actor, Some((source.id, 1)), None, json!({}))
             .await
             .unwrap()
             .unwrap();
@@ -89,8 +186,18 @@ async fn marketplace_fences_leases_previews_and_rotation(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
+    assert!(!renew_validation(&pool, &a, &[]).await.unwrap());
     let current = claim(&pool).await.unwrap().unwrap();
     assert_eq!(a.id, current.id);
+    assert!(!renew_validation(&pool, &a, &[]).await.unwrap());
+    let download = job(&pool, t, actor, a.id).await.unwrap().unwrap();
+    assert!(download.running && !download.validating);
+    let log = ["Compiling".to_owned()];
+    assert!(renew_validation(&pool, &current, &log).await.unwrap());
+    assert!(!renew_validation(&pool, &a, &[]).await.unwrap());
+    let progress = job(&pool, t, actor, a.id).await.unwrap().unwrap();
+    assert!(progress.validating);
+    assert_eq!(progress.validation_log, log);
     assert!(!finish(&pool, &a, None, None, Some("stale")).await.unwrap());
     for c in [current, b] {
         assert!(
@@ -165,7 +272,13 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
     let digest = [7; 32];
     let kinds = ["tenantpkg.test.example.hello@1.0.0:fixture".to_owned()];
     let hosts = ["example.invalid".to_owned()];
-    let upload = || plugins::Upload {
+    let upload = || {
+        plugins::Upload {
+        recipes: std::collections::BTreeMap::from([("plugin:account".into(),serde_json::from_value(serde_json::json!({
+            "definition":{"id":"account","label":"Account","origin":"https://example.invalid",
+                "fields":[{"name":"key","label":"Secret","secret":true}],"auth":{"kind":"bearer","token":"key"}},
+            "bindings":[{"type":"account","kinds":["example.hello"]}]
+        })).unwrap())]),
         package: "test",
         version: "1.0.0",
         digest: &digest,
@@ -173,6 +286,7 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
         hosts: &hosts,
         credential: false,
         component: b"fixture",
+    }
     };
     assert!(matches!(
         plugins::upload(&pool, tenant, upload()).await.unwrap(),
@@ -183,6 +297,59 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
         plugins::UploadResult::Conflict
     ));
     assert!(plugins::list(&pool, other).await.unwrap().is_empty());
+    let approve = |ids: Vec<String>, approved_hosts: Vec<String>| {
+        let pool = pool.clone();
+        async move {
+            plugins::activate(
+                &pool,
+                tenant,
+                plugins::Activation {
+                    package: "test",
+                    version: "1.0.0",
+                    enabled: true,
+                    hosts: &approved_hosts,
+                    credential: false,
+                    approved_types: &ids,
+                },
+            )
+            .await
+            .unwrap()
+        }
+    };
+    assert!(
+        approve(vec!["plugin:account".into()], vec![])
+            .await
+            .is_none()
+    );
+    assert!(
+        approve(vec!["plugin:other".into()], hosts.to_vec())
+            .await
+            .is_none()
+    );
+    assert!(
+        approve(vec!["plugin:account".into()], hosts.to_vec())
+            .await
+            .is_some()
+    );
+    assert!(
+        plugins::granted_recipe(&pool, tenant, "plugin:account")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        plugins::granted_recipe(&pool, other, "plugin:account")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    approve(vec![], hosts.to_vec()).await.unwrap();
+    assert!(
+        plugins::granted_recipe(&pool, tenant, "plugin:account")
+            .await
+            .unwrap()
+            .is_none()
+    );
     for (actor, allow_credential, allowed_hosts) in [
         (other, false, hosts.to_vec()),
         (tenant, true, hosts.to_vec()),
@@ -193,6 +360,7 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
                 &pool,
                 actor,
                 plugins::Activation {
+                    approved_types: &[],
                     package: "test",
                     version: "1.0.0",
                     enabled: true,
@@ -209,6 +377,7 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
         &pool,
         tenant,
         plugins::Activation {
+            approved_types: &[],
             package: "test",
             version: "1.0.0",
             enabled: true,

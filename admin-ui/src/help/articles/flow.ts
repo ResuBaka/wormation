@@ -3,6 +3,7 @@ import type { GuideArticle } from '../topics'
 export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
+    { title: 'Connect a plugin node', paragraphs: ['Use + beside the credential picker to create a credential for this package version. Verify the destination, test the connection if available, then save. A selection can be reused by other nodes bound to the same type. If access was revoked, restore the approval or clear an optional selection before running again.'] },
     { title: 'Choose how much history to keep', paragraphs: ['Open Flow settings → Retention. Override one field at a time or choose Use tenant default. Save retention separately from the graph. Changes apply to existing history on cleanup. A tenant using combined limits must adopt split limits first.', 'Version history keeps the newest saved revisions plus the current publication. A run can still show an expired revision number. Refresh history if a version disappears while you are comparing it.'] },
     { title: 'Review a node behavior upgrade', paragraphs: ['After your operator enables versioned nodes, the node panel shows the selected behavior. New nodes use the current version. Older nodes stay on their original behavior, even when copied or restored.', 'For a deprecated version, choose Preview upgrade and review the configuration change. Upgrade the draft and test it before publishing. Use Undo to revert. Log v2 normally records counts only; upgrading a v1 node keeps Include item contents on for debug logs.'] },
     { title: 'Style and resize sticky notes', paragraphs: ['Select a note to choose Note, Info, Tip, Warning, Danger or Todo. The icon and default color follow the type. Choose a swatch to override the background. Edit opens the details panel for a custom hex color, font size and title visibility.', 'Drag an edge or corner, or enter Width and Height in pixels. Reset size restores a width of 200 and fits the content vertically. Select a fixed-size note to scroll its contents.', 'Switch between Rich text and Markdown to format headings, links, lists and checklists. Tick tasks in Rich text. Notes store up to 32 KiB of Markdown. Images do not load. Save the draft to keep your changes.'] },
@@ -361,7 +362,7 @@ export default {
       title: 'Read repository details and files from Forgejo',
       id: 'forgejo-repository',
       steps: [
-        'In Forgejo, set the API base URL to the instance origin, including its installation path if it uses one. Select a credential for that origin and enter the owner and repository.',
+        'In GitHub, GitLab or Forgejo, select the matching API credential to fill in the base URL. Use + to create one or the pencil to edit it. Existing HTTP credentials still work with a matching base URL. In Forgejo enter the owner and repository.',
         'Choose Get repository, Get pull request with a number, or Read repository file. For a file, enter a relative path such as reports/latest.json and a branch, tag, or commit in Ref. Leave Ref empty to use the default branch.',
         'Open Output. Repository and pull request details are in body. File bytes are in the run-scoped binary reference, which you can pass to another step.',
       ],

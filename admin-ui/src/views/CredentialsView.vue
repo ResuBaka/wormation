@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableRow } from '@/
 import { useConfirm } from '@/composables/useConfirm'
 import FlowDirectoryFolderRow from '@/flow/FlowDirectoryFolderRow.vue'
 import FlowIcon from '@/flow/FlowIcon.vue'
+import { forgeIcon } from '@/lib/forgeCredentials'
 import FlowRowMenu, { type RowAction } from '@/flow/FlowRowMenu.vue'
 import { directoryIndent, groupBy } from '@/flow/directory'
 import { formatTime } from '@/flow/runview'
@@ -618,6 +619,12 @@ function rowActions(item: Credential): RowAction[] {
               >
                 <TableCell class="col-start-1 ps-(--credential-indent) font-medium whitespace-normal wrap-anywhere max-sm:pb-0">
                   <div class="flex flex-wrap items-center gap-2">
+                    <component
+                      :is="forgeIcon(item.type)"
+                      v-if="forgeIcon(item.type)"
+                      class="size-4"
+                      aria-hidden="true"
+                    />
                     <span>{{ item.name }}</span>
                     <Badge
                       v-if="oauthStatusBadge(item)"

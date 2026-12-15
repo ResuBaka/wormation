@@ -29,7 +29,19 @@ This also allows retries and cancellation. Draft runs require `flows:write` as w
 
 == Connect a client
 
-Set `WORMATION_API_TOKEN` in the client's environment. For a local API server:
+The MCP endpoint is `/mcp` on the Wormation server: `http://localhost:8080/mcp` for a local
+API server (`WORMATION_LISTEN`), or the HTTPS URL of your deployment. The Admin UI shows the
+endpoint on the *API tokens* page next to the token you create. Add a remote deployment's
+hostname (or host and port) to `WORMATION_MCP_ALLOWED_HOSTS`; loopback is allowed by default.
+Requests are stateless, so replicas do not need sticky sessions.
+
+Set `WORMATION_API_TOKEN` in the client's environment and send it as a bearer header. Give the
+token at least `flows:read` to inspect flows and runs; add `flows:write` and `runs:execute` to
+create, edit and run flows. The examples below use `http://localhost:8080/mcp` and reference the
+token through an environment variable — clients that do not expand variables expect the token
+value pasted directly, so treat their config file as a secret.
+
+=== Claude Code (CLI)
 
 [source,shell]
 ----
@@ -37,14 +49,118 @@ claude mcp add --transport http wormation http://localhost:8080/mcp \
   --header 'Authorization: Bearer ${WORMATION_API_TOKEN}'
 ----
 
-For a remote deployment use the HTTPS URL. Add its hostname (or host and port) to
-`WORMATION_MCP_ALLOWED_HOSTS`; loopback is allowed by default. Use an HTTP client that can set a
-bearer header. Requests are stateless, so replicas do not need sticky sessions.
+=== Claude Desktop
+
+Add a remote server to `claude_desktop_config.json` (macOS:
+`~/Library/Application Support/Claude/claude_desktop_config.json`) and restart the app:
+
+[source,json]
+----
+{
+  "mcpServers": {
+    "wormation": {
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer ${WORMATION_API_TOKEN}"
+      }
+    }
+  }
+}
+----
+
+=== OpenCode
+
+[source,json]
+----
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "wormation": {
+      "type": "remote",
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer {env:WORMATION_API_TOKEN}"
+      }
+    }
+  }
+}
+----
+
+=== Google Antigravity
+
+The IDE, app and CLI read `mcpServers` from `~/.gemini/config/mcp_config.json` (global) or
+`.agents/mcp_config.json` (per project). Remote servers use `serverUrl`; only Streamable HTTP is
+supported, which is what `/mcp` serves:
+
+[source,json]
+----
+{
+  "mcpServers": {
+    "wormation": {
+      "serverUrl": "http://localhost:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer ${WORMATION_API_TOKEN}"
+      }
+    }
+  }
+}
+----
+
+=== Vibe (Mistral Vibe CLI)
+
+[source,shell]
+----
+vibe mcp add wormation \
+  --url http://localhost:8080/mcp \
+  --transport streamable-http \
+  --header "Authorization: Bearer ${WORMATION_API_TOKEN}"
+----
+
+or equivalently in `~/.vibe/config.toml`:
+
+[source,toml]
+----
+[[mcp_servers]]
+name = "wormation"
+transport = "streamable-http"
+url = "http://localhost:8080/mcp"
+headers = { Authorization = "Bearer ${WORMATION_API_TOKEN}" }
+----
+
+=== Other MCP-capable editors
+
+Cursor, Windsurf, Zed and similar editors accept the same remote-server shape:
+
+[source,json]
+----
+{
+  "mcpServers": {
+    "wormation": {
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer ${WORMATION_API_TOKEN}"
+      }
+    }
+  }
+}
+----
+
+=== stdio-only clients
 
 For a client that supports only stdio, build `cargo build --locked -p wormation-mcp` and configure
 the client to launch the `wormation-mcp` binary. Pass both `WORMATION_MCP_URL` (the complete
 `/mcp` URL) and `WORMATION_API_TOKEN` in the environment. The bridge works with the Wormation
 server's stateless JSON responses.
+
+[NOTE]
+====
+The per-tool examples above were checked against each tool's official documentation
+(Claude Code/Desktop, https://opencode.ai/docs/mcp-servers/[OpenCode],
+https://antigravity.google/docs/mcp[Antigravity],
+https://docs.mistral.ai/vibe/code/cli/mcp-servers[Vibe]) on 2026-12-14. Client config formats
+change; when in doubt, consult the client's current docs and call `tools/list` on `/mcp` to
+confirm the connection.
+====
 
 == Work with flows and runs
 

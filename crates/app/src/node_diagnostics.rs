@@ -32,7 +32,7 @@ pub async fn credentials_for_nodes<'a>(
     for (node, reference) in references {
         if !kinds
             .get(&reference.id)
-            .is_some_and(|kind| reference.allowed_types.contains(&kind.as_str()))
+            .is_some_and(|kind| reference.allowed_types.contains(kind))
         {
             warnings.entry(node.id.clone()).or_insert_with(|| {
                 format!(

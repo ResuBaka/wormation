@@ -57,7 +57,7 @@ their owners and are used only to show which service a node connects to.
 |Airtable |List or create records.
 |Google Sheets |Read cells or append rows. Use an OAuth 2 Authorization Code credential.
 |Gmail |List, get, or send messages. Use an OAuth 2 Authorization Code credential.
-|GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests. Forgejo also reads repository details, pull request details, and individual files.
+|GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests. Forgejo also reads repository details, pull request details, and individual files. Selecting the matching xref:credentials.adoc#_forge_api_credentials[API credential] fills the base URL. Existing HTTP and OAuth credentials remain supported.
 |Postiz |Schedule one text post on a connected account, optionally after an Approval.
 |Home Assistant |Read an entity's state, attributes, and timestamps.
 |Capacities |Append to a daily note, create an object from Markdown, or save a web link.

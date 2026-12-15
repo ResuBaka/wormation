@@ -21,8 +21,54 @@ impl PluginApi {
     }
 }
 
+fn requests(recipes: plugins::Recipes) -> Vec<pb::PluginCredentialRequest> {
+    use wormation_credentials::plugin::Auth;
+    recipes
+        .into_iter()
+        .map(|(id, r)| {
+            let d = r.definition;
+            pb::PluginCredentialRequest {
+                id,
+                label: d.label,
+                origin: d.origin,
+                strategy: match d.auth {
+                    Auth::Bearer { .. } => "Bearer".into(),
+                    Auth::Basic { .. } => "Basic".into(),
+                    Auth::Header { name, .. } => format!("Header: {name}"),
+                },
+                fields: d
+                    .fields
+                    .into_iter()
+                    .map(|f| {
+                        format!(
+                            "{} ({}, {})",
+                            f.label,
+                            f.name,
+                            if f.secret { "secret" } else { "public" }
+                        )
+                    })
+                    .collect(),
+                bindings: r
+                    .bindings
+                    .into_iter()
+                    .map(|b| {
+                        format!(
+                            "{} ({})",
+                            b.kinds.join(", "),
+                            if b.required { "required" } else { "optional" }
+                        )
+                    })
+                    .collect(),
+                test_path: d.test_path.unwrap_or_default(),
+            }
+        })
+        .collect()
+}
+
 fn to_pb(version: plugins::Version) -> pb::PluginVersion {
     pb::PluginVersion {
+        credential_requests: requests(version.credential_recipes),
+        approved_types: version.approved_types,
         origin: version.provenance.as_ref().map(origin),
         package: version.package,
         version: version.version,
@@ -39,6 +85,15 @@ fn to_pb(version: plugins::Version) -> pb::PluginVersion {
 fn origin(value: &Value) -> pb::PluginOrigin {
     let r = &value["release"];
     pb::PluginOrigin {
+        instance_id: value["instance"]["id"].as_str().unwrap_or_default().into(),
+        instance_name: value["instance"]["name"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+        base_url: value["instance"]["base_url"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
         repository: r["repository"].as_str().unwrap_or_default().into(),
         repository_id: r["repository_id"].as_u64().unwrap_or_default(),
         release_id: r["release_id"].as_u64().unwrap_or_default(),
@@ -118,13 +173,94 @@ async fn source(
 fn changed(previous: &Value, next: &Value) -> bool {
     let a = &previous["release"];
     let b = &next["release"];
-    a["repository"] != b["repository"] || a["repository_id"] != b["repository_id"]
+    previous["instance"]["id"] != next["instance"]["id"]
+        || a["repository"] != b["repository"]
+        || a["repository_id"] != b["repository_id"]
+}
+
+async fn instance(
+    state: &AppState,
+    tenant: Uuid,
+    input: pb::MarketplaceInstance,
+) -> Result<jobs::Instance, Status> {
+    let name = input.name.trim();
+    if name.is_empty()
+        || name.chars().count() > 80
+        || name.eq_ignore_ascii_case("github")
+        || name.eq_ignore_ascii_case("github.com")
+        || !matches!(input.provider.as_str(), "forgejo" | "gitlab" | "github")
+        || input.id.is_empty() != (input.revision == 0)
+    {
+        return Err(Status::invalid_argument(
+            "Provide a distinct instance name and select a provider",
+        ));
+    }
+    let credential_id = if input.credential_id.is_empty() {
+        None
+    } else {
+        Some(parse_id(&input.credential_id)?)
+    };
+    let base_url = if let Some(credential) = credential_id {
+        let meta = wormation_db::credentials::get(
+            &state.pool,
+            wormation_credentials::Address { tenant, credential },
+        )
+        .await
+        .map_err(db_err)?
+        .ok_or_else(missing)?;
+        let root = meta
+            .public_meta
+            .get("baseUrl")
+            .and_then(|v| wormation_credentials::forge::root(v))
+            .ok_or_else(|| {
+                Status::invalid_argument("Select an API credential with an HTTPS base URL")
+            })?;
+        if wormation_credentials::forge::Provider::from_kind(&meta.kind)
+            .is_none_or(|p| p.name() != input.provider)
+            || (!input.base_url.is_empty()
+                && wormation_credentials::forge::root(&input.base_url).as_ref() != Some(&root))
+        {
+            return Err(Status::invalid_argument(
+                "Choose an API credential for this exact provider and base URL",
+            ));
+        }
+        root
+    } else {
+        wormation_credentials::forge::root(&input.base_url).ok_or_else(|| {
+            Status::invalid_argument(
+                "Enter the HTTPS installation root without credentials, query or fragment",
+            )
+        })?
+    };
+    if !marketplace::forge::valid_root(&input.provider, &base_url, credential_id.is_some()) {
+        return Err(Status::invalid_argument(
+            "Use a GitHub API credential for https://api.github.com or select a different installation URL",
+        ));
+    }
+    let item = jobs::Instance {
+        name: name.into(),
+        provider: input.provider,
+        base_url,
+        id: if input.id.is_empty() {
+            Uuid::nil()
+        } else {
+            parse_id(&input.id)?
+        },
+        credential_id,
+        enabled: input.enabled,
+        revision: input.revision,
+    };
+    Ok(item)
 }
 
 fn preview(value: &Value) -> Result<pb::PluginVersion, Status> {
     let r: Release = serde_json::from_value(value["release"].clone()).map_err(|_| missing())?;
     let package = &value["package"];
     Ok(pb::PluginVersion {
+        credential_requests: requests(match package.get("recipes") {
+            Some(value) => serde_json::from_value(value.clone()).map_err(|_| missing())?,
+            None => Default::default(),
+        }),
         package: r.package,
         version: r.tag[1..].into(),
         digest: package["component"].as_str().ok_or_else(missing)?.into(),
@@ -138,7 +274,7 @@ fn preview(value: &Value) -> Result<pb::PluginVersion, Status> {
 
 fn installed(result: plugins::UploadResult) -> Result<pb::PluginVersion, Status> {
     match result {
-        plugins::UploadResult::Installed(version) => Ok(to_pb(version)),
+        plugins::UploadResult::Installed(version) => Ok(to_pb(*version)),
         plugins::UploadResult::Limit => Err(Status::resource_exhausted(
             "tenant can store up to 16 plugin versions",
         )),
@@ -150,6 +286,45 @@ fn installed(result: plugins::UploadResult) -> Result<pb::PluginVersion, Status>
 
 #[tonic::async_trait]
 impl PluginService for PluginApi {
+    async fn save_marketplace_instance(
+        &self,
+        req: Request<pb::SaveMarketplaceInstanceRequest>,
+    ) -> Result<Response<pb::SaveMarketplaceInstanceResponse>, Status> {
+        let (tenant, actor) = caller(&req)?;
+        let item = instance(
+            &self.0,
+            tenant,
+            req.into_inner().instance.ok_or_else(missing)?,
+        )
+        .await?;
+        let id = jobs::save_instance(&self.0.pool, tenant, actor, &item)
+            .await
+            .map_err(|e| {
+                if e.is_unique_violation() {
+                    Status::already_exists("Instance name or URL already registered")
+                } else {
+                    db_err(e)
+                }
+            })?
+            .ok_or_else(missing)?;
+        Ok(Response::new(pb::SaveMarketplaceInstanceResponse {
+            id: id.to_string(),
+        }))
+    }
+    async fn remove_marketplace_instance(
+        &self,
+        req: Request<pb::RemoveMarketplaceInstanceRequest>,
+    ) -> Result<Response<pb::RemoveMarketplaceInstanceResponse>, Status> {
+        let (tenant, actor) = caller(&req)?;
+        let i = req.into_inner();
+        if !jobs::remove_instance(&self.0.pool, tenant, actor, parse_id(&i.id)?, i.revision)
+            .await
+            .map_err(db_err)?
+        {
+            return Err(missing());
+        }
+        Ok(Response::new(pb::RemoveMarketplaceInstanceResponse {}))
+    }
     async fn search_plugins(
         &self,
         req: Request<pb::SearchPluginsRequest>,
@@ -180,9 +355,9 @@ impl PluginService for PluginApi {
                     name,
                     description,
                     installed: versions.iter().any(|v| {
-                        v.provenance
-                            .as_ref()
-                            .is_some_and(|p| p["release"]["repository_id"] == id)
+                        v.provenance.as_ref().is_some_and(|p| {
+                            p["instance"].is_null() && p["release"]["repository_id"] == id
+                        })
                     }),
                 })
                 .collect(),
@@ -196,6 +371,20 @@ impl PluginService for PluginApi {
         let (tenant, _) = caller(&req)?;
         let sources = jobs::sources(&self.0.pool, tenant).await.map_err(db_err)?;
         Ok(Response::new(pb::ListPluginSourcesResponse {
+            instances: jobs::instances(&self.0.pool, tenant)
+                .await
+                .map_err(db_err)?
+                .into_iter()
+                .map(|s| pb::MarketplaceInstance {
+                    id: s.id.to_string(),
+                    provider: s.provider,
+                    name: s.name,
+                    base_url: s.base_url,
+                    enabled: s.enabled,
+                    revision: s.revision,
+                    credential_id: s.credential_id.map(|c| c.to_string()).unwrap_or_default(),
+                })
+                .collect(),
             discovery_enabled: marketplace::public_enabled(),
             sources: sources
                 .into_iter()
@@ -262,7 +451,68 @@ impl PluginService for PluginApi {
         if page >= 1000 {
             return Err(Status::invalid_argument("Too many pages"));
         }
+        let mut forge = None;
         let (src, task) = match input.target.ok_or_else(missing)? {
+            Target::TestInstance(input) => {
+                if !marketplace::public_enabled() {
+                    return Err(missing());
+                }
+                let item = instance(&self.0, tenant, input).await?;
+                if item.revision != 0
+                    && !jobs::instances(&self.0.pool, tenant)
+                        .await
+                        .map_err(db_err)?
+                        .iter()
+                        .any(|s| {
+                            s.id == item.id
+                                && s.revision == item.revision
+                                && s.provider == item.provider
+                                && s.base_url == item.base_url
+                        })
+                {
+                    return Err(missing());
+                }
+                (None, Task::TestInstance(item))
+            }
+            Target::Marketplace(query) => {
+                use pb::marketplace_query::Operation;
+                if !marketplace::public_enabled() {
+                    return Err(missing());
+                }
+                let id = parse_id(&query.instance_id)?;
+                let item = jobs::instance(&self.0.pool, tenant, id, query.revision)
+                    .await
+                    .map_err(db_err)?
+                    .ok_or_else(missing)?;
+                forge = Some((id, item.revision));
+                let task = match query.operation.ok_or_else(missing)? {
+                    Operation::Search(q)
+                        if q.len() <= 100
+                            && q.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)) =>
+                    {
+                        Task::Search {
+                            query: q.trim().into(),
+                            page,
+                        }
+                    }
+                    Operation::Repository(r)
+                        if r.id > 0 && marketplace::forge::repository(&item.provider, &r.name) =>
+                    {
+                        Task::Releases {
+                            repository: r.name,
+                            id: r.id,
+                            prerelease,
+                            page,
+                        }
+                    }
+                    _ => {
+                        return Err(Status::invalid_argument(
+                            "Use literal search terms or select a valid repository",
+                        ));
+                    }
+                };
+                (None, task)
+            }
             Target::Github(repo) => {
                 if !marketplace::public_enabled()
                     || !marketplace::repo_name(&repo.name)
@@ -310,6 +560,10 @@ impl PluginService for PluginApi {
                 .await
                 .map_err(db_err)?
                 .ok_or_else(missing)?;
+                if job.source_id.is_none() && !marketplace::public_enabled() {
+                    return Err(missing());
+                }
+                forge = job.instance_id.zip(job.instance_revision);
                 let listing: Listing = serde_json::from_value(job.result.ok_or_else(missing)?)
                     .map_err(|_| missing())?;
                 let release = listing
@@ -323,7 +577,7 @@ impl PluginService for PluginApi {
                 )
             }
         };
-        let id = jobs::enqueue(&self.0.pool, tenant, actor, src, json!(task))
+        let id = jobs::enqueue(&self.0.pool, tenant, actor, src, forge, json!(task))
             .await
             .map_err(db_err)?
             .ok_or_else(|| {
@@ -344,13 +598,47 @@ impl PluginService for PluginApi {
             .map_err(db_err)?
             .ok_or_else(missing)?;
         let mut response = pb::GetPluginFetchResponse {
+            validation_log: job.validation_log,
             ready: job.result.is_some() || job.error.is_some(),
             error: job.error.unwrap_or_default(),
             expires_at: job.expires_at.to_rfc3339(),
             ..Default::default()
         };
+        if !response.ready {
+            response.phase = if !job.running {
+                pb::PluginFetchPhase::Queued
+            } else if job.validating {
+                pb::PluginFetchPhase::Validating
+            } else {
+                pb::PluginFetchPhase::Downloading
+            } as i32;
+        }
         if let Some(data) = job.result {
-            if data.get("release").is_some() {
+            if let Some(search) = data.get("search") {
+                let page: marketplace::Search =
+                    serde_json::from_value(search.clone()).map_err(|_| missing())?;
+                let instance = job.instance_id.ok_or_else(missing)?.to_string();
+                let versions = plugins::list(&self.0.pool, tenant).await.map_err(db_err)?;
+                response.search = Some(pb::SearchPluginsResponse {
+                    partial: page.partial,
+                    more: page.more,
+                    repositories: page
+                        .repos
+                        .into_iter()
+                        .map(|(id, name, description)| pb::PluginRepository {
+                            id,
+                            name,
+                            description,
+                            installed: versions.iter().any(|v| {
+                                v.provenance.as_ref().is_some_and(|p| {
+                                    p["instance"]["id"] == instance
+                                        && p["release"]["repository_id"] == id
+                                })
+                            }),
+                        })
+                        .collect(),
+                });
+            } else if data.get("release").is_some() {
                 let version = preview(&data)?;
                 response.source_change = plugins::list(&self.0.pool, tenant)
                     .await
@@ -392,7 +680,9 @@ impl PluginService for PluginApi {
             .ok_or_else(missing)?;
         let hash = Sha256::digest(&bytes);
         let r: Release = serde_json::from_value(data["release"].clone()).map_err(|_| missing())?;
-        if data["bundle"] != hex::encode(hash) {
+        if (data["transport"] != "git" && !marketplace::public_enabled())
+            || data["bundle"] != hex::encode(hash)
+        {
             return Err(missing());
         }
         let package = Package::from_bundle(&self.0.plugins, &bytes, &r.package, &r.tag)
@@ -518,10 +808,29 @@ impl PluginService for PluginApi {
         if req.hosts.len() > 32 {
             return Err(Status::invalid_argument("approve up to 32 requested hosts"));
         }
+        if req.enabled
+            && plugins::list(&self.0.pool, tenant)
+                .await
+                .map_err(db_err)?
+                .iter()
+                .any(|v| {
+                    v.package == req.package
+                        && v.version == req.version
+                        && !v.credential_recipes.is_empty()
+                })
+            && !wormation_db::workers::supports_plugin_credentials(&self.0.pool)
+                .await
+                .map_err(db_err)?
+        {
+            return Err(Status::failed_precondition(
+                "start a worker and upgrade all live workers to support plugin credentials before enabling this version",
+            ));
+        }
         let plugin = plugins::activate(
             &self.0.pool,
             tenant,
             plugins::Activation {
+                approved_types: &req.approved_types,
                 package: &req.package,
                 version: &req.version,
                 enabled: req.enabled,
@@ -550,7 +859,7 @@ impl PluginService for PluginApi {
             .map_err(db_err)?
         {
             return Err(Status::failed_precondition(
-                "disable the plugin and retire all referencing drafts, revisions, packages and run snapshots before removal",
+                "disable the plugin, remove its credentials and retire referencing drafts, revisions, packages and run snapshots before removal",
             ));
         }
         Ok(Response::new(pb::DeletePluginResponse {}))

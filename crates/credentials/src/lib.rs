@@ -4,7 +4,9 @@
 pub mod descriptor;
 #[cfg(feature = "external")]
 pub mod external;
+pub mod forge;
 pub mod oauth;
+pub mod plugin;
 pub mod presets;
 
 use std::collections::BTreeMap;
@@ -25,7 +27,7 @@ pub type ExternalFields = BTreeMap<String, String>;
 
 pub struct Reference {
     pub id: Uuid,
-    pub allowed_types: &'static [&'static str],
+    pub allowed_types: Vec<String>,
 }
 
 pub struct Resolved {
@@ -98,6 +100,8 @@ pub enum Error {
     InvalidPayload,
     #[error("unknown credential field")]
     UnknownField,
+    #[error("invalid plugin authentication header value")]
+    InvalidPluginHeader,
     #[error("credential field `{0}` is required")]
     RequiredField(&'static str),
     #[error("credential field `{0}` exceeds the maximum length")]

@@ -1,10 +1,12 @@
-import { cliReference, type GuideArticle } from '../topics'
+import { cliReference, mcpGuide, type GuideArticle } from '../topics'
 
 export default {
   intro: 'Create narrowly scoped tokens for supported clients that need to act in the current tenant.',
   sections: [
-    { title: 'Create and use a token', steps: ['Select Create token. Give it a name that identifies the client and select only the scopes required for its tasks.', 'Use Copy token when the secret is shown. Store it in the client’s secret settings; this page does not show the secret again.'] },
-    { title: 'Revoke unused access', paragraphs: ['Find the token by name and select its revoke action. Clients using a revoked token must use a replacement before they can connect again.'] },
+    { title: 'Choose an API', paragraphs: ['The Available APIs cards list every way to reach this tenant with a token: the MCP server for AI agents and coding assistants, the gRPC-Web API for scripts and custom integrations, wormationctl for terminals and CI, and webhooks for systems that start flows. Select a card to see its endpoint, the scopes it typically needs and a link to its guide.'] },
+    { title: 'Create and use a token', steps: ['Select Create token. Give it a name that identifies the client, such as Claude Code laptop.', 'Start from a preset (Read-only, AI agent or Trigger only) or select individual scopes. Each scope shows what it allows; grant only what the client needs.', 'Copy the token when it is shown. This page does not show the secret again. The dialog also offers an export WORMATION_API_TOKEN=… line for your shell.'] },
+    { title: 'Copy a connection snippet', paragraphs: ['Under the selected API, pick your client and select Copy on the snippet. MCP snippets cover Claude Code, Claude Desktop, Cursor, Windsurf, Zed, OpenCode, Google Antigravity and Vibe, plus a curl call that lists the server’s tools to check the token. The gRPC-Web API offers buf curl and TypeScript examples, wormationctl a quick start, and webhooks a curl example. Snippets already contain this installation’s URL and read the token from WORMATION_API_TOKEN.'], links: [mcpGuide] },
+    { title: 'Revoke unused access', paragraphs: ['Find the token in the Tokens table by name; the table shows its scopes, when it was last used and when it expires. Select its revoke action. Clients using a revoked token must use a replacement before they can connect again.'] },
     { title: 'Use a token in the CLI', paragraphs: ['Give wormationctl the token in WORMATION_API_TOKEN. Run whoami to verify the active tenant before searching flows or inspecting executions.'], links: [cliReference] },
   ],
 } satisfies GuideArticle

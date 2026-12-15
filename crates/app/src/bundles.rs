@@ -449,7 +449,15 @@ pub(crate) fn prepare_single(
                         "expected a node configuration object".into(),
                     ));
                 }
-                check(&mut node.config[field.field], field.types);
+                if field.types.is_empty() {
+                    let descriptor = implementation.descriptor();
+                    let kind = descriptor
+                        .plugin_type()
+                        .ok_or_else(|| Error::Invalid("missing plugin credential type".into()))?;
+                    check(&mut node.config[field.field], &[kind]);
+                } else {
+                    check(&mut node.config[field.field], field.types);
+                }
             }
         }
         if node.kind == "ai.agent" {

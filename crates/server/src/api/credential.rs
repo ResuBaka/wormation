@@ -25,6 +25,80 @@ pub struct CredentialApi {
     state: AppState,
 }
 
+enum Schema {
+    Builtin(&'static descriptor::CredentialType),
+    Plugin(wormation_credentials::plugin::Definition),
+}
+
+struct Kind<'a> {
+    id: &'a str,
+    schema: Schema,
+}
+
+impl<'a> Kind<'a> {
+    async fn lookup(
+        pool: &wormation_db::PgPool,
+        tenant: Uuid,
+        id: &'a str,
+    ) -> Result<Self, Status> {
+        let schema = if let Some(b) = descriptor::by_id(id) {
+            Schema::Builtin(b)
+        } else if id.starts_with("plugin:") {
+            Schema::Plugin(
+                wormation_db::plugins::granted_recipe(pool, tenant, id)
+                    .await
+                    .map_err(db_err)?
+                    .ok_or_else(|| {
+                        Status::failed_precondition(
+                            "plugin credential type is unavailable or not approved",
+                        )
+                    })?
+                    .definition,
+            )
+        } else {
+            return Err(Status::invalid_argument("unknown credential type"));
+        };
+        Ok(Self { id, schema })
+    }
+
+    fn testable(&self) -> bool {
+        match &self.schema {
+            Schema::Builtin(b) => b.testable(),
+            Schema::Plugin(d) => d.test_path.is_some(),
+        }
+    }
+
+    fn required_secrets(&self) -> Vec<&str> {
+        match &self.schema {
+            Schema::Builtin(b) => b
+                .fields
+                .iter()
+                .filter(|f| f.required && f.secret)
+                .map(|f| f.name)
+                .collect(),
+            Schema::Plugin(d) => d
+                .fields
+                .iter()
+                .filter(|f| f.secret)
+                .map(|f| f.name.as_str())
+                .collect(),
+        }
+    }
+
+    fn split_with_options(
+        &self,
+        fields: credentials::PublicMeta,
+        creating: bool,
+        external: &wormation_credentials::ExternalFields,
+        app: bool,
+    ) -> Result<(credentials::PublicMeta, SecretFields), Error> {
+        match &self.schema {
+            Schema::Builtin(b) => b.split_with_options(fields, creating, external, app),
+            Schema::Plugin(d) => d.split(fields, creating, external),
+        }
+    }
+}
+
 impl CredentialApi {
     pub fn new(state: AppState) -> Self {
         Self { state }
@@ -109,8 +183,8 @@ impl CredentialService for CredentialApi {
         &self,
         req: Request<pb::ListCredentialTypesRequest>,
     ) -> Result<Response<pb::ListCredentialTypesResponse>, Status> {
-        auth::principal(&req)?;
-        let types = descriptor::TYPES
+        let tenant = auth::principal(&req)?.tenant_id;
+        let mut types: Vec<_> = descriptor::TYPES
             .iter()
             .map(|kind| pb::CredentialType {
                 r#type: kind.id.into(),
@@ -127,8 +201,44 @@ impl CredentialService for CredentialApi {
                         required: field.required,
                     })
                     .collect(),
+                ..Default::default()
             })
             .collect();
+        for version in wormation_db::plugins::list(&self.state.pool, tenant)
+            .await
+            .map_err(db_err)?
+        {
+            for (id, recipe) in version.credential_recipes {
+                let d = recipe.definition;
+                let unavailable = !version.enabled || !version.approved_types.contains(&id);
+                types.push(pb::CredentialType {
+                    r#type: id,
+                    display_name: format!(
+                        "{} · {} {}{}",
+                        d.label,
+                        version.package,
+                        version.version,
+                        if unavailable { " (unavailable)" } else { "" }
+                    ),
+                    fields: d
+                        .fields
+                        .into_iter()
+                        .map(|f| pb::CredentialField {
+                            name: f.name,
+                            label: f.label,
+                            secret: f.secret,
+                            required: true,
+                        })
+                        .collect(),
+                    testable: !unavailable && d.test_path.is_some(),
+                    supports_external_fields: true,
+                    plugin_package: version.package.clone(),
+                    plugin_version: version.version.clone(),
+                    plugin_origin: d.origin,
+                    unavailable,
+                });
+            }
+        }
         let presets = presets::PRESETS
             .iter()
             .map(|preset| pb::CredentialPreset {
@@ -278,8 +388,7 @@ impl CredentialService for CredentialApi {
         if name.is_empty() {
             return Err(Status::invalid_argument("credential name is required"));
         }
-        let kind = descriptor::by_id(&req.r#type)
-            .ok_or_else(|| Status::invalid_argument("unknown credential type"))?;
+        let kind = Kind::lookup(&self.state.pool, principal.tenant_id, &req.r#type).await?;
         let key = self.key()?;
         let key_id = key.id();
         let oauth_app = match req
@@ -333,7 +442,7 @@ impl CredentialService for CredentialApi {
         {
             return Err(invalid_field(Error::InvalidOAuthApp));
         }
-        let verifier = inbound_verifier(kind, &secrets, &public_meta).await?;
+        let verifier = inbound_verifier(&kind, &secrets, &public_meta).await?;
         let sealed_fields = key
             .seal_fields(address, &secrets)
             .map_err(|_| Status::internal("credential encryption failed"))?;
@@ -382,8 +491,7 @@ impl CredentialService for CredentialApi {
             .await
             .map_err(db_err)?
             .ok_or_else(|| Status::not_found("credential not found"))?;
-        let kind = descriptor::by_id(&current.kind)
-            .ok_or_else(|| Status::failed_precondition("credential type is unavailable"))?;
+        let kind = Kind::lookup(pool, address.tenant, &current.kind).await?;
         let name = validate_name(&req.name)?;
         let key = self.key()?;
         let key_id = key.id();
@@ -413,19 +521,17 @@ impl CredentialService for CredentialApi {
                     "credential changed or no longer needs secret replacement; reload Credentials",
                 ));
             }
-            for field in kind
-                .fields
-                .iter()
-                .filter(|field| field.secret && field.required)
-            {
-                if secrets.get(field.name).is_none()
-                    && !current.external_fields.0.contains_key(field.name)
-                    && !current.managed_fields.0.contains_key(field.name)
+            for field in kind.required_secrets() {
+                if secrets.get(field).is_none()
+                    && !current.external_fields.0.contains_key(field)
+                    && !current.managed_fields.0.contains_key(field)
                 {
-                    return Err(invalid_field(Error::RequiredField(field.name)));
+                    return Err(Status::invalid_argument(format!(
+                        "credential field `{field}` is required"
+                    )));
                 }
             }
-            let verifier = inbound_verifier(kind, &secrets, &public_meta).await?;
+            let verifier = inbound_verifier(&kind, &secrets, &public_meta).await?;
             let sealed = key
                 .seal_fields(address, &secrets)
                 .map_err(|_| Status::internal("credential encryption failed"))?;
@@ -453,7 +559,7 @@ impl CredentialService for CredentialApi {
                 credential: Some(to_pb(updated, Some(&key_id))),
             }));
         }
-        let verifier = inbound_verifier(kind, &secrets, &public_meta).await?;
+        let verifier = inbound_verifier(&kind, &secrets, &public_meta).await?;
         check_fixed_fields(kind.id, &public_meta, &current.public_meta.0, &secrets)?;
         // An SFTP test may have pinned a key since we read the credential.
         public_meta.remove("fingerprint");
@@ -538,7 +644,10 @@ impl CredentialService for CredentialApi {
             .await
             .map_err(db_err)?
             .ok_or_else(|| Status::not_found("credential not found"))?;
-        if !descriptor::by_id(&current.kind).is_some_and(|kind| kind.testable()) {
+        if !Kind::lookup(pool, address.tenant, &current.kind)
+            .await?
+            .testable()
+        {
             return Err(Status::failed_precondition(
                 "this credential type has no connection test",
             ));
@@ -587,8 +696,7 @@ impl CredentialService for CredentialApi {
         let principal = auth::principal(&req)?.clone();
         let tenant = principal.tenant_id;
         let input = req.into_inner();
-        let kind = descriptor::by_id(&input.r#type)
-            .ok_or_else(|| Status::invalid_argument("unknown credential type"))?;
+        let kind = Kind::lookup(&self.state.pool, tenant, &input.r#type).await?;
         if !kind.testable() {
             return Err(Status::failed_precondition(
                 "this credential type has no connection test",
@@ -1242,7 +1350,7 @@ impl CredentialService for CredentialApi {
 }
 
 async fn inbound_verifier(
-    kind: &descriptor::CredentialType,
+    kind: &Kind<'_>,
     secrets: &SecretFields,
     public: &credentials::PublicMeta,
 ) -> Result<Option<String>, Status> {
@@ -1252,7 +1360,10 @@ async fn inbound_verifier(
     {
         return Err(Status::invalid_argument("invalid webhook header name"));
     }
-    let Some(value) = kind.inbound_secret().and_then(|field| secrets.get(field)) else {
+    let Some(value) = descriptor::by_id(kind.id)
+        .and_then(|b| b.inbound_secret())
+        .and_then(|field| secrets.get(field))
+    else {
         return Ok(None);
     };
     if value.len() < 12 {
@@ -1665,11 +1776,9 @@ mod tests {
         assert_eq!(job.credential_id, Some(address.credential));
     }
 
-    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
-    #[ignore = "needs Postgres (just test-db)"]
-    async fn draft_credential_test_validates_scope_and_enqueues_job(pool: PgPool) {
+    async fn draft_api(pool: &PgPool) -> (CredentialApi, auth::Principal, OpenKey) {
         let tenant_id = DEFAULT_TENANT_ID;
-        let user = users::create(&pool, tenant_id, "draft@example.invalid", "Draft", "unused")
+        let user = users::create(pool, tenant_id, "draft@example.invalid", "Draft", "unused")
             .await
             .unwrap();
         let key = OpenKey::generate();
@@ -1692,16 +1801,154 @@ mod tests {
             github_signing_keys: Default::default(),
             node_preview_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         });
-        let req = |body: pb::TestDraftCredentialRequest, tenant: Uuid| {
-            let mut req = Request::new(body);
-            req.extensions_mut().insert(auth::Principal {
+        (
+            api,
+            auth::Principal {
                 user_id: Some(user.id),
-                tenant_id: tenant,
+                tenant_id,
                 email: user.email.clone(),
                 display_name: user.display_name.clone(),
                 api_token: None,
                 role: wormation_auth::Role::Admin,
                 super_admin: false,
+            },
+            key,
+        )
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn plugin_credential_lifecycle(pool: PgPool) {
+        use wormation_db::plugins;
+        let (api, p, key) = draft_api(&pool).await;
+        let tenant = p.tenant_id;
+        fn req<T>(body: T, p: &auth::Principal) -> Request<T> {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(p.clone());
+            req
+        }
+        let hosts = ["example.org".to_owned()];
+        let id = "plugin:demo";
+        let recipe = serde_json::from_value(serde_json::json!({
+            "definition":{"id":"account","label":"Example","origin":"https://example.org",
+                "fields":[{"name":"key","label":"Secret","secret":true}],"test_path":"/me",
+                "auth":{"kind":"bearer","token":"key"}},
+            "bindings":[{"type":"account","kinds":["example.demo"]}]
+        }))
+        .unwrap();
+        plugins::upload(
+            &pool,
+            tenant,
+            plugins::Upload {
+                package: "demo",
+                version: "1.0.0",
+                digest: &[1; 32],
+                kinds: &["example.demo".into()],
+                hosts: &hosts,
+                credential: false,
+                component: b"fixture",
+                recipes: std::collections::BTreeMap::from([(id.to_owned(), recipe)]),
+            },
+        )
+        .await
+        .unwrap();
+        let create = || {
+            req(
+                pb::CreateCredentialRequest {
+                    r#type: id.into(),
+                    name: "Example account".into(),
+                    fields: HashMap::from([("key".into(), "sentinel".into())]),
+                    ..Default::default()
+                },
+                &p,
+            )
+        };
+        assert!(api.create_credential(create()).await.is_err());
+        let approved = [id.to_owned()];
+        let activation = |enabled| plugins::Activation {
+            package: "demo",
+            version: "1.0.0",
+            enabled,
+            hosts: &hosts,
+            credential: false,
+            approved_types: &approved,
+        };
+        plugins::activate(&pool, tenant, activation(true))
+            .await
+            .unwrap()
+            .unwrap();
+        let types = api
+            .list_credential_types(req(pb::ListCredentialTypesRequest {}, &p))
+            .await
+            .unwrap()
+            .into_inner()
+            .types;
+        let ty = types.iter().find(|t| t.r#type == id).unwrap();
+        assert!(ty.testable && ty.fields[0].secret && !ty.unavailable);
+        let saved = api
+            .create_credential(create())
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert!(saved.public_meta.is_empty());
+        let address = Address {
+            tenant,
+            credential: saved.id.parse().unwrap(),
+        };
+        for (replacement, expected) in [("", "sentinel"), ("rotated", "rotated")] {
+            api.update_credential(req(
+                pb::UpdateCredentialRequest {
+                    id: saved.id.clone(),
+                    name: "Example".into(),
+                    fields: HashMap::from([("key".into(), replacement.into())]),
+                    ..Default::default()
+                },
+                &p,
+            ))
+            .await
+            .unwrap();
+            let encrypted = credentials::sealed(&pool, address).await.unwrap().unwrap();
+            assert_eq!(
+                key.open_fields(address, &encrypted.sealed_fields.0)
+                    .unwrap()
+                    .get("key"),
+                Some(expected)
+            );
+        }
+        let test = || {
+            req(
+                pb::TestCredentialRequest {
+                    id: saved.id.clone(),
+                    sftp_host_key_approval: None,
+                },
+                &p,
+            )
+        };
+        api.test_credential(test()).await.unwrap();
+        plugins::activate(&pool, tenant, activation(false))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(api.test_credential(test()).await.is_err());
+        assert!(
+            !plugins::delete(&pool, tenant, "demo", "1.0.0")
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn draft_credential_test_validates_scope_and_enqueues_job(pool: PgPool) {
+        let (api, principal, key) = draft_api(&pool).await;
+        let tenant_id = principal.tenant_id;
+        let req = |body: pb::TestDraftCredentialRequest, tenant: Uuid| {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(auth::Principal {
+                tenant_id: tenant,
+                ..principal.clone()
             });
             req
         };
@@ -1788,7 +2035,7 @@ mod tests {
             &pool,
             credentials::Create {
                 address,
-                owner: user.id,
+                owner: principal.user_id.unwrap(),
                 name: "Saved HTTP",
                 kind: "httpBearer",
                 key_id: &key.public().id(),

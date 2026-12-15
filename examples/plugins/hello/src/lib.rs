@@ -65,6 +65,12 @@ mod component {
     #[cfg(feature = "contract-fixture")]
     fn exercise(config: &Value, resumed: bool) -> Result<Option<NodeResult>, NodeError> {
         match config.get("exercise").and_then(Value::as_str) {
+            Some("state") => {
+                use std::sync::atomic::{AtomicU32, Ordering};
+                static CALLS: AtomicU32 = AtomicU32::new(0);
+                let count = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
+                guest::main(vec![json!({"call": count})]).map(Some)
+            }
             Some("fuel") => loop {
                 std::hint::black_box(42);
             },

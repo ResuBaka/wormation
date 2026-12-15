@@ -53,6 +53,14 @@ impl Network {
         for (key, value) in request.headers {
             let name = header::HeaderName::from_bytes(key.as_bytes())
                 .map_err(|_| "invalid plugin HTTP header")?;
+            if credential.is_some_and(|c| {
+                name == header::AUTHORIZATION
+                    || c.public
+                        .get("header")
+                        .is_some_and(|h| h.eq_ignore_ascii_case(name.as_str()))
+            }) {
+                return Err("plugin cannot override an authentication header".into());
+            }
             if matches!(
                 name.as_str(),
                 "host"
@@ -143,6 +151,73 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use wormation_credentials::SecretFields;
+
+    #[tokio::test]
+    async fn plugin_strategies_map_fields_and_reject_header_conflicts() {
+        use serde_json::json;
+        for (auth, name, expected) in [
+            (
+                json!({"kind":"bearer","token":"key"}),
+                "Authorization",
+                "Bearer secret",
+            ),
+            (
+                json!({"kind":"header","name":"X-Api-Key","value":"key"}),
+                "X-Api-Key",
+                "secret",
+            ),
+            (
+                json!({"kind":"basic","username":"user","password":"key"}),
+                "Authorization",
+                "Basic YWxpY2U6c2VjcmV0",
+            ),
+        ] {
+            let mut fields = vec![json!({"name":"key","label":"Access key","secret":true})];
+            let mut input = BTreeMap::from([("key".into(), "secret".into())]);
+            if auth["kind"] == "basic" {
+                fields.push(json!({"name":"user","label":"User","secret":false}));
+                input.insert("user".into(), "alice".into());
+            }
+            let d:wormation_credentials::plugin::Definition=serde_json::from_value(json!({
+                "id":"account","label":"Acme","origin":"https://api.example.org","auth":auth,"fields":fields
+            })).unwrap();
+            d.validate(&["api.example.org".into()].into()).unwrap();
+            let (public, secrets) = d.split(input, true, &Default::default()).unwrap();
+            assert!(!public.contains_key("key"));
+            let c = d
+                .http(&Resolved {
+                    kind: "plugin:example".into(),
+                    public,
+                    secrets,
+                })
+                .unwrap();
+            let mut req = Client::new().get(&d.origin).build().unwrap();
+            let encoded = apply_http_credential(&mut req, &c).unwrap();
+            assert_eq!(req.headers()[name], expected);
+            assert!(
+                !c.secrets
+                    .redactor(&[&encoded])
+                    .redact(expected)
+                    .contains(expected)
+            );
+            let result = Network::new(HttpOptions::default())
+                .fetch(
+                    &["api.example.org".into()].into(),
+                    HttpRequest {
+                        method: "GET".into(),
+                        url: d.origin,
+                        headers: vec![(name.to_lowercase(), "replace".into())],
+                        body: None,
+                    },
+                    Some(&c),
+                )
+                .await;
+            assert_eq!(
+                result.err().as_deref(),
+                Some("plugin cannot override an authentication header")
+            );
+        }
+    }
 
     #[tokio::test]
     async fn applies_credentials_only_at_their_origin_and_redacts_reflections() {

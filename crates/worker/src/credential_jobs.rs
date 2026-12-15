@@ -184,6 +184,44 @@ async fn run_connection_test(
     http: &reqwest::Client,
     credential: &Resolved,
 ) -> Result<(), String> {
+    if credential.kind.starts_with("plugin:") {
+        let recipe =
+            wormation_db::plugins::granted_recipe(resolver.pool, resolver.tenant, &credential.kind)
+                .await
+                .map_err(|_| "could not check plugin grant")?
+                .ok_or("plugin credential unavailable")?;
+        let definition = recipe.definition;
+        let path = definition
+            .test_path
+            .as_deref()
+            .ok_or("no plugin test endpoint")?;
+        let options = HttpOptions {
+            deny_private_networks: true,
+        };
+        let client = options.authenticated_client();
+        let mut request = client
+            .get(format!("{}{path}", definition.origin))
+            .build()
+            .map_err(|_| "invalid plugin test endpoint")?;
+        if !options.allows(request.url()) {
+            return Err("plugin test target is not allowed".into());
+        }
+        apply_http_credential(&mut request, &definition.http(credential)?)?;
+        let status = client
+            .execute(request)
+            .await
+            .map_err(|_| "plugin connection failed")?
+            .status();
+        if !status.is_success() {
+            return Err(format!(
+                "plugin connection test returned HTTP {}",
+                status.as_u16()
+            ));
+        }
+        return credential_jobs::finish(resolver.pool, job, None)
+            .await
+            .map_err(|_| "could not save plugin test result".into());
+    }
     if let Some(result) = wormation_integrations::test_credential(credential).await {
         return match result.map_err(|error| credential.secrets.redact(&error))? {
             ConnectionTest::Passed => credential_jobs::finish(resolver.pool, job, None).await,
@@ -229,6 +267,42 @@ async fn test_http(
     http: &reqwest::Client,
     credential: &Resolved,
 ) -> Result<(), String> {
+    if let Some(provider) = wormation_credentials::forge::Provider::from_kind(&credential.kind) {
+        let root = provider
+            .api_root(credential)
+            .ok_or("invalid API credential URL")?;
+        let url = reqwest::Url::parse(&format!("{root}user")).map_err(|_| "invalid API URL")?;
+        if !network.allows(&url) {
+            return Err("the API is blocked by the worker's HTTP network policy".into());
+        }
+        let mut request = http
+            .get(url)
+            .header("User-Agent", "Wormation")
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|_| "invalid API URL")?;
+        apply_http_credential(&mut request, credential)?;
+        let response = http
+            .execute(request)
+            .await
+            .map_err(|_| "could not reach the provider API")?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "Provider API returned status {}",
+                response.status().as_u16()
+            ));
+        }
+        let mut budget = 1024 * 1024;
+        let bytes = wormation_app::marketplace::limited(response, budget, &mut budget)
+            .await
+            .map_err(|_| "invalid API response")?;
+        let user: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|_| "expected a provider API user")?;
+        if !user["id"].is_u64() {
+            return Err("expected a provider API user".into());
+        }
+        return Ok(());
+    }
     let origin = credential
         .public
         .get("origin")

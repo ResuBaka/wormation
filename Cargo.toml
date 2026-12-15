@@ -2,6 +2,17 @@
 resolver = "3"
 members = ["crates/*", "examples/plugins/hello", "examples/plugins/code"]
 
+# JavaScript and Python components embed their runtimes. Keep cold Wasm
+# compilation practical in development without optimizing application code.
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+
+[profile.dev.package.regalloc2]
+opt-level = 2
+
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+
 [workspace.package]
 version = "0.16.0"
 edition = "2024"

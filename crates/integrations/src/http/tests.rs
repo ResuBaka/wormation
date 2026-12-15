@@ -20,6 +20,61 @@ use crate::PostgresBinaryStore;
 
 const TOKEN: &str = "forgejo-fixture-token";
 
+#[test]
+fn dedicated_credentials_are_scoped_to_their_node_and_api_root() {
+    let mut registry = Registry::with_builtins(&BuiltinOptions::default());
+    register(&mut registry);
+    for (provider, path, header, value) in [
+        ("github", "/user", "authorization", "Bearer fixture"),
+        ("gitlab", "/api/v4/user", "private-token", "fixture"),
+        ("forgejo", "/api/v1/user", "authorization", "token fixture"),
+    ] {
+        let kind = format!("{provider}Api");
+        let node = registry.get(&format!("integration.{provider}")).unwrap();
+        let types = node.descriptor().credentials[0].types;
+        assert_eq!(types[0], kind);
+        assert_eq!(&types[1..], HTTP_CREDENTIALS);
+        let descriptor = wormation_credentials::descriptor::by_id(&kind).unwrap();
+        assert!(descriptor.testable());
+        let (public, secrets) = descriptor
+            .split(
+                [
+                    ("baseUrl".into(), "https://Git.Example:443/tools/".into()),
+                    ("token".into(), "fixture".into()),
+                ]
+                .into(),
+                true,
+            )
+            .unwrap();
+        assert_eq!(public["baseUrl"], "https://git.example/tools");
+        assert!(!public.contains_key("token"));
+        let auth = Resolved {
+            kind,
+            public,
+            secrets,
+        };
+        for root in [
+            "https://git.example/tools",
+            "https://git.example/tools-other",
+            "https://other.example/tools",
+        ] {
+            let mut request = reqwest::Request::new(
+                reqwest::Method::GET,
+                format!("{root}{path}").parse().unwrap(),
+            );
+            let result = wormation_nodes::apply_http_credential(&mut request, &auth);
+            if root == auth.public["baseUrl"] {
+                assert!(result.is_ok());
+                assert_eq!(request.headers()[header], value);
+                assert!(request.headers()[header].is_sensitive());
+            } else {
+                assert!(result.is_err());
+                assert!(request.headers().is_empty());
+            }
+        }
+    }
+}
+
 struct TestCredential(String);
 
 #[async_trait]

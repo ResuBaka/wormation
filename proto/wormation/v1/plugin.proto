@@ -3,6 +3,8 @@ syntax = "proto3";
 package wormation.v1;
 
 service PluginService {
+  rpc SaveMarketplaceInstance(SaveMarketplaceInstanceRequest) returns (SaveMarketplaceInstanceResponse);
+  rpc RemoveMarketplaceInstance(RemoveMarketplaceInstanceRequest) returns (RemoveMarketplaceInstanceResponse);
   rpc SearchPlugins(SearchPluginsRequest) returns (SearchPluginsResponse);
   rpc ListPluginSources(ListPluginSourcesRequest) returns (ListPluginSourcesResponse);
   rpc SavePluginSource(SavePluginSourceRequest) returns (SavePluginSourceResponse);
@@ -27,6 +29,18 @@ message PluginVersion {
   bool allow_credential = 8;
   bool enabled = 9;
   PluginOrigin origin = 10;
+  repeated PluginCredentialRequest credential_requests = 11;
+  repeated string approved_types = 12;
+}
+
+message PluginCredentialRequest {
+  string id = 1;
+  string label = 2;
+  string origin = 3;
+  string strategy = 4;
+  repeated string fields = 5;
+  repeated string bindings = 6;
+  string test_path = 7;
 }
 
 message PluginOrigin {
@@ -40,6 +54,30 @@ message PluginOrigin {
   string bundle_digest = 8;
   bool signed = 9;
   string transport = 10;
+  string instance_id = 11;
+  string instance_name = 12;
+  string base_url = 13;
+}
+message MarketplaceInstance {
+  string id = 1;
+  string name = 2;
+  string provider = 3;
+  string base_url = 4;
+  string credential_id = 5;
+  bool enabled = 6;
+  int64 revision = 7;
+}
+message SaveMarketplaceInstanceRequest { MarketplaceInstance instance = 1; }
+message SaveMarketplaceInstanceResponse { string id = 1; }
+message RemoveMarketplaceInstanceRequest { string id = 1; int64 revision = 2; }
+message RemoveMarketplaceInstanceResponse {}
+message MarketplaceQuery {
+  string instance_id = 1;
+  int64 revision = 2;
+  oneof operation {
+    string search = 3;
+    PluginRepository repository = 4;
+  }
 }
 message SearchPluginsRequest { string query = 1; uint32 page = 2; }
 message PluginRepository {
@@ -65,6 +103,7 @@ message ListPluginSourcesRequest {}
 message ListPluginSourcesResponse {
   repeated PluginSource sources = 1;
   bool discovery_enabled = 2;
+  repeated MarketplaceInstance instances = 3;
 }
 message SavePluginSourceRequest { PluginSource source = 1; }
 message SavePluginSourceResponse { string id = 1; }
@@ -77,6 +116,8 @@ message FetchPluginRequest {
     string source_id = 2;
     PluginSource test = 3;
     PluginSelection preview = 4;
+    MarketplaceInstance test_instance = 7;
+    MarketplaceQuery marketplace = 8;
   }
   bool prerelease = 5;
   uint32 page = 6;
@@ -89,6 +130,12 @@ message PluginRelease {
   string commit = 3;
   bool prerelease = 4;
 }
+enum PluginFetchPhase {
+  PLUGIN_FETCH_PHASE_UNSPECIFIED = 0;
+  PLUGIN_FETCH_PHASE_QUEUED = 1;
+  PLUGIN_FETCH_PHASE_DOWNLOADING = 2;
+  PLUGIN_FETCH_PHASE_VALIDATING = 3;
+}
 message GetPluginFetchResponse {
   bool ready = 1;
   string error = 2;
@@ -98,6 +145,11 @@ message GetPluginFetchResponse {
   PluginVersion preview = 6;
   string expires_at = 7;
   bool source_change = 8;
+  // Only set while ready is false.
+  PluginFetchPhase phase = 9;
+  // Host-generated milestones for the current attempt, relative to validation start.
+  repeated string validation_log = 10;
+  SearchPluginsResponse search = 11;
 }
 message InstallPluginRequest {
   string preview_id = 1;
@@ -126,6 +178,7 @@ message SetPluginActivationRequest {
   bool enabled = 3;
   repeated string hosts = 4;
   bool allow_credential = 5;
+  repeated string approved_types = 6;
 }
 
 message SetPluginActivationResponse {

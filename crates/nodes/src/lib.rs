@@ -307,6 +307,17 @@ pub struct CredentialField {
     pub required: bool,
 }
 
+impl NodeDescriptor {
+    /// Only the host creates a credential field with runtime-owned type metadata.
+    pub fn plugin_type(&self) -> Option<&str> {
+        self.credentials
+            .iter()
+            .any(|f| f.types.is_empty())
+            .then(|| self.config_schema["pluginCredential"]["type"].as_str())
+            .flatten()
+    }
+}
+
 #[async_trait]
 pub trait Node: Send + Sync {
     /// Whether a failed or worker-interrupted invocation can be repeated automatically.
@@ -578,7 +589,17 @@ impl Registry {
                 })?;
                 references.push(wormation_credentials::Reference {
                     id,
-                    allowed_types: field.types,
+                    allowed_types: if field.types.is_empty() {
+                        vec![
+                            implementation
+                                .descriptor()
+                                .plugin_type()
+                                .ok_or("missing plugin credential type")?
+                                .to_owned(),
+                        ]
+                    } else {
+                        field.types.iter().map(|s| s.to_string()).collect()
+                    },
                 });
             }
             references.extend(

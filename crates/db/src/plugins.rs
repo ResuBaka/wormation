@@ -1,9 +1,14 @@
 use crate::{PgPool, Result, Uuid};
+use wormation_credentials::plugin::Recipe;
+pub type Recipes = std::collections::BTreeMap<String, Recipe>;
 
 const MAX_PACKAGES: i64 = 16;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Version {
+    #[sqlx(json)]
+    pub credential_recipes: Recipes,
+    pub approved_types: Vec<String>,
     pub provenance: Option<serde_json::Value>,
     pub package: String,
     pub version: String,
@@ -19,7 +24,7 @@ pub struct Version {
 macro_rules! columns {
     () => {
         "package, version, digest, kinds, requested_hosts, approved_hosts,
-         requests_credential, allow_credential, enabled, provenance"
+         requests_credential, allow_credential, enabled, provenance, credential_recipes, approved_types"
     };
 }
 
@@ -54,6 +59,7 @@ pub async fn component(
 }
 
 pub struct Upload<'a> {
+    pub recipes: Recipes,
     pub package: &'a str,
     pub version: &'a str,
     pub digest: &'a [u8],
@@ -64,7 +70,7 @@ pub struct Upload<'a> {
 }
 
 pub enum UploadResult {
-    Installed(Version),
+    Installed(Box<Version>),
     Limit,
     Conflict,
 }
@@ -117,8 +123,8 @@ async fn upload_in(
     }
     let installed = sqlx::query_as(concat!(
         "INSERT INTO plugin_versions (tenant_id, package, version, digest, kinds,
-                 requested_hosts, requests_credential, component)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ",
+                 requested_hosts, requests_credential, component, credential_recipes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ",
         columns!()
     ))
     .bind(tenant)
@@ -129,12 +135,14 @@ async fn upload_in(
     .bind(manifest.hosts)
     .bind(manifest.credential)
     .bind(manifest.component)
+    .bind(sqlx::types::Json(manifest.recipes))
     .fetch_one(&mut *tx)
     .await?;
-    Ok(UploadResult::Installed(installed))
+    Ok(UploadResult::Installed(Box::new(installed)))
 }
 
 pub struct Activation<'a> {
+    pub approved_types: &'a [String],
     pub package: &'a str,
     pub version: &'a str,
     pub enabled: bool,
@@ -148,8 +156,12 @@ pub async fn activate(
     update: Activation<'_>,
 ) -> Result<Option<Version>> {
     Ok(sqlx::query_as(concat!(
-        "UPDATE plugin_versions SET enabled = $4, approved_hosts = $5, allow_credential = $6
+        "UPDATE plugin_versions SET enabled = $4, approved_hosts = $5, allow_credential = $6, approved_types = $7
          WHERE tenant_id = $1 AND package = $2 AND version = $3
+           AND credential_recipes ?& $7 AND cardinality($7) <= 16
+           AND NOT EXISTS (SELECT FROM jsonb_each(credential_recipes) r
+              WHERE r.key = ANY($7) AND NOT (r.value->'definition'->>'origin' = ANY(
+                SELECT 'https://' || h FROM unnest($5::text[]) h)))
            AND $5 <@ requested_hosts AND (NOT $6 OR requests_credential) RETURNING ",
         columns!()
     ))
@@ -159,6 +171,7 @@ pub async fn activate(
     .bind(update.enabled)
     .bind(update.hosts)
     .bind(update.credential)
+    .bind(update.approved_types)
     .fetch_optional(pool)
     .await?)
 }
@@ -168,7 +181,22 @@ pub async fn activate(
 pub async fn delete(pool: &PgPool, tenant: Uuid, package: &str, version: &str) -> Result<bool> {
     let result = sqlx::query(
         "DELETE FROM plugin_versions WHERE tenant_id = $1 AND package = $2 AND version = $3 AND NOT enabled
+         AND NOT EXISTS (SELECT FROM credentials c WHERE c.tenant_id = $1 AND plugin_versions.credential_recipes ? c.type)
          AND NOT EXISTS (SELECT FROM node_behavior_references($1) ref WHERE ref.kind = ANY(plugin_versions.kinds))",
     ).bind(tenant).bind(package).bind(version).execute(pool).await?;
     Ok(result.rows_affected() != 0)
+}
+
+pub async fn granted_recipe(pool: &PgPool, tenant: Uuid, id: &str) -> Result<Option<Recipe>> {
+    let recipe: Option<sqlx::types::Json<Recipe>> = sqlx::query_scalar(
+        "SELECT credential_recipes -> $2::text FROM plugin_versions
+         WHERE tenant_id=$1 AND enabled AND $2 = ANY(approved_types)
+           AND credential_recipes->$2::text->'definition'->>'origin' = ANY(
+             SELECT 'https://' || h FROM unnest(approved_hosts) h)",
+    )
+    .bind(tenant)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(recipe.map(|r| r.0))
 }

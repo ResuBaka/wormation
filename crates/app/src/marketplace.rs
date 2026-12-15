@@ -13,6 +13,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+pub mod forge;
+
 pub const BUNDLE: usize = 33 * 1024 * 1024;
 const API: &str = "https://api.github.com";
 const TOPIC: &str = "wormation-plugin";
@@ -48,6 +50,8 @@ pub fn repo_name(repo: &str) -> bool {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Release {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_path: Option<String>,
     pub repository: String,
     pub repository_id: u64,
     pub release_id: u64,
@@ -62,6 +66,17 @@ pub struct Release {
 
 #[derive(Serialize, Deserialize)]
 pub enum Task {
+    TestInstance(wormation_db::marketplace::Instance),
+    Search {
+        query: String,
+        page: u32,
+    },
+    Releases {
+        repository: String,
+        id: u64,
+        prerelease: bool,
+        page: u32,
+    },
     Github {
         repository: String,
         id: u64,
@@ -177,7 +192,7 @@ pub async fn limited(mut response: Response, limit: usize, budget: &mut usize) -
     Ok(bytes)
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Search {
     pub repos: Vec<(u64, String, String)>,
     pub partial: bool,
@@ -205,38 +220,51 @@ fn retry(headers: &reqwest::header::HeaderMap, time: u64) -> u64 {
         .unwrap_or(time + 60)
 }
 
-async fn request(url: Url, asset: bool) -> Result<Response> {
+type GithubAuth<'a> = Option<&'a reqwest::header::HeaderValue>;
+async fn request(url: Url, asset: bool, auth: GithubAuth<'_>) -> Result<Response> {
     ensure!(public_enabled(), "Public plugin discovery is disabled");
     let until = RETRY.load(Relaxed);
     ensure!(
-        until <= now(),
+        auth.is_some() || until <= now(),
         "GitHub rate limit. Retry in {} seconds",
         until.saturating_sub(now())
     );
-    let response = client(&url, false)
-        .await?
-        .get(url)
-        .header(
-            "Accept",
-            if asset {
-                "application/octet-stream"
-            } else {
-                "application/vnd.github+json"
-            },
-        )
-        .send()
-        .await?;
+    let mut request = client(&url, false).await?.get(url).header(
+        "Accept",
+        if asset {
+            "application/octet-stream"
+        } else {
+            "application/vnd.github+json"
+        },
+    );
+    if let Some(header) = auth {
+        request = request.header(reqwest::header::AUTHORIZATION, header.clone());
+    }
+    let response = request.send().await?;
+    if auth.is_some()
+        && (response.status().as_u16() == 401
+            || (response.status().as_u16() == 403
+                && !response.headers().contains_key("retry-after")
+                && response
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .is_none_or(|v| v != "0")))
+    {
+        bail!("forge auth")
+    }
     if matches!(response.status().as_u16(), 403 | 429) {
         let time = now();
         let until = retry(response.headers(), time);
-        RETRY.fetch_max(until, Relaxed);
+        if auth.is_none() {
+            RETRY.fetch_max(until, Relaxed);
+        }
         bail!("GitHub rate limit. Retry in {} seconds", until - time);
     }
     Ok(response)
 }
 
-async fn metadata(path: &str, budget: &mut usize) -> Result<(Value, bool)> {
-    let response = request(Url::parse(&format!("{API}/{path}"))?, false).await?;
+async fn metadata(path: &str, budget: &mut usize, auth: GithubAuth<'_>) -> Result<(Value, bool)> {
+    let response = request(Url::parse(&format!("{API}/{path}"))?, false, auth).await?;
     let more = response
         .headers()
         .get("link")
@@ -246,11 +274,10 @@ async fn metadata(path: &str, budget: &mut usize) -> Result<(Value, bool)> {
     Ok((serde_json::from_slice(&bytes)?, more))
 }
 
-fn eligible(repo: &Value) -> bool {
-    repo["private"] == false
+fn eligible(repo: &Value, authenticated: bool) -> bool {
+    (authenticated || (repo["private"] == false && repo["visibility"] == "public"))
         && repo["archived"] == false
         && repo["fork"] == false
-        && repo["visibility"] == "public"
         && repo["topics"]
             .as_array()
             .is_some_and(|topics| topics.iter().any(|v| v == TOPIC))
@@ -258,6 +285,9 @@ fn eligible(repo: &Value) -> bool {
 }
 
 pub async fn search(query: &str, page: u32) -> Result<Search> {
+    github_search(query, page, None).await
+}
+async fn github_search(query: &str, page: u32, auth: GithubAuth<'_>) -> Result<Search> {
     ensure!(public_enabled(), "Public plugin discovery is disabled");
     ensure!(
         page < 50
@@ -271,15 +301,20 @@ pub async fn search(query: &str, page: u32) -> Result<Search> {
         "Use literal search terms and pages 1–50"
     );
     let key = format!("{page}:{query}");
-    if let Some((time, results)) = CACHE.lock().unwrap().get(&key)
+    if auth.is_none()
+        && let Some((time, results)) = CACHE.lock().unwrap().get(&key)
         && time.elapsed() < Duration::from_secs(600)
     {
         return Ok(results.clone());
     }
     let terms = query.split_whitespace().collect::<Vec<_>>().join("+");
     let mut budget = BUDGET;
-    let (body,more)=metadata(&format!("search/repositories?q=topic:wormation-plugin+is:public+archived:false+fork:false+{terms}&per_page=20&page={}",page+1),&mut budget).await?;
-    let result = search_results(&body, more, page)?;
+    let visibility = if auth.is_some() { "" } else { "is:public+" };
+    let (body,more)=metadata(&format!("search/repositories?q=topic:wormation-plugin+{visibility}archived:false+fork:false+{terms}&per_page=20&page={}",page+1),&mut budget,auth).await?;
+    let result = search_results(&body, more, page, auth.is_some())?;
+    if auth.is_some() {
+        return Ok(result);
+    }
     let mut cache = CACHE.lock().unwrap();
     if cache.len() >= 128 {
         cache.clear();
@@ -288,12 +323,12 @@ pub async fn search(query: &str, page: u32) -> Result<Search> {
     Ok(result)
 }
 
-fn search_results(body: &Value, more: bool, page: u32) -> Result<Search> {
+fn search_results(body: &Value, more: bool, page: u32, authenticated: bool) -> Result<Search> {
     let repos = body["items"]
         .as_array()
         .context("Unavailable search results")?
         .iter()
-        .filter(|v| eligible(v))
+        .filter(|v| eligible(v, authenticated))
         .take(20)
         .filter_map(|v| {
             Some((
@@ -351,6 +386,7 @@ fn release(repo: &str, id: u64, data: &Value) -> Option<Release> {
         return None;
     }
     Some(Release {
+        asset_path: None,
         repository: repo.into(),
         repository_id: id,
         release_id: data["id"].as_u64()?,
@@ -364,21 +400,26 @@ fn release(repo: &str, id: u64, data: &Value) -> Option<Release> {
     })
 }
 
-async fn verify_repo(repo: &str, id: u64, budget: &mut usize) -> Result<()> {
+async fn verify_repo(repo: &str, id: u64, budget: &mut usize, auth: GithubAuth<'_>) -> Result<()> {
     ensure!(repo_name(repo), "Invalid repository");
-    let (data, _) = metadata(&format!("repos/{repo}"), budget).await?;
+    let (data, _) = metadata(&format!("repos/{repo}"), budget, auth).await?;
     ensure!(
-        eligible(&data) && data["id"] == id && data["full_name"] == repo,
+        eligible(&data, auth.is_some()) && data["id"] == id && data["full_name"] == repo,
         "Repository changed or is no longer eligible"
     );
     Ok(())
 }
 
-async fn resolve(repo: &str, tag: &str, budget: &mut usize) -> Result<String> {
+async fn resolve(
+    repo: &str,
+    tag: &str,
+    budget: &mut usize,
+    auth: GithubAuth<'_>,
+) -> Result<String> {
     ensure!(version(tag).is_some(), "Invalid tag");
     let mut path = format!("repos/{repo}/git/ref/tags/{tag}");
     for _ in 0..6 {
-        let (data, _) = metadata(&path, budget).await?;
+        let (data, _) = metadata(&path, budget, auth).await?;
         let obj = &data["object"];
         let sha = obj["sha"].as_str().context("Tag missing")?;
         ensure!(
@@ -395,14 +436,24 @@ async fn resolve(repo: &str, tag: &str, budget: &mut usize) -> Result<String> {
 }
 
 pub async fn releases(repo: &str, id: u64, include: bool, index: u32) -> Result<Listing> {
+    github_releases(repo, id, include, index, None).await
+}
+async fn github_releases(
+    repo: &str,
+    id: u64,
+    include: bool,
+    index: u32,
+    auth: GithubAuth<'_>,
+) -> Result<Listing> {
     let mut budget = BUDGET;
-    verify_repo(repo, id, &mut budget).await?;
+    verify_repo(repo, id, &mut budget, auth).await?;
     let mut items = Vec::new();
     let mut warnings = Vec::new();
     for n in 1..=10 {
         let (data, more) = metadata(
             &format!("repos/{repo}/releases?per_page=100&page={n}"),
             &mut budget,
+            auth,
         )
         .await?;
         for row in data.as_array().context("Release listing unavailable")? {
@@ -433,7 +484,7 @@ pub async fn releases(repo: &str, id: u64, include: bool, index: u32) -> Result<
     }
     let mut listing = page(items, warnings, include, index);
     for item in &mut listing.releases {
-        item.commit = resolve(repo, &item.tag, &mut budget).await?;
+        item.commit = resolve(repo, &item.tag, &mut budget, auth).await?;
     }
     Ok(listing)
 }
@@ -454,17 +505,21 @@ fn approved(url: &Url) -> bool {
 }
 
 pub async fn download(selected: &Release) -> Result<Vec<u8>> {
+    github_download(selected, None).await
+}
+async fn github_download(selected: &Release, auth: GithubAuth<'_>) -> Result<Vec<u8>> {
     let mut budget = BUDGET;
     let repo = &selected.repository;
-    verify_repo(repo, selected.repository_id, &mut budget).await?;
+    verify_repo(repo, selected.repository_id, &mut budget, auth).await?;
     let (data, _) = metadata(
         &format!("repos/{repo}/releases/{}", selected.release_id),
         &mut budget,
+        auth,
     )
     .await?;
     let mut current =
         release(repo, selected.repository_id, &data).context("Release removed or invalid")?;
-    current.commit = resolve(repo, &current.tag, &mut budget).await?;
+    current.commit = resolve(repo, &current.tag, &mut budget, auth).await?;
     ensure!(
         &current == selected,
         "Release or tag changed; refresh versions"
@@ -475,6 +530,7 @@ pub async fn download(selected: &Release) -> Result<Vec<u8>> {
             selected.asset_id
         ))?,
         true,
+        auth,
     )
     .await?;
     for _ in 0..3 {
@@ -524,10 +580,24 @@ mod tests {
         }
         items.push(valid);
         let data = json!({"items":items,"incomplete_results":true});
-        let response = search_results(&data, true, 0).unwrap();
+        let response = search_results(&data, true, 0, false).unwrap();
+        let private = json!({"items":[{"id":42,"private":true,"visibility":"private","topics":[TOPIC],"archived":false,"fork":false,"full_name":"a/internal"}]});
+        assert!(
+            search_results(&private, false, 0, false)
+                .unwrap()
+                .repos
+                .is_empty()
+        );
+        assert_eq!(
+            search_results(&private, false, 0, true)
+                .unwrap()
+                .repos
+                .len(),
+            1
+        );
         assert_eq!(response.repos.len(), 1);
         assert!(response.partial && response.more);
-        assert!(!search_results(&data, true, 49).unwrap().more);
+        assert!(!search_results(&data, true, 49, false).unwrap().more);
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert("retry-after", "72".parse().unwrap());
         assert_eq!(retry(&headers, 100), 172);

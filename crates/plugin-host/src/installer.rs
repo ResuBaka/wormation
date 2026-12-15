@@ -55,11 +55,13 @@ impl Package {
     pub fn summary(&self) -> Value {
         json!({"component":hex::encode(self.prepared.digest),"manifest":hex::encode(&self.manifest_hash),
             "signed":self.signed,"kinds":self.prepared.qualified_kinds,"hosts":self.hosts,
+            "recipes":self.prepared.manifest.recipes(&self.prepared.digest),
             "credential":self.prepared.manifest.http_credential})
     }
 
     pub fn upload(&self) -> plugins::Upload<'_> {
         plugins::Upload {
+            recipes: self.prepared.manifest.recipes(&self.prepared.digest),
             package: &self.prepared.manifest.id,
             version: &self.prepared.manifest.version,
             digest: &self.prepared.digest,

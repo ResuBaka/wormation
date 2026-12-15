@@ -1,6 +1,8 @@
 = WASM plugins
 
 For a complete worked example, start with xref:plugin-tutorial.adoc[Build your first WASM plugin].
+In the Admin UI, open *Admin settings → Plugins → Development* for starter repositories,
+copyable build and release commands, and public and private distribution instructions.
 This reference covers the component interface, language templates, and installation options.
 
 A plugin is a WebAssembly component implementing the `plugin` world in
@@ -12,33 +14,61 @@ can return output items or suspend the run until an RFC 3339 timestamp.
 
 == Marketplace and private sources
 
-In *Admin settings → Plugins → Marketplace*, search GitHub using literal words.
-Public discovery uses the self-applied `wormation-plugin` repository topic.
+In *Admin settings → Plugins → Marketplace*, select GitHub (the default) or a configured instance and search using literal words.
+Discovery uses the self-applied `wormation-plugin` repository topic.
 Check the publisher: the topic is not an endorsement and a tag does not prove which sources produced a binary.
-Search pages contain up to 20 results and are cached for ten minutes. GitHub rate limits apply.
+Search pages contain up to 20 results. Only public GitHub searches are cached (ten minutes).
+
+In *Marketplace instances → Add instance*, enter a unique name, provider and HTTPS installation root,
+such as `https://git.example.org/tools` (omit the API suffix). Repeat for each Forgejo or GitLab installation.
+Anonymous searches show public projects. For private projects, select a *Forgejo API* or *GitLab API* credential.
+For authenticated GitHub.com searches, add a named *GitHub.com* instance using a *GitHub API* credential
+for `https://api.github.com`. The built-in GitHub option remains anonymous.
+Use *+* to create a credential or the pencil to edit it in place.
+The instance inherits the credential URL. Prefer a separate xref:credentials.adoc#_forge_api_credentials[read-only credential].
+Choose *Test connection*, then *Save instance*. Tests run on workers and can succeed with zero matches.
+Only the selected instance receives searches. Forgejo filters literal terms within each topic page.
+Edit to rename, rotate credentials or disable. Changes and removal invalidate pending reviews,
+not installed packages. To change provider or root, register a new instance.
 
 For example, publish `format-1.2.0.wormation-plugin` as the only plugin asset on
 the published `v1.2.0` release of `acme/format` with manifest ID `format` and version `1.2.0`.
 Use https://github.com/wormation/plugin-release-action[the release workflow] or attach the output of `plugin pack` yourself.
 Drafts and build metadata are excluded. Prereleases require explicit opt-in.
 
+On Forgejo attach the bundle directly to the release. On GitLab publish to the project's
+Generic Package Registry and add a release link named `format-1.2.0.wormation-plugin`
+with URL `https://git.example.org/api/v4/projects/42/packages/generic/format/1.2.0/format-1.2.0.wormation-plugin`
+(replace `42` with the numeric project ID or URL-encoded project path, such as `acme%2Fformat`, and include any installation subpath).
+Use direct downloads: custom instances do not follow redirects to external object storage.
+Repository IDs are local to an instance. A package version cannot be overwritten by a different host.
+
 Alternatively, commit `dist/plugin.wormation-plugin` as a regular file before tagging `v1.2.0`.
 In *Private sources → Add Git source* enter `Acme`, `https://git.example.org/acme/format.git`
 and `format`. Select an optional read-only HTTP Basic credential bound to
-`https://git.example.org` (use a read token as password), test access, save and refresh versions.
+`https://git.example.org` (use a read token as password). Create or edit it inline with *+* or the pencil, test access, save and refresh versions.
 This path uses HTTPS Git, even on GitHub. It never falls back to release assets or builds source.
 Changing credentials or removing a registration invalidates pending previews but leaves installed versions intact.
 
 Choose *Preview* on the exact tag. Compare signature, component and bundle hashes,
 exports and permissions. Confirm any source change and choose *Install version* within 15 minutes.
-Enable the new version separately in *Manage capabilities*. *Check for updates*
+After installation, review optional permissions and choose *Enable* to add the nodes to the palette.
+Choose *Not now* to leave the version disabled until you enable it in *Manage capabilities*. *Check for updates*
 uses only the recorded source. Replace the node in a draft, reconnect, test and publish.
 Roll back by republishing with the retained version. Execution uses local package bytes.
 
-Set `WORMATION_PLUGIN_DISCOVERY=false` on servers and workers to disable public discovery.
-Workers deny internal Git destinations unless listed as comma-separated exact HTTPS origins
+Upgrade workers before submitting new marketplace jobs.
+Set `WORMATION_PLUGIN_DISCOVERY=false` on servers and workers to disable marketplace discovery including connection tests.
+Workers deny internal Git and marketplace destinations unless listed as comma-separated exact HTTPS origins
 in `WORMATION_PLUGIN_GIT_ORIGINS`. Set `WORMATION_GIT_CA_FILE` to a trusted PEM certificate if needed.
 Fetches allow 60 seconds and 64 MiB total, including the shallow Git pack. Keep repositories small.
+The preview shows queue, download and validation progress. Compilation and validation
+have a separate ten-minute budget because JavaScript and Python bundles can include
+large runtimes. The worker renews its lease during validation. The 15-minute review
+window starts when validation succeeds. Elapsed time is not an estimate of time remaining.
+The *Validation log* timestamps host checks from the end of the download and shows
+compiler waits, memory cache hits and export validation. During long steps the worker
+reports activity every 25 seconds. The log excludes guest output and raw errors.
 The limits are 33 MiB per bundle, 16 KiB per manifest, 24 MiB per component, two concurrent fetches,
 four staged previews and 16 installed versions per tenant. Manual upload works offline.
 
@@ -64,6 +94,9 @@ the component declares, for example `example.hello`. HTTP hosts are granted per 
 (see <<install-a-plugin-for-one-tenant>>). The manifest declares the node kinds, requested
 HTTP hosts and credential access; a tenant administrator approves them under *Manage capabilities*.
 Node kinds are qualified as `tenantpkg.<package>.<kind>@<version>:<sha256-of-component>`.
+The *Installed* tab shows the short kind for each exported node, including disabled
+versions. Enabled versions also show names and descriptions from the editor catalog.
+Expand *Package details* to copy the full qualified IDs.
 |Only the tenant that uploaded it. Installed and enabled by a tenant administrator.
 
 |Code node
@@ -110,6 +143,11 @@ config-dependent ports.
 
 [#use-the-agent-skill]
 == Use the agent skill
+
+For standalone plugin projects, install the
+https://github.com/wormation/agent-skills[Wormation Agent Skills] for development,
+configuration forms and packaging. Copy the skill directories into your plugin
+project's `.agents/skills/` or `.claude/skills/` directory.
 
 The `wormation-plugins` skill guides coding agents through creating, building,
 testing, packaging, signing, installing, and troubleshooting WASM plugins. Use a
@@ -208,6 +246,37 @@ and Python build commands use `--disable all` and `--stub-wasi` respectively.
 Test the component before packaging with `wormation-server plugin test plugin.wasm --items items.json`.
 Pass `--config config.json` for node settings and `--kind <kind>` if the component exports multiple nodes.
 The local test feeds items into `main` and runs without HTTP grants or credentials.
+
+[#runtime-plugin-forms]
+== Configure a node without rebuilding the editor
+
+The plugin's `descriptors` export returns a JSON string in `config-schema`.
+The server exposes it through `ListNodeTypes`. The editor renders known field
+types. For example, the following schema shows a prefix only in Custom mode:
+
+[source,json]
+----
+{"fields":[
+  {"name":"mode","label":"Greeting mode","type":"select","default":"standard",
+   "options":[{"value":"standard","label":"Standard"},{"value":"custom","label":"Custom"}]},
+  {"name":"prefix","label":"Custom prefix","type":"string","showIf":{"mode":["custom"]}},
+  {"name":"uppercase","label":"Uppercase","type":"boolean","default":false}
+]}
+----
+
+Open or reload the editor after enabling the tenant version. Directory components
+require restarting the server and workers. A boolean renders as a switch.
+`keyValue` lets users add name/value rows. Hiding a field does not guarantee its
+value is erased: ignore inactive values and validate active ones in `execute`.
+The WIT interface has no callback for edit events, fetching choices or rendering
+arbitrary controls. `output-ports` changes connections, not the form.
+See https://github.com/wormation/wormation/tree/main/examples/plugins/format-greeting[Format greeting]
+for the compiled browser/worker probe, or the three standalone developer examples
+(https://github.com/wormation/plugin-hello-rust[Rust],
+https://github.com/wormation/plugin-hello-javascript[JavaScript],
+https://github.com/wormation/plugin-hello-python[Python]) for complete
+projects combining `select`, conditional `string`, `text`, `number`, `boolean`,
+`keyValue`, and dynamic output ports.
 
 [#write-a-component-in-rust]
 == Write a component in Rust
@@ -309,6 +378,11 @@ access. A tenant administrator approves hosts under *Manage capabilities*.
 |Set to `true` to request use of a saved HTTP credential. Requires at least one requested
 host. Defaults to `false`.
 
+|`credential_types`, `credential_bindings`
+|no
+|Define service-specific credentials and the node kinds that use them.
+See <<plugin-credentials>>. Mutually exclusive with `http_credential = true`.
+
 |`signature`
 |no
 |Hex Ed25519 signature over the manifest and component digest, added by
@@ -319,6 +393,93 @@ host. Defaults to `false`.
 Limits: the manifest is at most 16 KiB, the component 1 byte to 24 MiB, and a tenant can
 store up to 16 plugin versions. Uploading the same package ID and version again is
 rejected.
+
+[#plugin-credentials]
+== Plugin-defined credentials
+
+For a working example, follow xref:plugin-credentials.adoc[Add authentication to a plugin].
+
+[cols="1,2",options="header"]
+|===
+|Use case |Manifest choice
+|Offline transform |Leave `hosts` empty and omit credential declarations.
+|Public API |Request the exact host in `hosts` without a credential.
+|Optional generic HTTP credential for every kind |Set `http_credential = true` and request the host.
+|Service-specific form, required selection or access for only some kinds
+|Declare `credential_types` and `credential_bindings` and request the host.
+Leave `http_credential` false or omit it.
+|===
+
+Starting with v0.17.0, a tenant package can request one credential per
+node kind. Directory plugins cannot request saved credentials.
+The host adds the picker and applies authentication to `http-fetch` without
+passing the secret or selection to the component. Keep `credential` out of
+the guest form. The WIT package remains `rustmation:node@0.2.0`.
+
+[source,toml]
+----
+id = "acme"
+version = "1.0.0"
+kinds = ["acme.contacts", "acme.orders", "acme.format"]
+hosts = ["api.acme.example"]
+
+[[credential_types]]
+id = "account"
+label = "Acme API"
+origin = "https://api.acme.example"
+fields = [{ name = "api_key", label = "Access token", secret = true }]
+auth = { kind = "bearer", token = "api_key" }
+test_path = "/v1/me"
+
+[[credential_bindings]]
+type = "account"
+kinds = ["acme.contacts", "acme.orders"]
+required = true
+----
+
+Only the two bound kinds get this picker. Set `required = false` to allow a
+node with no selection to run anonymously. A stale selection is an error.
+Do not set the authentication header in guest code. All authenticated calls
+must use the exact approved origin. Redirects and private networks are blocked.
+
+Declare up to 16 types. Each needs at least one binding. Use a unique local ID
+and field names of up to 32 lowercase letters, digits or underscores starting
+with a letter. Labels have a maximum of 80 characters. Supply exactly the fields
+referenced by the strategy. All are required:
+
+* `auth = { kind = "bearer", token = "api_key" }` uses a secret `api_key`.
+* `auth = { kind = "header", name = "X-Api-Key", value = "api_key" }`
+uses a secret `api_key` and a fixed non-routing `X-` header.
+* `auth = { kind = "basic", username = "user", password = "password" }`
+uses a public `user` and secret `password`.
+
+For example, replace the `fields` and `auth` lines inside `[[credential_types]]`
+with the following pair for Basic authentication:
+
+[source,toml]
+----
+fields = [
+  { name = "user", label = "Username", secret = false },
+  { name = "password", label = "Password", secret = true }
+]
+auth = { kind = "basic", username = "user", password = "password" }
+----
+
+The optional `test_path` is an absolute path on that origin without a query,
+fragment, escapes or traversal. The worker performs a GET only when requested.
+Use a read-only endpoint. Test with dummy values in a test tenant. For example,
+build `examples/plugins/hello` with `--features contract-fixture`, package it
+with `manifest-credential.toml`, approve the host and type, and test with
+`dummy-token` only. Postman Echo is a public service that reflects requests.
+Offline `plugin test` has no credentials.
+
+Upgrade all server replicas and workers together before installing a package
+using these keys. Activation checks for a live worker and compatible capability
+reports from every live worker. Do not start older processes against active
+versions. Drain dependent runs and disable the versions before downgrading.
+Approve both the host and the type under *Manage capabilities*. Create new
+credentials and reselect them in drafts on upgrade. Retain the previous
+version for pinned runs. Remove its credentials before uninstalling it.
 
 [#install-a-plugin-for-one-tenant]
 == Install a plugin for one tenant
@@ -344,7 +505,7 @@ wormation-server plugin test hello.wormation-plugin --items items.json
 As a tenant administrator, open *Admin settings* → *Plugins* from the account menu
 and select *Upload package*. Choose the `hello.wormation-plugin` bundle; uploading the raw
 `hello.wasm` component causes a JSON parsing error. Open *Manage capabilities* on
-the installed version, approve the requested hosts or credential access the node
+the installed version, approve the requested hosts and any credential access the node
 needs, then select *Enable*. For a walkthrough with sample inputs and expected
 outputs, see xref:plugin-tutorial.adoc[].
 

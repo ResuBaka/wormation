@@ -302,7 +302,7 @@ impl Node for Agent {
             .map(|(id, allowed_types)| {
                 Ok(Reference {
                     id: id.parse().map_err(|_| "invalid tool credential ID")?,
-                    allowed_types,
+                    allowed_types: allowed_types.iter().map(|s| s.to_string()).collect(),
                 })
             })
             .collect()

@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSepa
 import { formatTime } from '@/flow/runview'
 import { CredentialOAuthStatus, type Credential, type CredentialPreset, type CredentialType, type OAuthApp, type SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
 import { nodeIcon } from '@/lib/icons'
+import { forgeDefaults, forgeIcon, forgeProviders } from '@/lib/forgeCredentials'
 import { statusStyle } from '@/lib/status'
 
 import SimpleSelect from './SimpleSelect.vue'
@@ -32,6 +33,8 @@ const props = defineProps<{
   credential?: Credential
   allowedTypes?: readonly string[]
   nodeType?: string
+  initialBaseUrl?: string
+  lockBaseUrl?: boolean
 }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ saved: [credential: Credential] }>()
@@ -92,7 +95,9 @@ const tokenAuthMethods = [
   { value: 'basic', label: 'HTTP Basic header' },
 ]
 
-const available = computed(() => types.value.filter((type) => !props.allowedTypes || props.allowedTypes.includes(type.type)))
+const available = computed(() => types.value.filter((type) =>
+  (!type.unavailable || type.type === activeCredential.value?.type)
+  && (!props.allowedTypes || props.allowedTypes.includes(type.type))))
 const availablePresets = computed(() => presets.value.filter((preset) =>
   !props.allowedTypes || props.allowedTypes.includes(preset.credentialType),
 ))
@@ -281,10 +286,15 @@ watch(open, async (visible, _, cleanup) => {
       const nodePreset = props.nodeType
         ? availablePresets.value.find((preset) => preset.nodeKinds.includes(props.nodeType!))
         : undefined
-      if (nodePreset) {
+      const forge = forgeProviders.find(p => props.nodeType === `integration.${p.value}` && available.value.some(t => t.type === p.type))
+      if (forge) {
+        typeId.value = forge.type
+        values.value = forgeDefaults(forge.type, props.initialBaseUrl)
+      } else if (nodePreset) {
         applyPresetDefaults(nodePreset)
       } else if (!typeId.value && available.value.length === 1) {
         typeId.value = available.value[0]?.type
+        values.value = forgeDefaults(typeId.value ?? '', props.initialBaseUrl)
       }
     }
   } catch (err) {
@@ -311,11 +321,11 @@ function chooseSelection(selection: string | undefined) {
     useOAuthApp.value = false
     oauthAppId.value = undefined
     scopeChoice.value = CUSTOM_SCOPE
-    values.value = {}
     externalFields.value = {}
-  managedFields.value = {}
+    managedFields.value = {}
     sources.value = {}
     typeId.value = selection.slice('type:'.length)
+    values.value = forgeDefaults(typeId.value, props.initialBaseUrl)
   }
 }
 
@@ -691,13 +701,29 @@ async function submit() {
                   :key="type.type"
                   :value="`type:${type.type}`"
                 >
-                  {{ type.displayName }}
+                  <span class="inline-flex items-center gap-2">
+                    <component
+                      :is="forgeIcon(type.type)"
+                      v-if="forgeIcon(type.type)"
+                      class="size-4"
+                      aria-hidden="true"
+                    />
+                    {{ type.displayName }}
+                  </span>
                 </SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
         </div>
 
+        <p
+          v-if="selected?.pluginPackage"
+          class="rounded-md border bg-muted/40 px-3 py-2 text-sm"
+        >
+          Plugin {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to
+          <strong>{{ selected.pluginOrigin }}</strong>.
+          <span v-if="selected.unavailable">Enable and approve this type in Manage capabilities to edit it.</span>
+        </p>
         <p
           v-if="selectedPreset?.setupHint && !replacingSecrets"
           class="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
@@ -904,7 +930,7 @@ async function submit() {
             :type="field.secret ? 'password' : 'text'"
             :autocomplete="field.secret ? 'new-password' : 'off'"
             :required="!!activeCredential?.managedFields[field.name] || !!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
-            :disabled="!!activeCredential && fixedFields.has(field.name)"
+            :disabled="(!!activeCredential && fixedFields.has(field.name)) || (lockBaseUrl && field.name === 'baseUrl')"
             :placeholder="field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : undefined"
             @update:model-value="setFieldValue(field.name, String($event))"
           />
@@ -963,7 +989,7 @@ async function submit() {
                 type="text"
                 autocomplete="off"
                 :required="field.required && !activeCredential"
-                :disabled="!!activeCredential && fixedFields.has(field.name)"
+                :disabled="(!!activeCredential && fixedFields.has(field.name)) || (lockBaseUrl && field.name === 'baseUrl')"
                 @update:model-value="setFieldValue(field.name, String($event))"
               />
               <span
@@ -1115,7 +1141,7 @@ async function submit() {
           <Button
             type="submit"
             :variant="isOAuthCode && !authorizedInSession ? 'outline' : 'default'"
-            :disabled="!selected || loading || saving || authorizing"
+            :disabled="!selected || selected.unavailable || loading || saving || authorizing"
           >
             {{ saving ? 'Saving…' : replacingSecrets ? 'Replace secrets' : authorizedInSession && !dirty ? 'Done' : 'Save credential' }}
           </Button>

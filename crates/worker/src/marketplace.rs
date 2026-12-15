@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{sync::Arc, time::Duration};
 use wormation_app::{
     git::plugin::Remote,
-    marketplace::{self, Listing, Task},
+    marketplace::{self, Listing, Release, Task},
 };
 use wormation_credentials::{CredentialResolver, OpenKey};
 use wormation_db::{
@@ -33,28 +33,25 @@ pub async fn run(
                 continue;
             }
         };
-        let result = tokio::time::timeout(
-            Duration::from_secs(60),
-            execute(&pool, &catalog, key.as_deref(), &services, &claim),
-        )
-        .await;
+        let result = execute(&pool, &catalog, key.as_deref(), &services, &claim).await;
         let (data, bytes, failure) = match result {
-            Ok(Ok((result, bytes))) => (Some(result), bytes, None),
-            Err(_) => (
-                None,
-                None,
-                Some("Fetch exceeded 60 seconds. Check repository size and retry.".into()),
-            ),
-            Ok(Err(err)) => {
+            Ok((result, bytes)) => (Some(result), bytes, None),
+            Err(err) => {
                 // Never reflect URLs, remote error bodies or credential failures.
-                let retry = err
-                    .chain()
-                    .map(|cause| cause.to_string())
-                    .find(|message| message.starts_with("GitHub rate limit. Retry in "));
+                let retry = err.chain().map(|cause| cause.to_string()).find(|message| {
+                    message.starts_with("GitHub rate limit. Retry in ")
+                        || message.starts_with("Forge rate limit. Retry in ")
+                });
                 let message = if claim.source_id.is_none()
                     && let Some(message) = retry
                 {
                     message
+                } else if let Some(message) = forge_error(&err) {
+                    message.into()
+                } else if err.to_string() == "fetch timeout" {
+                    "Fetch exceeded 60 seconds. Check repository size and retry.".into()
+                } else if err.to_string() == "validation timeout" {
+                    "Component validation exceeded 10 minutes. Check worker load and retry.".into()
                 } else if err.to_string() == "validation" {
                     "Check tag, package ID, manifest, trusted signature and component exports. Publish a real bundle, not Git LFS.".into()
                 } else if err.to_string() == "selection" {
@@ -74,6 +71,32 @@ pub async fn run(
     }
 }
 
+fn forge_error(error: &anyhow::Error) -> Option<&'static str> {
+    error.chain().find_map(|e| match e.to_string().as_str() {
+        "forge auth" | "credential binding" | "forge credential" => {
+            Some("Check the marketplace token, instance binding and read permissions.")
+        }
+        "forge endpoint" => {
+            Some("Check the installation root, repository visibility and supported forge API.")
+        }
+        "forge redirect" => {
+            Some("Redirects are unsupported. Use a direct attachment or same-project package link.")
+        }
+        "forge connection" => {
+            Some("Connection failed. Check HTTPS, TLS trust and instance availability.")
+        }
+        "Destination blocked; check plugin Git origins" => {
+            Some("Destination blocked. Ask the operator to check plugin Git origins.")
+        }
+        _ => None,
+    })
+}
+
+enum Fetched {
+    Metadata(Value),
+    Bundle(Release, Vec<u8>),
+}
+
 async fn execute(
     pool: &PgPool,
     catalog: &Catalog,
@@ -81,7 +104,117 @@ async fn execute(
     services: &Services,
     c: &Claim,
 ) -> Result<(Value, Option<Vec<u8>>)> {
+    let fetched = tokio::time::timeout(Duration::from_secs(60), fetch(pool, key, services, c))
+        .await
+        .context("fetch timeout")??;
+    let (release, bytes) = match fetched {
+        Fetched::Metadata(data) => return Ok((data, None)),
+        Fetched::Bundle(release, bytes) => (release, bytes),
+    };
+
+    // Cold compilation of embedded JS/Python runtimes can take minutes,
+    // especially when another preview holds the compiler semaphore.
+    let package = {
+        // Only host milestones are sent, never guest output, URLs or raw errors.
+        let start = std::time::Instant::now();
+        let (sender, mut events) = tokio::sync::mpsc::channel(16);
+        let catalog = catalog.with_progress(move |message| {
+            let _ = sender.try_send(format!("{:6.1}s  {message}", start.elapsed().as_secs_f32()));
+        });
+        let mut log = vec![format!(
+            "   0.0s  Download complete ({} bytes). Reading bundle.",
+            bytes.len()
+        )];
+        let validation = tokio::time::timeout(
+            Duration::from_secs(600),
+            Package::from_bundle(&catalog, &bytes, &release.package, &release.tag),
+        );
+        tokio::pin!(validation);
+        loop {
+            ensure!(
+                jobs::renew_validation(pool, c, &log).await?,
+                "lost preview lease"
+            );
+            let finished = tokio::select! {
+                result = &mut validation => Some(result),
+                Some(line) = events.recv() => { log.push(line); None },
+                _ = tokio::time::sleep(Duration::from_secs(25)) => {
+                    log.push(format!("{:6.1}s  Worker active. Validation still in progress.", start.elapsed().as_secs_f32()));
+                    None
+                },
+            };
+            while let Ok(line) = events.try_recv() {
+                log.push(line);
+            }
+            if let Some(result) = finished {
+                ensure!(
+                    jobs::renew_validation(pool, c, &log).await?,
+                    "lost preview lease"
+                );
+                break result
+                    .context("validation timeout")?
+                    .context("validation")?;
+            }
+        }
+    };
+    let mut preview = json!({
+        "release": release, "bundle": hex::encode(Sha256::digest(&bytes)),
+        "package": package.summary(), "source": c.source_id,
+        "transport": if c.source_id.is_some() { "git" } else { "github" }
+    });
+    if let Some((id, revision)) = c.instance_id.zip(c.instance_revision) {
+        let s = jobs::instance(pool, c.tenant_id, id, revision)
+            .await?
+            .context("selection")?;
+        preview["transport"] = json!(s.provider);
+        preview["instance"] = json!({"id":id,"name":s.name,"base_url":s.base_url});
+    }
+    Ok((preview, Some(bytes)))
+}
+
+async fn fetch(
+    pool: &PgPool,
+    key: Option<&OpenKey>,
+    services: &Services,
+    c: &Claim,
+) -> Result<Fetched> {
     let task: Task = serde_json::from_value(c.request.clone())?;
+    let instance = if let Some((id, revision)) = c.instance_id.zip(c.instance_revision) {
+        Some(
+            jobs::instance(pool, c.tenant_id, id, revision)
+                .await?
+                .context("selection")?,
+        )
+    } else {
+        None
+    };
+    let config = match &task {
+        Task::TestInstance(s) => Some(s),
+        _ => instance.as_ref(),
+    };
+    if c.source_id.is_none() && !matches!(task, Task::Test { .. }) {
+        ensure!(marketplace::public_enabled(), "Discovery disabled");
+    }
+    let mut forge = if let Some(s) = config {
+        let credential = if let Some(id) = s.credential_id {
+            Some(
+                Resolver {
+                    pool,
+                    tenant: c.tenant_id,
+                    key,
+                    services,
+                }
+                .resolve(id)
+                .await
+                .context("forge credential")?,
+            )
+        } else {
+            None
+        };
+        Some(marketplace::forge::Forge::open(s, credential.as_ref()).await?)
+    } else {
+        None
+    };
     let source = if let Some(id) = c.source_id {
         Some(
             jobs::sources(pool, c.tenant_id)
@@ -118,6 +251,34 @@ async fn execute(
         None
     };
     let mut listing: Listing = match task {
+        Task::TestInstance(_) => {
+            forge
+                .as_mut()
+                .context("missing instance")?
+                .search("", 0)
+                .await?;
+            return Ok(Fetched::Metadata(json!({"tested":true})));
+        }
+        Task::Search { ref query, page } => {
+            let search = forge
+                .as_mut()
+                .context("missing instance")?
+                .search(query, page)
+                .await?;
+            return Ok(Fetched::Metadata(json!({"search":search})));
+        }
+        Task::Releases {
+            ref repository,
+            id,
+            prerelease,
+            page,
+        } => {
+            forge
+                .as_mut()
+                .context("missing instance")?
+                .releases(repository, id, prerelease, page)
+                .await?
+        }
         Task::Github {
             repository,
             id,
@@ -139,10 +300,12 @@ async fn execute(
                 .context("missing Git source")?
                 .list("", false, 0)
                 .await?;
-            return Ok((json!({"tested":true}), None));
+            return Ok(Fetched::Metadata(json!({"tested":true})));
         }
-        Task::Preview(release) => {
-            let bytes = if let Some(remote) = git.as_mut() {
+        Task::Preview(ref release) => {
+            let bytes = if let Some(forge) = forge.as_mut() {
+                forge.download(release).await.context("selection")?
+            } else if let Some(remote) = git.as_mut() {
                 ensure!(
                     release.repository_id == 0
                         && source
@@ -150,21 +313,17 @@ async fn execute(
                             .is_some_and(|s| s.package == release.package),
                     "selection"
                 );
-                remote.bundle(&release).await.context("selection")?
+                remote.bundle(release).await.context("selection")?
             } else {
-                marketplace::download(&release).await.context("selection")?
+                marketplace::download(release).await.context("selection")?
             };
-            let package = Package::from_bundle(catalog, &bytes, &release.package, &release.tag)
-                .await
-                .context("validation")?;
-            let preview = json!({"release":release,"bundle":hex::encode(Sha256::digest(&bytes)),
-                "package":package.summary(),"source":c.source_id,"transport":if git.is_some(){"git"}else{"github"}});
-            return Ok((preview, Some(bytes)));
+            return Ok(Fetched::Bundle(release.clone(), bytes));
         }
     };
     for installed in plugins::list(pool, c.tenant_id).await? {
         if let Some(old) = installed
             .provenance
+            .filter(|v| v["instance"]["id"] == json!(c.instance_id))
             .and_then(|v| serde_json::from_value::<marketplace::Release>(v["release"].clone()).ok())
             && listing
                 .releases
@@ -177,5 +336,5 @@ async fn execute(
             ));
         }
     }
-    Ok((serde_json::to_value(listing)?, None))
+    Ok(Fetched::Metadata(serde_json::to_value(listing)?))
 }

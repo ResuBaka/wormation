@@ -3,6 +3,15 @@ import type { GuideArticle } from '../topics'
 export default {
   intro: 'Store connection details a workflow can use without putting passwords or tokens into its definition.',
   sections: [
+    { title: 'Create a plugin credential', steps: ['Choose the service marked with its plugin package and version. Check the HTTPS destination before entering the requested fields. A public field such as a username is visible to users who can read the credential.', 'Choose Test connection if the plugin offers a test endpoint. Save the credential and select it on a matching node. To rotate a secret, edit the credential; blank secrets keep their current values.', 'If the type is unavailable, ask an administrator to enable that version and approve its host and credential type. A different plugin version requires a new credential.'] },
+    {
+      title: 'Connect GitHub, GitLab or Forgejo',
+      steps: [
+        'Choose GitHub API, GitLab API or Forgejo API. Enter https://api.github.com for GitHub.com, https://gitlab.com for GitLab.com, or your HTTPS installation URL for GitLab or Forgejo. Include any deployment subpath but omit /api/v4 or /api/v1.',
+        'Enter an access token and test the connection. Testing reads the current user. Grant access to the repositories you need. Use a separate read-only credential for discovery when a workflow also needs write access.',
+        'Select the saved credential in the matching node or in Admin settings → Plugins → Marketplace instances. You can also create with + or edit with the pencil in either place. Changing a shared token affects all its users.',
+      ],
+    },
     {
       title: 'Choose a TLS mode',
       paragraphs: [

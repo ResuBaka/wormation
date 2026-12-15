@@ -244,4 +244,6 @@ If you get stuck:
 * *Upload reports mismatched kinds:* compare `manifest.toml` with `descriptors()`. Use `tutorial.greeting`, without Wormation's tenant package prefix or version suffix.
 * *The node is missing from the palette:* check that the package is *Enabled* in the same tenant as the flow. Reopen the editor if it was open before enabling the package.
 
-Continue with the xref:plugins.adoc[WASM plugin reference] for JavaScript and Python templates, dynamic output ports, and HTTP capabilities.
+Next, xref:plugin-credentials.adoc[add authentication to a plugin] using a copy
+of this project. For JavaScript and Python templates, dynamic output ports and
+HTTP capabilities, see the xref:plugins.adoc[WASM plugin reference].

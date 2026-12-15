@@ -22,6 +22,10 @@ const fn field(name: &'static str, label: &'static str, secret: bool, required: 
 }
 
 const ORIGIN: Field = field("origin", "Allowed origin", false, true);
+const FORGE_FIELDS: &[Field] = &[
+    field("baseUrl", "HTTPS base URL", false, true),
+    field("token", "Access token", true, true),
+];
 const TEST_PATH: Field = field("testPath", "Test endpoint path (optional)", false, false);
 const CLIENT_ID: Field = field("clientId", "Client ID", false, true);
 const CLIENT_SECRET: Field = field("clientSecret", "Client secret", true, true);
@@ -126,6 +130,21 @@ pub const TYPES: &[CredentialType] = &[
             field("header", "Header name", false, true),
             field("value", "Header value", true, true),
         ],
+    },
+    CredentialType {
+        id: "githubApi",
+        label: "GitHub API",
+        fields: FORGE_FIELDS,
+    },
+    CredentialType {
+        id: "gitlabApi",
+        label: "GitLab API",
+        fields: FORGE_FIELDS,
+    },
+    CredentialType {
+        id: "forgejoApi",
+        label: "Forgejo API",
+        fields: FORGE_FIELDS,
     },
     CredentialType {
         id: "httpBearer",
@@ -350,7 +369,8 @@ impl CredentialType {
     }
 
     pub fn testable(&self) -> bool {
-        self.id.starts_with("http")
+        crate::forge::Provider::from_kind(self.id).is_some()
+            || self.id.starts_with("http")
             || self.id.starts_with("oauth2")
             || matches!(
                 self.id,
@@ -453,6 +473,13 @@ impl CredentialType {
                 return Err(Error::RequiredField(field.name));
             } else {
                 let value = value.trim();
+                if field.name == "baseUrl" && crate::forge::Provider::from_kind(self.id).is_some() {
+                    public.insert(
+                        name,
+                        crate::forge::root(value).ok_or(Error::InvalidUrl("baseUrl"))?,
+                    );
+                    continue;
+                }
                 if self.id == "postgres" && field.name == "tls" {
                     PostgresTls::parse(Some(value))?;
                 }

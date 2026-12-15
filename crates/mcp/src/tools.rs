@@ -3201,6 +3201,9 @@ impl Mcp {
         let mut output = serde_json::to_value(&descriptor).map_err(|_| {
             ErrorData::internal_error("node descriptor could not be serialized", None)
         })?;
+        if let Some(id) = descriptor.plugin_type() {
+            output["credentials"][0]["types"] = json!([id]);
+        }
         output["behaviorVersion"] = json!(version.or_else(|| registry.latest(kind).map(|_| 1)));
         output["insertionVersion"] = json!(registry.insertion_version(kind));
         if let Some(contract) = descriptor.trigger_input() {

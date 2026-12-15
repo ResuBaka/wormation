@@ -251,7 +251,7 @@ async fn credential_links_and_mutations_are_tenant_scoped(pool: PgPool) {
 
     let refs = [Reference {
         id: address.credential,
-        allowed_types: &["httpBearer"],
+        allowed_types: vec!["httpBearer".into()],
     }];
     let definition = FlowDefinition::default();
     let save = || flows::Save {

@@ -224,7 +224,7 @@ pub(crate) async fn lock_credentials(
     for credential in references {
         let allowed: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM credentials WHERE tenant_id = $1 AND id = $2 AND type = ANY($3) FOR KEY SHARE",
-        ).bind(tenant).bind(credential.id).bind(credential.allowed_types).fetch_optional(&mut **tx).await?;
+        ).bind(tenant).bind(credential.id).bind(&credential.allowed_types).fetch_optional(&mut **tx).await?;
         if allowed.is_none() {
             return Err(crate::DbError::InvalidCredentialReference);
         }

@@ -109,7 +109,7 @@ async fn credential_inventory_counts_and_pages_the_saved_references(pool: PgPool
 
     let reference = || Reference {
         id: credential,
-        allowed_types: &["httpBearer"],
+        allowed_types: vec!["httpBearer".into()],
     };
     let references = [reference(), reference()];
     let definition = FlowDefinition::default();

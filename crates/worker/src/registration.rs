@@ -11,8 +11,10 @@ pub async fn report(
     backend: String,
     credential_key_id: String,
     shutdown: CancellationToken,
-    capabilities: Vec<String>,
+    mut capabilities: Vec<String>,
 ) {
+    capabilities.push(workers::PLUGIN_CREDENTIALS.into());
+    capabilities.sort_unstable();
     let version = env!("CARGO_PKG_VERSION");
     let build_commit = option_env!("WORMATION_COMPILED_COMMIT");
     let query_timeout = Duration::from_secs(3);

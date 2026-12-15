@@ -21,6 +21,7 @@
 ** xref:integrations.adoc[Integrations]
 ** xref:credentials.adoc[Credentials]
 ** xref:plugin-tutorial.adoc[Build your first WASM plugin]
+** xref:plugin-credentials.adoc[Add authentication to a plugin]
 ** xref:plugins.adoc[WASM plugins]
 * AI features
 ** xref:flow-assistant.adoc[Flow assistant]

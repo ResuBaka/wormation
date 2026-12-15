@@ -213,6 +213,10 @@ pub async fn create_with_sources_and_app(
     oauth_app_id: Option<Uuid>,
 ) -> Result<Metadata> {
     let mut tx = pool.begin().await?;
+    if credential.kind.starts_with("plugin:") {
+        sqlx::query("SELECT 1 FROM plugin_versions WHERE tenant_id=$1 AND enabled AND $2=ANY(approved_types) FOR SHARE")
+            .bind(credential.address.tenant).bind(credential.kind).fetch_one(&mut *tx).await?;
+    }
     let managed = crate::secret_managers::bind(&mut tx, credential.address.tenant, managed).await?;
     let row=sqlx::query_as(concat!(
         "INSERT INTO credentials (tenant_id, id, created_by, name, type, key_id, sealed_fields,

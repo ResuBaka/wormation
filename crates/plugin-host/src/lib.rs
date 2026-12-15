@@ -158,6 +158,7 @@ impl Runtime {
         allow_http: &BTreeMap<String, HashSet<String>>,
     ) -> Result<()> {
         let compiled = self.compile(bytes)?;
+        validate_forms(&compiled.descriptors)?;
         let nodes = compiled
             .descriptors
             .into_iter()
@@ -175,6 +176,7 @@ impl Runtime {
                     runtime: self.clone(),
                     hosts,
                     credential: false,
+                    binding: None,
                 }) as Arc<dyn Node>
             })
             .collect();
@@ -251,6 +253,7 @@ impl Runtime {
                 runtime: self.clone(),
                 hosts: Arc::new(hosts),
                 credential: false,
+                binding: None,
             })])
             .map_err(anyhow::Error::msg)
     }
@@ -356,6 +359,14 @@ impl host::Host for Call {
     }
 }
 
+struct GrantedBinding {
+    pool: wormation_db::PgPool,
+    tenant: wormation_db::Uuid,
+    id: String,
+    required: bool,
+    approved: bool,
+}
+
 struct ComponentNode {
     guest_kind: String,
     descriptor: NodeDescriptor,
@@ -363,10 +374,50 @@ struct ComponentNode {
     runtime: Arc<Runtime>,
     hosts: Arc<HashSet<String>>,
     credential: bool,
+    binding: Option<GrantedBinding>,
+}
+
+impl ComponentNode {
+    fn guest_config(&self, config: &Value) -> String {
+        if self.binding.is_none() {
+            return config.to_string();
+        }
+        let mut clean = config.clone();
+        if let Some(fields) = clean.as_object_mut() {
+            fields.remove("credential");
+        }
+        clean.to_string()
+    }
 }
 
 #[async_trait]
 impl Node for ComponentNode {
+    fn check_config_with_bindings(
+        &self,
+        config: &Value,
+        _bindings: &serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        self.check_config(config)
+    }
+    fn check_config(&self, config: &Value) -> Result<(), String> {
+        if let Some(binding) = &self.binding {
+            let value = &config["credential"];
+            let selected = !value.is_null() && value != "";
+            if (selected || binding.required) && !binding.approved {
+                return Err(
+                    "approve the plugin credential and its host in Manage capabilities".into(),
+                );
+            }
+            if (binding.required || selected)
+                && !value
+                    .as_str()
+                    .is_some_and(|s| s.parse::<wormation_db::Uuid>().is_ok())
+            {
+                return Err("select a valid plugin credential".into());
+            }
+        }
+        Ok(())
+    }
     fn descriptor(&self) -> NodeDescriptor {
         self.descriptor.clone()
     }
@@ -381,7 +432,7 @@ impl Node for ComponentNode {
             let ports = guest.rustmation_node_node().call_output_ports(
                 &mut store,
                 &self.guest_kind,
-                &config.to_string(),
+                &self.guest_config(config),
             )?;
             validate_ports(&ports)?;
             Ok(ports)
@@ -394,7 +445,8 @@ impl Node for ComponentNode {
         let component = self.component.clone();
         let descriptor = self.descriptor.clone();
         let guest_kind = self.guest_kind.clone();
-        let credential = if self.credential {
+        self.check_config(ctx.config).map_err(NodeError::Config)?;
+        let credential = if self.credential || self.binding.is_some() {
             match ctx
                 .config
                 .get("credential")
@@ -405,12 +457,34 @@ impl Node for ComponentNode {
                     let id = id
                         .parse()
                         .map_err(|_| NodeError::Config("select a valid HTTP credential".into()))?;
-                    Some(Box::new(
-                        ctx.credentials
-                            .resolve(id)
-                            .await
-                            .map_err(|error| NodeError::Execution(error.to_string()))?,
-                    ))
+                    let mut resolved = ctx
+                        .credentials
+                        .resolve(id)
+                        .await
+                        .map_err(|error| NodeError::Execution(error.to_string()))?;
+                    if let Some(binding) = &self.binding {
+                        if resolved.kind != binding.id {
+                            return Err(NodeError::Config("incompatible plugin credential".into()));
+                        }
+                        let recipe = wormation_db::plugins::granted_recipe(
+                            &binding.pool,
+                            binding.tenant,
+                            &binding.id,
+                        )
+                        .await
+                        .map_err(|_| NodeError::Execution("could not check plugin grant".into()))?
+                        .filter(|r| r.bindings.iter().any(|b| b.kinds.contains(&guest_kind)))
+                        .ok_or_else(|| {
+                            NodeError::Config("plugin credential grant unavailable".into())
+                        })?;
+                        resolved = recipe
+                            .definition
+                            .http(&resolved)
+                            .map_err(NodeError::Config)?;
+                    } else if !wormation_nodes::HTTP_CREDENTIALS.contains(&resolved.kind.as_str()) {
+                        return Err(NodeError::Config("incompatible HTTP credential".into()));
+                    }
+                    Some(Box::new(resolved))
                 }
                 None => None,
             }
@@ -427,7 +501,7 @@ impl Node for ComponentNode {
             credential,
             runtime: tokio::runtime::Handle::current(),
         };
-        let config = ctx.config.to_string();
+        let config = self.guest_config(ctx.config);
         let run_input = ctx.run.input.to_string();
         let mut bytes = config.len() + run_input.len();
         if bytes > MAX_INPUT_BYTES {
@@ -588,6 +662,52 @@ fn validate_descriptor(d: types::Descriptor) -> Result<NodeDescriptor> {
         config_schema,
         credentials: &[],
     })
+}
+
+// Check at admission, not when recompiling previously installed packages:
+// one bad legacy form must not make the entire tenant catalog unavailable.
+fn validate_forms(descriptors: &[NodeDescriptor]) -> Result<()> {
+    for descriptor in descriptors {
+        validate_fields(&descriptor.config_schema)
+            .with_context(|| format!("invalid plugin form for {}", descriptor.kind))?;
+    }
+    Ok(())
+}
+
+fn validate_fields(schema: &Value) -> Result<()> {
+    let fields = schema["fields"]
+        .as_array()
+        .context("expected fields array")?;
+    for (index, field) in fields.iter().enumerate() {
+        for key in ["name", "type"] {
+            ensure!(
+                field[key].as_str().is_some_and(|s| !s.trim().is_empty()),
+                "field {index} requires a nonempty string {key}"
+            );
+        }
+        if let Some(options) = field.get("options") {
+            ensure!(
+                options.as_array().is_some_and(|values| values
+                    .iter()
+                    .all(|v| { v["value"].is_string() && v["label"].is_string() })),
+                "field {index} requires options with string labels and values"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_forms_are_rejected_but_future_controls_remain_loadable() {
+    use serde_json::json;
+    for field in [
+        Value::Null,
+        json!({"type":"string"}),
+        json!({"name":"mode","type":"select","options":[null]}),
+    ] {
+        assert!(validate_fields(&json!({"fields":[field]})).is_err());
+    }
+    assert!(validate_fields(&json!({"fields":[{"name":"color","type":"guestColor"}]})).is_ok());
 }
 
 fn validate_ports(ports: &[String]) -> Result<()> {

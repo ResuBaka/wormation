@@ -8,11 +8,24 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Tenant plugins can define version-specific Bearer, Basic or custom header credentials, bind them to individual nodes and offer a connection test. Administrators approve each type and destination separately.
+- Tenant admins can register multiple Forgejo and GitLab instances, search each marketplace and install pinned plugin releases. GitHub.com also supports authenticated discovery.
+- GitHub API, GitLab API and Forgejo API credentials work in both integration nodes and the marketplace. Create, test or edit credentials directly from marketplace instances and private Git sources.
+- After installing a plugin, administrators can review permissions and enable that version immediately or leave it disabled.
+- The Plugins page now includes a Development tab with starter repositories, build and test commands, and publishing instructions.
+- Installed plugin versions list their exported nodes, with editor names and descriptions for enabled nodes.
 - Discover plugin releases on GitHub or register a private HTTPS Git source. Preview exact packages, compare permissions and install versions side by side.
 - Set separate retention limits for successful and failed executions, saved revisions and snapshot storage. Automatic cleanup preserves execution statistics for the lifetime of the flow.
 - Pin built-in node behavior after a coordinated cutover. Preview draft upgrades, audit references and worker support with `node-versions`, and choose count-only logging with Log v2.
 - Publish standalone Rust (`wormation/plugin-hello-rust`), JavaScript (`wormation/plugin-hello-javascript`), and Python (`wormation/plugin-hello-python`) Hello World GitHub Template and example plugin repositories showcasing host-rendered editor fields, dynamic ports, host logging, and a dummy HTTP credential connected to Postman Echo, and update the developer documentation to reference them.
 - Publish Rust, JavaScript and Python starter plugins as verified GitHub Release assets with `wormation/plugin-release-action`.
+- Start standalone Rust, JavaScript and Python plugins from tested templates. The Format greeting example shows how compiled plugins can add conditional controls to the running editor.
+- Redesign the API tokens page as a getting-started hub: a three-step guide, an overview of the MCP server, gRPC-Web API, `wormationctl` and webhooks with their endpoints and typical scopes, and highlighted copy-ready snippets for Claude Code, Claude Desktop, Cursor, OpenCode, Google Antigravity, Vibe, curl, `buf curl` and TypeScript. Token creation offers scope presets with descriptions and shows an `export WORMATION_API_TOKEN=…` line for the new token.
+
+### Fixed
+
+- Large JavaScript and Python plugins now have a separate validation timeout after download. Admin settings shows installation progress, a live validation log, clearer marketplace status badges and expandable package details.
+- Reject malformed plugin field and select option entries during upload or directory registration before they reach the editor.
 
 ## [0.16.0] - 2026-12-14
 

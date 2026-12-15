@@ -316,7 +316,7 @@ fn postgres_values(row: PgRow) -> Result<Value, String> {
                         .normalized()
                         .to_plain_string()
                 ),
-                "TEXT" | "VARCHAR" | "BPCHAR" | "NAME" | "UNKNOWN" => read!(String),
+                "TEXT" | "VARCHAR" | "CHAR" | "NAME" | "UNKNOWN" => read!(String),
                 "UUID" => read!(wormation_db::Uuid),
                 "DATE" => read!(chrono::NaiveDate),
                 "TIME" => read!(chrono::NaiveTime),
@@ -328,7 +328,7 @@ fn postgres_values(row: PgRow) -> Result<Value, String> {
                 "INT2[]" => read!(Vec<Option<i16>>),
                 "INT4[]" => read!(Vec<Option<i32>>),
                 "INT8[]" => read!(Vec<Option<i64>>),
-                "TEXT[]" | "VARCHAR[]" => read!(Vec<Option<String>>),
+                "TEXT[]" | "VARCHAR[]" | "CHAR[]" => read!(Vec<Option<String>>),
                 ty => {
                     return Err(format!(
                         "cast PostgreSQL column `{}` ({ty}) to text in the query, or omit it from the selected columns",
@@ -619,12 +619,25 @@ impl Statement {
             .keys()
             .map(|name| identifier(name.as_str()))
             .collect::<Result<Vec<_>, _>>()?;
-        let markers: Vec<_> = (1..=columns.len()).map(|index| db.marker(index)).collect();
-        let mut sql = format!(
-            "INSERT INTO {table} ({}) VALUES ({})",
-            columns.join(", "),
-            markers.join(", ")
-        );
+        let mut sql = match db {
+            Database::Postgres => {
+                // Let PostgreSQL coerce the JSON values to the actual column
+                // types (including timestamps, UUIDs and domains) instead of
+                // binding literal strings as text parameters.
+                let projection = columns.join(", ");
+                format!(
+                    "INSERT INTO {table} ({projection}) SELECT {projection} FROM jsonb_populate_record(NULL::{table}, $1::jsonb)"
+                )
+            }
+            Database::Mysql | Database::Mariadb => {
+                let markers: Vec<_> = (1..=columns.len()).map(|index| db.marker(index)).collect();
+                format!(
+                    "INSERT INTO {table} ({}) VALUES ({})",
+                    columns.join(", "),
+                    markers.join(", ")
+                )
+            }
+        };
         if operation == "upsert" {
             let keys: Vec<_> = config["keys"]
                 .as_str()
@@ -666,9 +679,15 @@ impl Statement {
                 }
             }
         }
+        let params = match db {
+            Database::Postgres => vec![Value::Object(data)],
+            Database::Mysql | Database::Mariadb => {
+                data.into_iter().map(|(_, value)| value).collect()
+            }
+        };
         Ok(Self {
             sql,
-            params: data.into_iter().map(|(_, value)| value).collect(),
+            params,
             rows: false,
             legacy_pg_rows: false,
             modern: false,

@@ -218,6 +218,274 @@ async fn live_postgres_database_nodes() {
 }
 
 #[tokio::test]
+async fn live_postgres_writes_coerce_mapped_column_types() {
+    let Ok(port) = std::env::var("WORMATION_TEST_DATABASE_POSTGRES_PORT") else {
+        return;
+    };
+    let pg = TestCredential {
+        db: Database::Postgres,
+        port,
+    };
+    let table = format!("typed_writes_{}", Uuid::new_v4().simple());
+    pg.sql(
+        "execute",
+        &format!(
+            "CREATE TABLE {table} (
+                id integer PRIMARY KEY,
+                flag boolean,
+                tiny smallint,
+                medium integer,
+                big bigint,
+                single real,
+                double double precision,
+                amount numeric(20, 2),
+                amount_text numeric(30, 2),
+                label varchar(64),
+                note text,
+                code char(5),
+                uid uuid,
+                day date,
+                clock time,
+                local_stamp timestamp without time zone,
+                zoned_stamp timestamptz,
+                document json,
+                payload jsonb,
+                raw bytea,
+                flags boolean[],
+                tinies smallint[],
+                mediums integer[],
+                bigs bigint[],
+                labels text[],
+                codes varchar(8)[],
+                letters char(3)[]
+            )"
+        ),
+    )
+    .await;
+    let row = json!({
+        "id": 1,
+        "flag": true,
+        "tiny": -12,
+        "medium": 34567,
+        "big": i64::MAX,
+        "single": 1.5,
+        "double": 2.25,
+        "amount": 123.45,
+        "amount_text": "98765432101234567890.12",
+        "label": "varchar",
+        "note": "Käse O'Reilly \"quoted\"\nline",
+        "code": "ab",
+        "uid": "00000000-0000-4000-8000-000000000001",
+        "day": "2026-12-15",
+        "clock": "10:11:12.123456",
+        "local_stamp": "2026-12-15T10:11:12.123456",
+        "zoned_stamp": "2026-12-15T12:11:12+02:00",
+        "document": {"kind": "json", "n": 1},
+        "payload": {"kind": "jsonb", "items": [1, "two", true, null]},
+        "raw": "\\xdeadbeef",
+        "flags": [true, false],
+        "tinies": [-1, 2],
+        "mediums": [3, -4],
+        "bigs": [i64::MAX, i64::MIN],
+        "labels": ["a", "O'Reilly", "line\nbreak", "Käse"],
+        "codes": ["ab", "cd"],
+        "letters": ["ab", "cd"]
+    });
+    let mut expected = row.clone();
+    expected["amount"] = json!("123.45");
+    expected["code"] = json!("ab   ");
+    expected["letters"] = json!(["ab ", "cd "]);
+    expected["zoned_stamp"] = json!("2026-12-15T10:11:12Z");
+    expected["raw"] = json!({"base64": "3q2+7w=="});
+    let fields: Vec<Value> = row
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|column| json!({"column": column, "expression": format!("{{{{ $json.{column} }}}}" )}))
+        .collect();
+    let insert = json!({
+        "operation": "insert",
+        "relation": table,
+        "writeFields": fields
+    });
+    let inserted = pg.execute(insert.clone(), vec![row.clone()]).await.unwrap();
+    assert_eq!(inserted["main"], [json!({"rowsAffected": 1})]);
+
+    let mut null_row = serde_json::Map::new();
+    null_row.insert("id".into(), json!(2));
+    for column in row
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|column| *column != "id")
+    {
+        null_row.insert(column.clone(), Value::Null);
+    }
+    let null_row = Value::Object(null_row);
+    let inserted = pg.execute(insert, vec![null_row.clone()]).await.unwrap();
+    assert_eq!(inserted["main"], [json!({"rowsAffected": 1})]);
+
+    let select = format!("SELECT * FROM {table} ORDER BY id");
+    let rows = pg.sql("query", &select).await;
+    assert_eq!(rows["main"], [expected.clone(), null_row.clone()]);
+
+    let mut updated = row.clone();
+    updated["flag"] = json!(false);
+    updated["tiny"] = json!(7);
+    updated["medium"] = json!(-8);
+    updated["big"] = json!(-42);
+    updated["single"] = json!(-1.5);
+    updated["double"] = json!(-2.25);
+    updated["amount"] = json!(0.5);
+    updated["amount_text"] = json!("2.50");
+    updated["label"] = json!("changed");
+    updated["note"] = json!("updated note");
+    updated["code"] = json!("xy");
+    updated["uid"] = json!("00000000-0000-4000-8000-000000000002");
+    updated["day"] = json!("2027-01-02");
+    updated["clock"] = json!("23:59:58.654321");
+    updated["local_stamp"] = json!("2027-01-02T23:59:58.654321");
+    updated["zoned_stamp"] = json!("2027-01-02T23:59:58Z");
+    updated["document"] = json!({"kind": "json", "n": 2});
+    updated["payload"] = json!({"kind": "jsonb", "items": [3, "four"]});
+    updated["raw"] = json!("\\x00ff10");
+    updated["flags"] = json!([false, true]);
+    updated["tinies"] = json!([7]);
+    updated["mediums"] = json!([-8]);
+    updated["bigs"] = json!([i64::MIN, i64::MAX]);
+    updated["labels"] = json!(["changed"]);
+    updated["codes"] = json!(["xy"]);
+    updated["letters"] = json!(["ef"]);
+    let mut expected_updated = updated.clone();
+    expected_updated["amount"] = json!("0.5");
+    expected_updated["code"] = json!("xy   ");
+    expected_updated["letters"] = json!(["ef "]);
+    expected_updated["amount_text"] = json!("2.5");
+    expected_updated["raw"] = json!({"base64": "AP8Q"});
+    let upserted = pg
+        .execute(
+            json!({
+                "operation": "upsert",
+                "relation": table,
+                "keys": "id",
+                "values": "{{ $json }}"
+            }),
+            vec![updated],
+        )
+        .await
+        .unwrap();
+    assert_eq!(upserted["main"], [json!({"rowsAffected": 1})]);
+    let rows = pg.sql("query", &select).await;
+    assert_eq!(rows["main"], [expected_updated, null_row]);
+    pg.sql("execute", &format!("DROP TABLE {table}")).await;
+}
+
+#[tokio::test]
+async fn live_postgres_writes_coerce_domains_and_enums() {
+    let Ok(port) = std::env::var("WORMATION_TEST_DATABASE_POSTGRES_PORT") else {
+        return;
+    };
+    let pg = TestCredential {
+        db: Database::Postgres,
+        port,
+    };
+    let table = format!("typed_custom_{}", Uuid::new_v4().simple());
+    let email_domain = format!("{table}_email");
+    let positive_domain = format!("{table}_positive");
+    let status_enum = format!("{table}_status");
+    pg.sql(
+        "execute",
+        &format!("CREATE DOMAIN {email_domain} AS text CHECK (VALUE LIKE '%@%')"),
+    )
+    .await;
+    pg.sql(
+        "execute",
+        &format!("CREATE DOMAIN {positive_domain} AS integer CHECK (VALUE > 0)"),
+    )
+    .await;
+    pg.sql(
+        "execute",
+        &format!("CREATE TYPE {status_enum} AS ENUM ('new', 'done')"),
+    )
+    .await;
+    pg.sql(
+        "execute",
+        &format!(
+            "CREATE TABLE {table} (id integer PRIMARY KEY, email {email_domain}, positive {positive_domain}, status {status_enum})"
+        ),
+    )
+    .await;
+    let fields = ["id", "email", "positive", "status"]
+        .into_iter()
+        .map(|column| json!({"column": column, "expression": format!("{{{{ $json.{column} }}}}" )}))
+        .collect::<Vec<_>>();
+    let inserted = pg
+        .execute(
+            json!({
+                "operation": "insert",
+                "relation": table,
+                "writeFields": fields
+            }),
+            vec![json!({
+                "id": 1,
+                "email": "ada@example.test",
+                "positive": 3,
+                "status": "new"
+            })],
+        )
+        .await
+        .unwrap();
+    assert_eq!(inserted["main"], [json!({"rowsAffected": 1})]);
+    let select = format!(
+        "SELECT id, email::text AS email, positive::integer AS positive, status::text AS status FROM {table}"
+    );
+    let rows = pg.sql("query", &select).await;
+    assert_eq!(
+        rows["main"],
+        [json!({
+            "id": 1,
+            "email": "ada@example.test",
+            "positive": 3,
+            "status": "new"
+        })]
+    );
+    let upserted = pg
+        .execute(
+            json!({
+                "operation": "upsert",
+                "relation": table,
+                "keys": "id",
+                "values": "{{ $json }}"
+            }),
+            vec![json!({
+                "id": 1,
+                "email": "grace@example.test",
+                "positive": 5,
+                "status": "done"
+            })],
+        )
+        .await
+        .unwrap();
+    assert_eq!(upserted["main"], [json!({"rowsAffected": 1})]);
+    let rows = pg.sql("query", &select).await;
+    assert_eq!(
+        rows["main"],
+        [json!({
+            "id": 1,
+            "email": "grace@example.test",
+            "positive": 5,
+            "status": "done"
+        })]
+    );
+    pg.sql("execute", &format!("DROP TABLE {table}")).await;
+    pg.sql("execute", &format!("DROP DOMAIN {email_domain}"))
+        .await;
+    pg.sql("execute", &format!("DROP DOMAIN {positive_domain}"))
+        .await;
+    pg.sql("execute", &format!("DROP TYPE {status_enum}")).await;
+}
+
+#[tokio::test]
 async fn live_mysql_database_nodes() {
     live(Database::Mysql, "WORMATION_TEST_DATABASE_MYSQL_PORT").await;
 }
@@ -750,11 +1018,110 @@ fn typed_writes_share_json_sql_and_keep_literals() {
             assert_eq!(typed.sql, legacy.sql);
             assert_eq!(typed.params, legacy.params);
             let literal = json!({"operation":"insert","relation":"t","writeFields":[{"column":"name","literal":"{{ $json.id }}"}]});
-            assert_eq!(
-                Statement::new(db, &literal, &scope).unwrap().params,
-                [json!("{{ $json.id }}")]
-            );
+            let statement = Statement::new(db, &literal, &scope).unwrap();
+            let expected = if matches!(db, Database::Postgres) {
+                vec![json!({"name":"{{ $json.id }}"})]
+            } else {
+                vec![json!("{{ $json.id }}")]
+            };
+            assert_eq!(statement.params, expected);
         }
+    }
+}
+
+#[test]
+fn write_statements_cover_every_json_value_type() {
+    let values = json!({
+        "b": true,
+        "f": 1.5,
+        "i": -42,
+        "n": null,
+        "o": {"a": [1, 2], "b": null},
+        "s": "007 O'Reilly \"quoted\"\nKäse",
+        "t": [1, "two", true, null, {"nested": 3}]
+    });
+    let items = [values.clone()];
+    let scope = Scope::bare("test", &Value::Null).item(&items[0], &items, 0);
+    let fields: Vec<_> = values
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|column| json!({"column": column, "expression": format!("{{{{ $json.{column} }}}}" )}))
+        .collect();
+    for db in [Database::Postgres, Database::Mysql, Database::Mariadb] {
+        let insert_typed = Statement::new(
+            db,
+            &json!({"operation": "insert", "relation": "t", "writeFields": fields}),
+            &scope,
+        )
+        .unwrap();
+        let insert_legacy = Statement::new(
+            db,
+            &json!({"operation": "insert", "relation": "t", "values": "{{ $json }}"}),
+            &scope,
+        )
+        .unwrap();
+        let upsert_typed = Statement::new(
+            db,
+            &json!({
+                "operation": "upsert",
+                "relation": "t",
+                "keys": "i",
+                "writeFields": fields
+            }),
+            &scope,
+        )
+        .unwrap();
+        let upsert_legacy = Statement::new(
+            db,
+            &json!({
+                "operation": "upsert",
+                "relation": "t",
+                "keys": "i",
+                "values": "{{ $json }}"
+            }),
+            &scope,
+        )
+        .unwrap();
+        assert_eq!(insert_typed.sql, insert_legacy.sql);
+        assert_eq!(insert_typed.params, insert_legacy.params);
+        assert_eq!(upsert_typed.sql, upsert_legacy.sql);
+        assert_eq!(upsert_typed.params, upsert_legacy.params);
+        assert!(upsert_typed.sql.starts_with(&insert_typed.sql));
+        match db {
+            Database::Postgres => {
+                assert_eq!(
+                    insert_typed.sql,
+                    r#"INSERT INTO "t" ("b", "f", "i", "n", "o", "s", "t") SELECT "b", "f", "i", "n", "o", "s", "t" FROM jsonb_populate_record(NULL::"t", $1::jsonb)"#
+                );
+                assert!(
+                    upsert_typed
+                        .sql
+                        .contains(r#"ON CONFLICT ("i") DO UPDATE SET"#)
+                );
+                assert_eq!(insert_typed.params, vec![values.clone()]);
+            }
+            Database::Mysql | Database::Mariadb => {
+                assert_eq!(
+                    insert_typed.sql,
+                    "INSERT INTO `t` (`b`, `f`, `i`, `n`, `o`, `s`, `t`) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                );
+                assert!(upsert_typed.sql.contains("ON DUPLICATE KEY UPDATE"));
+                let expected: Vec<_> = values.as_object().unwrap().values().cloned().collect();
+                assert_eq!(insert_typed.params, expected);
+            }
+        }
+    }
+    let unsigned = json!({"operation": "insert", "relation": "t", "writeFields": [
+        {"column": "u", "literal": u64::MAX}
+    ]});
+    assert!(Database::Postgres.check_config(&unsigned).is_err());
+    for db in [Database::Mysql, Database::Mariadb] {
+        assert!(db.check_config(&unsigned).is_ok());
+        assert_eq!(
+            Statement::new(db, &unsigned, &scope).unwrap().params,
+            [json!(u64::MAX)]
+        );
     }
 }
 

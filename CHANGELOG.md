@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- PostgreSQL insert and upsert column mappings coerce text values to the target column type, so timestamp, UUID, numeric and other typed columns no longer fail.
+- Query results include PostgreSQL `CHAR` and `CHAR[]` columns as text instead of reporting them as unsupported.
+
 ## [0.24.0] - 2026-12-15
 
 ### Added

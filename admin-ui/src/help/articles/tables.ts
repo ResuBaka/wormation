@@ -9,7 +9,8 @@ export default {
     {
       title: 'Choose a table icon',
       steps: [
-        'Browse Icons by topic, switch to Emoji, or type a name or keyword in Search table icons. You can also paste an emoji into search.',
+        'Choose Icons or Emoji, then open All topics and type to find a topic. Select it to narrow the choices.',
+        'To search across all topics, type a name or keyword in Search table icons. You can also paste an emoji.',
         'Select a choice or use Default table icon to reset it, then choose Save. The icon appears beside the table name in Tables, in the table header, and when selecting the table in a flow.',
       ],
     },

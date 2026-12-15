@@ -113,6 +113,7 @@ async fn marketplace_serializes_duplicates_and_last_slot(pool: PgPool) {
                 kinds: &kinds,
                 hosts: &[],
                 tenant_hosts: false,
+                hosts_from_credentials: false,
                 credential: false,
                 component: b"bytes",
             },
@@ -286,6 +287,7 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
         kinds: &kinds,
         hosts: &hosts,
         tenant_hosts: false,
+                hosts_from_credentials: false,
         credential: false,
         component: b"fixture",
     }
@@ -447,6 +449,7 @@ async fn tenant_hosts_and_credential_supplied_origins(pool: PgPool) {
                     kinds: &kinds,
                     hosts: &requested,
                     tenant_hosts,
+                    hosts_from_credentials: false,
                     credential: false,
                     component: b"fixture",
                 },
@@ -535,6 +538,47 @@ async fn tenant_hosts_and_credential_supplied_origins(pool: PgPool) {
         .execute(&pool)
         .await
         .is_err()
+    );
+
+    // hosts_from_credentials: an origin-less type is granted without any host.
+    plugins::upload(
+        &pool,
+        tenant,
+        plugins::Upload {
+            recipes: std::collections::BTreeMap::from([("plugin:any".to_owned(), recipe(None))]),
+            package: "any",
+            version: "1.0.0",
+            digest: &[3; 32],
+            kinds: &kinds,
+            hosts: &[],
+            tenant_hosts: false,
+            hosts_from_credentials: true,
+            credential: false,
+            component: b"fixture",
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        activate("any", hosts(&["a.example"]), vec![])
+            .await
+            .is_none(),
+        "no host list"
+    );
+    activate("any", vec![], vec!["plugin:any".into()])
+        .await
+        .unwrap();
+    let grant = plugins::granted_recipe(&pool, tenant, "plugin:any")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(grant.hosts_from_credentials && grant.approved_hosts.is_empty());
+    activate("any", vec![], vec![]).await.unwrap();
+    assert!(
+        plugins::granted_recipe(&pool, tenant, "plugin:any")
+            .await
+            .unwrap()
+            .is_none()
     );
 
     // A fixed origin still needs its exact host, even with tenant_hosts.

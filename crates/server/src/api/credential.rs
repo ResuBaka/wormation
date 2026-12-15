@@ -98,7 +98,7 @@ impl<'a> Kind<'a> {
             Schema::Plugin(g) => {
                 g.recipe
                     .definition
-                    .split(fields, creating, external, &g.approved_hosts)
+                    .split(fields, creating, external, g.destinations())
             }
         }
     }
@@ -250,6 +250,7 @@ impl CredentialService for CredentialApi {
                     } else {
                         Vec::new()
                     },
+                    plugin_any_host: d.credential_origin() && version.hosts_from_credentials,
                     plugin_origin: d.origin.unwrap_or_default(),
                     unavailable,
                 });
@@ -1862,6 +1863,7 @@ mod tests {
                 kinds: &["example.demo".into()],
                 hosts: &hosts,
                 tenant_hosts: false,
+                hosts_from_credentials: false,
                 credential: false,
                 component: b"fixture",
                 recipes: std::collections::BTreeMap::from([(id.to_owned(), recipe)]),
@@ -1985,6 +1987,7 @@ mod tests {
                 kinds: &["shop.api".into()],
                 hosts: &[],
                 tenant_hosts: true,
+                hosts_from_credentials: false,
                 credential: false,
                 component: b"fixture",
                 recipes: std::collections::BTreeMap::from([(id.to_owned(), recipe)]),
@@ -2079,6 +2082,102 @@ mod tests {
         ))
         .await
         .unwrap();
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn plugin_credentials_may_point_anywhere_with_hosts_from_credentials(pool: PgPool) {
+        use wormation_db::plugins;
+        let (api, p, _key) = draft_api(&pool).await;
+        let tenant = p.tenant_id;
+        fn req<T>(body: T, p: &auth::Principal) -> Request<T> {
+            let mut req = Request::new(body);
+            req.extensions_mut().insert(p.clone());
+            req
+        }
+        let id = "plugin:any";
+        let recipe = serde_json::from_value(serde_json::json!({
+            "definition":{"id":"token","label":"Shop token",
+                "fields":[{"name":"token","label":"Token","secret":true}],
+                "auth":{"kind":"bearer","token":"token"}},
+            "bindings":[{"type":"token","kinds":["shop.api"]}]
+        }))
+        .unwrap();
+        plugins::upload(
+            &pool,
+            tenant,
+            plugins::Upload {
+                package: "any",
+                version: "1.0.0",
+                digest: &[4; 32],
+                kinds: &["shop.api".into()],
+                hosts: &[],
+                tenant_hosts: false,
+                hosts_from_credentials: true,
+                credential: false,
+                component: b"fixture",
+                recipes: std::collections::BTreeMap::from([(id.to_owned(), recipe)]),
+            },
+        )
+        .await
+        .unwrap();
+        plugins::activate(
+            &pool,
+            tenant,
+            plugins::Activation {
+                package: "any",
+                version: "1.0.0",
+                enabled: true,
+                hosts: &[],
+                credential: false,
+                approved_types: &[id.to_owned()],
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let types = api
+            .list_credential_types(req(pb::ListCredentialTypesRequest {}, &p))
+            .await
+            .unwrap()
+            .into_inner()
+            .types;
+        let ty = types.iter().find(|t| t.r#type == id).unwrap();
+        assert!(ty.plugin_any_host && !ty.unavailable);
+        let create = |origin: &str| {
+            req(
+                pb::CreateCredentialRequest {
+                    r#type: id.into(),
+                    name: origin.into(),
+                    fields: HashMap::from([
+                        ("origin".into(), origin.into()),
+                        ("token".into(), "sentinel".into()),
+                    ]),
+                    ..Default::default()
+                },
+                &p,
+            )
+        };
+        for origin in ["https://shop-a.example.com", "https://shop-b.example.de"] {
+            let saved = api
+                .create_credential(create(origin))
+                .await
+                .unwrap()
+                .into_inner()
+                .credential
+                .unwrap();
+            assert_eq!(
+                saved.public_meta.get("origin").map(String::as_str),
+                Some(origin)
+            );
+        }
+        for bad in [
+            "http://shop.example",
+            "https://shop.example:8443",
+            "https://shop.example/rest",
+        ] {
+            assert!(api.create_credential(create(bad)).await.is_err(), "{bad}");
+        }
     }
 
     #[sqlx::test(migrator = "wormation_db::MIGRATOR")]

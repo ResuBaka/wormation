@@ -31,7 +31,8 @@ const approvedTypes = ref<string[]>([])
 const newHost = ref('')
 function approvedOrigin(origin: string) {
   // An empty origin means each credential supplies one on an approved host.
-  return origin ? hosts.value.some(host => origin === `https://${host}`) : hosts.value.length > 0
+  if (origin) return hosts.value.some(host => origin === `https://${host}`)
+  return hosts.value.length > 0 || Boolean(editing.value?.hostsFromCredentials)
 }
 const hostChoices = computed(() => {
   const plugin = editing.value
@@ -321,7 +322,7 @@ async function remove(plugin: PluginVersion) {
           Hidden from the node palette. Choose <strong>Manage capabilities → Enable</strong> to add this version.
         </p>
         <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground sm:ml-[3.25rem]">
-          <span class="inline-flex items-center gap-1.5"><Globe class="size-4" />{{ plugin.tenantHosts ? `Approved hosts: ${plugin.approvedHosts.length}` : plugin.requestedHosts.length ? `Approved hosts: ${plugin.approvedHosts.length}/${plugin.requestedHosts.length}` : 'No network access' }}</span>
+          <span class="inline-flex items-center gap-1.5"><Globe class="size-4" />{{ plugin.hostsFromCredentials && !plugin.approvedHosts.length ? 'Hosts from credentials' : plugin.tenantHosts ? `Approved hosts: ${plugin.approvedHosts.length}` : plugin.requestedHosts.length ? `Approved hosts: ${plugin.approvedHosts.length}/${plugin.requestedHosts.length}` : 'No network access' }}</span>
           <span
             v-if="plugin.requestsCredential"
             class="inline-flex items-center gap-1.5"
@@ -454,7 +455,7 @@ async function remove(plugin: PluginVersion) {
           <legend class="font-semibold">
             Plugin credentials
           </legend>
-          <p>Approve the host first. Each version needs its own credentials.</p>
+          <p>{{ editing.hostsFromCredentials ? 'Each credential sets its own Service URL.' : 'Approve the host first.' }} Each version needs its own credentials.</p>
           <label
             v-for="request in editing.credentialRequests"
             :key="request.id"
@@ -468,7 +469,9 @@ async function remove(plugin: PluginVersion) {
             >
             <span class="min-w-0 break-words">
               <strong>{{ request.label }}</strong> · {{ request.strategy }}<br>
-              {{ request.origin || 'Service URL entered per credential, on an approved host' }}<br>
+              {{ request.origin || (editing.hostsFromCredentials
+                ? 'Service URL entered per credential: any public HTTPS URL, which the plugin may call when that credential is selected'
+                : 'Service URL entered per credential, on an approved host') }}<br>
               {{ request.fields.join(', ') }}<br>
               {{ request.bindings.join('; ') }}<br>
               {{ request.testPath ? `Test: GET ${request.testPath}` : 'No connection test' }}

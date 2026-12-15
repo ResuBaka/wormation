@@ -41,6 +41,10 @@ pub struct Manifest {
     /// signed bytes when false so existing signatures stay valid.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tenant_hosts: bool,
+    /// Credentials of origin-less types may point to any public HTTPS
+    /// origin, and the plugin may call the origin of the selected credential.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hosts_from_credentials: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credential_types: Vec<Definition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -165,13 +169,24 @@ impl Manifest {
         );
         let mut ids = HashSet::new();
         for d in &self.credential_types {
-            d.validate(&self.hosts, self.tenant_hosts)
-                .map_err(anyhow::Error::msg)?;
+            d.validate(
+                &self.hosts,
+                self.tenant_hosts || self.hosts_from_credentials,
+            )
+            .map_err(anyhow::Error::msg)?;
             ensure!(
                 ids.insert(&d.id) && self.credential_bindings.iter().any(|b| b.local_id == d.id),
                 "duplicate or unbound credential type"
             );
         }
+        ensure!(
+            !self.hosts_from_credentials
+                || self
+                    .credential_types
+                    .iter()
+                    .any(Definition::credential_origin),
+            "hosts_from_credentials needs a credential type without origin"
+        );
         let mut bound = HashSet::new();
         for b in &self.credential_bindings {
             ensure!(
@@ -288,6 +303,20 @@ kinds = ["shop.api"]
     }))
     .unwrap();
     generic.validate().unwrap();
+
+    let mut open = m;
+    open.credential_types[0].origin = None;
+    open.tenant_hosts = false;
+    open.hosts_from_credentials = true;
+    open.validate().unwrap();
+    assert!(
+        serde_json::to_string(&open)
+            .unwrap()
+            .contains(r#""hosts_from_credentials":true"#)
+    );
+    open.credential_types[0].origin = Some("https://shop.example".into());
+    open.hosts.insert("shop.example".into());
+    assert!(open.validate().is_err(), "needs an origin-less type");
 
     for host in ["shop.example", "10.0.0.1", "xn--bcher-kva.example"] {
         assert!(valid_host(host), "{host}");
@@ -563,8 +592,11 @@ fn bind_credential(
                 .find(|b| b.kinds.iter().any(|k| k == guest_kind))?;
             Some((id, &recipe.definition, binding.required))
         })?;
-    let approved =
-        version.approved_types.contains(id) && definition.granted(&version.approved_hosts);
+    let approved = version.approved_types.contains(id)
+        && definition.granted(wormation_credentials::plugin::Destinations {
+            hosts: &version.approved_hosts,
+            from_credentials: version.hosts_from_credentials,
+        });
     descriptor.credentials = if required {
         &[CredentialField {
             field: "credential",
@@ -582,6 +614,7 @@ fn bind_credential(
         "type": id, "package": version.package, "version": version.version,
         "origin": definition.origin.clone().unwrap_or_default(),
         "hosts": if definition.credential_origin() { version.approved_hosts.clone() } else { Vec::new() },
+        "anyHost": definition.credential_origin() && version.hosts_from_credentials,
         "approved": approved, "required": required
     });
     if let Some(fields) = descriptor.config_schema["fields"].as_array_mut() {

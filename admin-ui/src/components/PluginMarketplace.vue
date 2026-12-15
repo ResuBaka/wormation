@@ -565,7 +565,8 @@ function install(previewId: string) {
         </p>
         <p>
           Exports: {{ preview.kinds.join(', ') }}<br>Hosts: {{ preview.requestedHosts.join(', ') || (preview.tenantHosts ? 'None requested' : 'None') }}
-          <span v-if="preview.tenantHosts">· Administrator-approved hosts allowed</span> ·
+          <span v-if="preview.tenantHosts">· Administrator-approved hosts allowed</span>
+          <span v-if="preview.hostsFromCredentials">· Hosts from credentials</span> ·
           Generic HTTP credential: {{ preview.requestsCredential ? 'Requested' : 'None' }}
         </p>
         <p

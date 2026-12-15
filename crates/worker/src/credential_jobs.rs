@@ -190,8 +190,8 @@ async fn run_connection_test(
                 .await
                 .map_err(|_| "could not check plugin grant")?
                 .ok_or("plugin credential unavailable")?;
-        let definition = grant.recipe.definition;
-        let origin = definition.destination(credential, &grant.approved_hosts)?;
+        let definition = &grant.recipe.definition;
+        let origin = definition.destination(credential, grant.destinations())?;
         let path = definition
             .test_path
             .as_deref()
@@ -209,7 +209,7 @@ async fn run_connection_test(
         }
         apply_http_credential(
             &mut request,
-            &definition.http(credential, &grant.approved_hosts)?,
+            &definition.http(credential, grant.destinations())?,
         )?;
         let status = client
             .execute(request)

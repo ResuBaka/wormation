@@ -386,6 +386,12 @@ access. A tenant administrator approves hosts under *Manage capabilities*.
 self-hosted shop. A tenant administrator can then approve exact host names that are
 not in `hosts` (up to 32 in total). See <<tenant-hosts>>. Defaults to `false`.
 
+|`hosts_from_credentials`
+|no
+|Set to `true` to let each credential of a type without `origin` point to any public
+HTTPS origin. The plugin may then call the origin of the credential selected on the
+node. No host list is needed. See <<hosts-from-credentials>>. Defaults to `false`.
+
 |`http_credential`
 |no
 |Set to `true` to request use of a saved HTTP credential. Requires at least one requested
@@ -478,18 +484,43 @@ fields = [
 auth = { kind = "basic", username = "user", password = "password" }
 ----
 
-[#tenant-hosts]
-=== Destinations chosen by the administrator
+[#configurable-destinations]
+=== Destinations that depend on the installation
 
-A plugin for self-hosted software cannot name its destination when it is published.
-Set `tenant_hosts = true` and omit `origin` from the credential type:
+A plugin for self-hosted software, such as a shop system, cannot name its
+destination when it is published. Two manifest options solve this; a package can
+set either or both:
+
+[cols="1,2,2",options="header"]
+|===
+|Option |Where the destination comes from |Use it when
+
+|`hosts_from_credentials = true`
+|Each credential stores a *Service URL*, which can be any public HTTPS origin.
+On each run the plugin may call the URL of the credential selected on the node.
+|Every request goes to the service the credential belongs to, for example one
+shop per credential. Nothing to approve per host.
+
+|`tenant_hosts = true`
+|The administrator lists exact host names under *Manage capabilities*. The plugin
+may call all of them, with or without a credential.
+|The plugin needs fixed, known hosts besides or instead of a credential, or the
+administrator wants to restrict credentials to a list of hosts.
+|===
+
+Both options need a credential type without `origin` for credential-supplied
+URLs. A credential type with a fixed `origin` still requires that exact host in
+`hosts`. `origin` is reserved as a credential field name.
+
+[#hosts-from-credentials]
+==== Destinations from credentials
 
 [source,toml]
 ----
 id = "shop"
 version = "1.0.0"
 kinds = ["shop.api"]
-tenant_hosts = true
+hosts_from_credentials = true
 
 [[credential_types]]
 id = "token"
@@ -503,21 +534,33 @@ type = "token"
 kinds = ["shop.api"]
 ----
 
-Under *Manage capabilities* the administrator adds the exact host names the
-plugin may call, such as `shop.example.com`, then approves the credential type.
-Each credential stores its own *Service URL*: an `https://` origin on one of the
-approved hosts, without port or path. One package then serves several
-installations, each with its own credential. The worker checks the origin against
-the current approval on every use: removing a host blocks credentials that point
-to it, and an authenticated request to any other origin fails. To move a
-credential to another host, create a new one. Private networks stay blocked and
-redirects are not followed. `origin` is reserved as a credential field name.
+The administrator approves the credential type under *Manage capabilities*; no
+host list is involved. Users then create one credential per service, for example
+*Service URL* `https://shop-a.example.com` and its token, and select it on the
+node. During that run the plugin may call `shop-a.example.com` in addition to any
+approved hosts, and the worker applies the token only there. The plugin cannot
+reach the URLs of other credentials or any other server, so it cannot send the
+items it processes elsewhere.
 
-A credential type without `origin` needs `hosts` or `tenant_hosts`. A type with a
-fixed `origin` still requires that exact host in `hosts`, also with `tenant_hosts`.
-`tenant_hosts` works with `http_credential` too, for example for OAuth 2 client
-credentials, whose origin is part of the generic HTTP credential. Hosts entered by
-the administrator need Wormation v0.18.0 or later on the packer, servers and workers.
+The *Service URL* must be an `https://` origin without port, path, query or user
+information. Private networks stay blocked when a request is sent, and redirects
+are not followed. To move a credential to another service, create a new one.
+Without a selected credential, for example on an optional binding, the plugin can
+reach only approved hosts.
+
+[#tenant-hosts]
+==== Hosts approved by the administrator
+
+Replace `hosts_from_credentials = true` with `tenant_hosts = true` in the example
+above. Under *Manage capabilities* the administrator adds the exact host names the
+plugin may call, such as `shop.example.com`, then approves the credential type.
+Each *Service URL* must be on one of the approved hosts. The worker checks it
+against the current approval on every use: removing a host blocks credentials that
+point to it. `tenant_hosts` also works with `http_credential`, for example for
+OAuth 2 client credentials, whose origin is part of the generic HTTP credential.
+
+`tenant_hosts` needs Wormation v0.18.0 or later, `hosts_from_credentials`
+v0.19.0 or later, on the packer, servers and workers.
 
 The optional `test_path` is an absolute path on that origin without a query,
 fragment, escapes or traversal. The worker performs a GET only when requested.

@@ -185,7 +185,14 @@ mod tests {
                 .unwrap();
             let hosts = ["api.example.org".to_owned()];
             let origin = d.origin.clone().unwrap();
-            let (public, secrets) = d.split(input, true, &Default::default(), &hosts).unwrap();
+            let (public, secrets) = d
+                .split(
+                    input,
+                    true,
+                    &Default::default(),
+                    wormation_credentials::plugin::Destinations::hosts(&hosts),
+                )
+                .unwrap();
             assert!(!public.contains_key("key"));
             let c = d
                 .http(
@@ -194,7 +201,7 @@ mod tests {
                         public,
                         secrets,
                     },
-                    &hosts,
+                    wormation_credentials::plugin::Destinations::hosts(&hosts),
                 )
                 .unwrap();
             let mut req = Client::new().get(&origin).build().unwrap();

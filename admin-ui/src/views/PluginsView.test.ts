@@ -118,6 +118,36 @@ it('lets the administrator add hosts for a credential type without a fixed origi
   }
 })
 
+it('approves a credential type with hosts from credentials without any host', async () => {
+  const plugin = create(PluginVersionSchema, {
+    package: 'any', version: '1.0.0', hostsFromCredentials: true,
+    credentialRequests: [{ id: 'plugin:any', label: 'Shop token', origin: '', strategy: 'Bearer', bindings: ['shop.api (required)'] }],
+  })
+  vi.mocked(pluginClient.listPlugins).mockResolvedValue(create(ListPluginsResponseSchema, { plugins: [plugin] }))
+  vi.mocked(pluginClient.setPluginActivation).mockClear()
+  const view = mount(PluginsView, {
+    attachTo: document.body,
+    global: { plugins: [createPinia()], stubs: { PluginMarketplace: true } },
+  })
+  try {
+    await flushPromises()
+    view.getComponent({ name: 'PluginMarketplace' }).vm.$emit('installed', plugin)
+    await flushPromises()
+    expect(document.body.textContent).toContain('any public HTTPS URL')
+    const type = document.querySelector<HTMLInputElement>('[role="dialog"] input[value="plugin:any"]')
+    expect(type?.disabled).toBe(false)
+    type?.click()
+    await flushPromises()
+    Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent.trim() === 'Enable')?.click()
+    await flushPromises()
+    expect(pluginClient.setPluginActivation).toHaveBeenCalledWith({
+      package: 'any', version: '1.0.0', enabled: true, hosts: [], allowCredential: false, approvedTypes: ['plugin:any'],
+    })
+  } finally {
+    view.unmount()
+  }
+})
+
 it('shows short exports for disabled versions and matches palette metadata by exact pin', async () => {
   const digest = 'a'.repeat(64)
   const pin = (kind: string, version: string) => `tenantpkg.demo.${kind}@${version}:${digest}`

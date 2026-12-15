@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Tenant plugins can take their destinations from credentials. With `hosts_from_credentials = true`, a plugin credential type without a fixed `origin` accepts any public HTTPS Service URL, and the plugin may call the URL of the credential selected on the node. Connect one marketplace package to any number of self-hosted services without approving each host.
+
 ## [0.18.0] - 2026-12-15
 
 ### Added

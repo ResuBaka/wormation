@@ -80,6 +80,7 @@ fn to_pb(version: plugins::Version) -> pb::PluginVersion {
         allow_credential: version.allow_credential,
         enabled: version.enabled,
         tenant_hosts: version.tenant_hosts,
+        hosts_from_credentials: version.hosts_from_credentials,
     }
 }
 
@@ -269,6 +270,7 @@ fn preview(value: &Value) -> Result<pb::PluginVersion, Status> {
         requested_hosts: serde_json::from_value(package["hosts"].clone()).map_err(|_| missing())?,
         requests_credential: package["credential"] == true,
         tenant_hosts: package["tenant_hosts"] == true,
+        hosts_from_credentials: package["hosts_from_credentials"] == true,
         origin: Some(origin(value)),
         ..Default::default()
     })

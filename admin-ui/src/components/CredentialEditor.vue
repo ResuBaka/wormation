@@ -726,8 +726,13 @@ async function submit() {
           </template>
           <template v-else>
             Plugin {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to the
-            <strong>Service URL</strong> of this credential. Approved hosts:
-            <strong>{{ selected.pluginHosts.join(', ') || 'none' }}</strong>.
+            <strong>Service URL</strong> of this credential.
+            <template v-if="selected.pluginAnyHost">
+              Any public HTTPS URL is accepted.
+            </template>
+            <template v-else>
+              Approved hosts: <strong>{{ selected.pluginHosts.join(', ') || 'none' }}</strong>.
+            </template>
           </template>
           <span v-if="selected.unavailable">Enable and approve this type in Manage capabilities to edit it.</span>
         </p>

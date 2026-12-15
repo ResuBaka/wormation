@@ -448,6 +448,9 @@ impl Node for ComponentNode {
         let descriptor = self.descriptor.clone();
         let guest_kind = self.guest_kind.clone();
         self.check_config(ctx.config).map_err(NodeError::Config)?;
+        // With `hosts_from_credentials`, the selected credential's host joins
+        // the approved hosts for this execution only.
+        let mut credential_host = None;
         let credential = if self.credential || self.binding.is_some() {
             match ctx
                 .config
@@ -487,8 +490,15 @@ impl Node for ComponentNode {
                         resolved = grant
                             .recipe
                             .definition
-                            .http(&resolved, &grant.approved_hosts)
+                            .http(&resolved, grant.destinations())
                             .map_err(NodeError::Config)?;
+                        if grant.hosts_from_credentials {
+                            credential_host = resolved
+                                .public
+                                .get("origin")
+                                .and_then(|origin| origin.strip_prefix("https://"))
+                                .map(str::to_owned);
+                        }
                     } else if !wormation_nodes::HTTP_CREDENTIALS.contains(&resolved.kind.as_str()) {
                         return Err(NodeError::Config("incompatible HTTP credential".into()));
                     }
@@ -505,7 +515,10 @@ impl Node for ComponentNode {
             run_id: ctx.run.run_id.to_owned(),
             cancel: ctx.cancellation,
             network: runtime.http.clone(),
-            hosts: self.hosts.clone(),
+            hosts: match credential_host {
+                Some(host) => Arc::new(self.hosts.iter().cloned().chain([host]).collect()),
+                None => self.hosts.clone(),
+            },
             credential,
             runtime: tokio::runtime::Handle::current(),
         };

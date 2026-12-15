@@ -59,19 +59,29 @@ fn reject_ambiguous_destinations_and_untrusted_fields() {
     let allowed = BTreeSet::from(["example.org".into()]);
     d.validate(&allowed, false).unwrap();
     assert!(
-        d.split(PublicMeta::new(), true, &ExternalFields::new(), &[])
-            .is_err()
+        d.split(
+            PublicMeta::new(),
+            true,
+            &ExternalFields::new(),
+            Destinations::hosts(&[])
+        )
+        .is_err()
     );
     assert!(
-        d.split(PublicMeta::new(), false, &ExternalFields::new(), &[])
-            .is_ok()
+        d.split(
+            PublicMeta::new(),
+            false,
+            &ExternalFields::new(),
+            Destinations::hosts(&[])
+        )
+        .is_ok()
     );
     assert!(
         d.split(
             PublicMeta::from([("key".into(), "x".into())]),
             true,
             &ExternalFields::from([("key".into(), "alias".into())]),
-            &[]
+            Destinations::hosts(&[])
         )
         .is_err()
     );
@@ -127,9 +137,27 @@ fn label(s: &str) -> bool {
 /// Public metadata key holding a credential-supplied origin.
 pub const ORIGIN_FIELD: &str = "origin";
 
-/// The origin `https://<host>` for an approved host, or `None` when `value`
-/// is not exactly such an origin (no port, path, query, fragment or userinfo).
-pub fn approved_origin(value: &str, hosts: &[String]) -> Option<String> {
+/// Where credentials of a plugin version may point: its approved hosts and,
+/// with `hosts_from_credentials`, any public HTTPS origin.
+#[derive(Clone, Copy, Debug)]
+pub struct Destinations<'a> {
+    pub hosts: &'a [String],
+    pub from_credentials: bool,
+}
+
+impl<'a> Destinations<'a> {
+    pub fn hosts(hosts: &'a [String]) -> Self {
+        Self {
+            hosts,
+            from_credentials: false,
+        }
+    }
+}
+
+/// The normalized origin `https://<host>` when `value` is exactly such an
+/// origin (no port, path, query, fragment or userinfo) on an allowed host.
+/// Private networks are rejected again when a request is sent.
+pub fn approved_origin(value: &str, destinations: Destinations) -> Option<String> {
     let url = url::Url::parse(value.trim()).ok()?;
     let host = url.host_str()?;
     let origin = url.origin().ascii_serialization();
@@ -144,7 +172,7 @@ pub fn approved_origin(value: &str, hosts: &[String]) -> Option<String> {
             .trim()
             .trim_end_matches('/')
             .eq_ignore_ascii_case(&origin)
-        && hosts.iter().any(|h| h == host))
+        && (destinations.from_credentials || destinations.hosts.iter().any(|h| h == host)))
     .then_some(origin)
 }
 
@@ -159,38 +187,35 @@ impl Definition {
         self.origin.is_none()
     }
 
-    /// Whether this type can be used with the version's current host grant.
-    pub fn granted(&self, approved_hosts: &[String]) -> bool {
+    /// Whether this type can be used with the version's current grant.
+    pub fn granted(&self, destinations: Destinations) -> bool {
         match self.host() {
-            Some(host) => approved_hosts.iter().any(|h| h == host),
-            None => !approved_hosts.is_empty(),
+            Some(host) => destinations.hosts.iter().any(|h| h == host),
+            None => destinations.from_credentials || !destinations.hosts.is_empty(),
         }
     }
 
-    /// The destination of a stored credential under the current host grant.
+    /// The destination of a stored credential under the current grant.
     pub fn destination(
         &self,
         source: &Resolved,
-        approved_hosts: &[String],
+        destinations: Destinations,
     ) -> Result<String, String> {
         match &self.origin {
-            Some(origin) if self.granted(approved_hosts) => Ok(origin.clone()),
+            Some(origin) if self.granted(destinations) => Ok(origin.clone()),
             Some(_) => Err("plugin credential host is not approved".into()),
             None => source
                 .public
                 .get(ORIGIN_FIELD)
-                .and_then(|origin| approved_origin(origin, approved_hosts))
+                .and_then(|origin| approved_origin(origin, destinations))
                 .ok_or_else(|| "plugin credential origin is not an approved host".into()),
         }
     }
 
-    /// `hosts` are the requested hosts; `tenant_hosts` allows hosts approved
-    /// by the administrator.
-    pub fn validate(
-        &self,
-        hosts: &BTreeSet<String>,
-        tenant_hosts: bool,
-    ) -> Result<(), &'static str> {
+    /// `hosts` are the requested hosts; `open` is set when the administrator
+    /// approves hosts (`tenant_hosts`) or credentials supply them
+    /// (`hosts_from_credentials`).
+    pub fn validate(&self, hosts: &BTreeSet<String>, open: bool) -> Result<(), &'static str> {
         if !identifier(&self.id) || !label(&self.label) {
             return Err("use a valid credential id, label and exact requested HTTPS origin");
         }
@@ -209,9 +234,9 @@ impl Definition {
                 url
             }
             None => {
-                if hosts.is_empty() && !tenant_hosts {
+                if hosts.is_empty() && !open {
                     return Err(
-                        "a credential type without origin needs requested hosts or tenant_hosts",
+                        "a credential type without origin needs hosts, tenant_hosts or hosts_from_credentials",
                     );
                 }
                 url::Url::parse("https://destination.invalid").expect("static URL")
@@ -287,19 +312,19 @@ impl Definition {
         Ok(())
     }
 
-    /// Splits editor input. `approved_hosts` are the version's current host
+    /// Splits editor input. `destinations` are the version's current host
     /// grant, used for a credential-supplied origin.
     pub fn split(
         &self,
         mut fields: PublicMeta,
         creating: bool,
         external: &ExternalFields,
-        approved_hosts: &[String],
+        destinations: Destinations,
     ) -> Result<(PublicMeta, SecretFields), Error> {
         let origin = if self.credential_origin() {
             match fields.remove(ORIGIN_FIELD) {
                 Some(value) => Some(
-                    approved_origin(&value, approved_hosts).ok_or(Error::UnapprovedPluginOrigin)?,
+                    approved_origin(&value, destinations).ok_or(Error::UnapprovedPluginOrigin)?,
                 ),
                 None if creating => return Err(Error::RequiredField("origin")),
                 None => None,
@@ -368,9 +393,9 @@ impl Definition {
     }
 
     /// Convert only after the caller has checked the exact granted type.
-    /// `approved_hosts` is the version's current host grant.
-    pub fn http(&self, source: &Resolved, approved_hosts: &[String]) -> Result<Resolved, String> {
-        let origin = self.destination(source, approved_hosts)?;
+    /// `destinations` is the version's current grant.
+    pub fn http(&self, source: &Resolved, destinations: Destinations) -> Result<Resolved, String> {
+        let origin = self.destination(source, destinations)?;
         let mut public = PublicMeta::from([("origin".into(), origin)]);
         let (kind, key, source_key) = match &self.auth {
             Auth::Bearer { token } => ("httpBearer", "token", token),
@@ -433,7 +458,7 @@ fn credential_supplied_origins_follow_the_host_grant() {
             input("https://Shop.Example/"),
             true,
             &ExternalFields::new(),
-            &hosts,
+            Destinations::hosts(&hosts),
         )
         .unwrap();
     assert_eq!(
@@ -450,21 +475,36 @@ fn credential_supplied_origins_follow_the_host_grant() {
         "shop.example",
     ] {
         assert_eq!(
-            d.split(input(bad), true, &ExternalFields::new(), &hosts)
-                .err(),
+            d.split(
+                input(bad),
+                true,
+                &ExternalFields::new(),
+                Destinations::hosts(&hosts)
+            )
+            .err(),
             Some(Error::UnapprovedPluginOrigin),
             "{bad}"
         );
     }
     let only_token = PublicMeta::from([("token".into(), "secret".into())]);
     assert_eq!(
-        d.split(only_token.clone(), true, &ExternalFields::new(), &hosts)
-            .err(),
+        d.split(
+            only_token.clone(),
+            true,
+            &ExternalFields::new(),
+            Destinations::hosts(&hosts)
+        )
+        .err(),
         Some(Error::RequiredField("origin"))
     );
     assert!(
-        d.split(only_token, false, &ExternalFields::new(), &hosts)
-            .is_ok()
+        d.split(
+            only_token,
+            false,
+            &ExternalFields::new(),
+            Destinations::hosts(&hosts)
+        )
+        .is_ok()
     );
 
     let resolved = Resolved {
@@ -472,16 +512,17 @@ fn credential_supplied_origins_follow_the_host_grant() {
         public,
         secrets,
     };
-    let http = d.http(&resolved, &hosts).unwrap();
+    let http = d.http(&resolved, Destinations::hosts(&hosts)).unwrap();
     assert_eq!(
         http.public.get("origin").map(String::as_str),
         Some("https://shop.example")
     );
     assert!(
-        d.http(&resolved, &["b.example".into()]).is_err(),
+        d.http(&resolved, Destinations::hosts(&["b.example".into()]))
+            .is_err(),
         "revoked host"
     );
-    assert!(!d.granted(&[]));
+    assert!(!d.granted(Destinations::hosts(&[])));
 
     let mut fixed = d.clone();
     fixed.origin = Some("https://shop.example".into());
@@ -495,9 +536,61 @@ fn credential_supplied_origins_follow_the_host_grant() {
                 input("https://shop.example"),
                 true,
                 &ExternalFields::new(),
-                &hosts
+                Destinations::hosts(&hosts)
             )
             .is_err()
     );
-    assert!(fixed.granted(&hosts) && !fixed.granted(&["b.example".into()]));
+    assert!(
+        fixed.granted(Destinations::hosts(&hosts))
+            && !fixed.granted(Destinations::hosts(&["b.example".into()]))
+    );
+
+    // hosts_from_credentials: any public https origin, still exact and normalized.
+    let open = Destinations {
+        hosts: &[],
+        from_credentials: true,
+    };
+    assert!(d.granted(open));
+    let (public, secrets) = d
+        .split(
+            input("https://Any-Shop.example.net/"),
+            true,
+            &ExternalFields::new(),
+            open,
+        )
+        .unwrap();
+    assert_eq!(
+        public.get("origin").map(String::as_str),
+        Some("https://any-shop.example.net")
+    );
+    for bad in [
+        "http://any.example",
+        "https://any.example:8443",
+        "https://any.example/x",
+        "https://u@any.example",
+    ] {
+        assert!(
+            d.split(input(bad), true, &ExternalFields::new(), open)
+                .is_err(),
+            "{bad}"
+        );
+    }
+    let resolved = Resolved {
+        kind: "plugin:x".into(),
+        public,
+        secrets,
+    };
+    assert_eq!(
+        d.http(&resolved, open)
+            .unwrap()
+            .public
+            .get("origin")
+            .map(String::as_str),
+        Some("https://any-shop.example.net")
+    );
+    assert!(
+        d.http(&resolved, Destinations::hosts(&[])).is_err(),
+        "grant withdrawn"
+    );
+    assert!(!fixed.granted(open), "fixed origins still need their host");
 }

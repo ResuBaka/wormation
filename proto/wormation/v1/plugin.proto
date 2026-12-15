@@ -33,6 +33,8 @@ message PluginVersion {
   repeated string approved_types = 12;
   // The administrator may approve hosts beyond requested_hosts.
   bool tenant_hosts = 13;
+  // Credentials of origin-less types may point to any public HTTPS origin.
+  bool hosts_from_credentials = 14;
 }
 
 message PluginCredentialRequest {

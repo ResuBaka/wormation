@@ -57,7 +57,8 @@ impl Package {
             "signed":self.signed,"kinds":self.prepared.qualified_kinds,"hosts":self.hosts,
             "recipes":self.prepared.manifest.recipes(&self.prepared.digest),
             "credential":self.prepared.manifest.http_credential,
-            "tenant_hosts":self.prepared.manifest.tenant_hosts})
+            "tenant_hosts":self.prepared.manifest.tenant_hosts,
+            "hosts_from_credentials":self.prepared.manifest.hosts_from_credentials})
     }
 
     pub fn upload(&self) -> plugins::Upload<'_> {
@@ -69,6 +70,7 @@ impl Package {
             kinds: &self.prepared.qualified_kinds,
             hosts: &self.hosts,
             tenant_hosts: self.prepared.manifest.tenant_hosts,
+            hosts_from_credentials: self.prepared.manifest.hosts_from_credentials,
             credential: self.prepared.manifest.http_credential,
             component: &self.component,
         }

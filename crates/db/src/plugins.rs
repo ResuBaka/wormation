@@ -21,18 +21,21 @@ pub struct Version {
     pub enabled: bool,
     /// Administrators may approve hosts beyond `requested_hosts`.
     pub tenant_hosts: bool,
+    /// Credentials of origin-less types may point to any public origin.
+    pub hosts_from_credentials: bool,
 }
 
 macro_rules! columns {
     () => {
         "package, version, digest, kinds, requested_hosts, approved_hosts,
          requests_credential, allow_credential, enabled, provenance, credential_recipes, approved_types,
-         tenant_hosts"
+         tenant_hosts, hosts_from_credentials"
     };
 }
 
 /// SQL condition on a recipe `r.value` and a host array: a fixed origin must be
-/// on an approved host; a credential-supplied origin needs at least one host.
+/// on an approved host; a credential-supplied origin needs at least one host,
+/// unless the version takes its hosts from credentials.
 macro_rules! granted_origin {
     ($hosts:literal) => {
         concat!(
@@ -42,7 +45,7 @@ macro_rules! granted_origin {
             ") h)
                ELSE cardinality(",
             $hosts,
-            ") > 0 END)"
+            ") > 0 OR hosts_from_credentials END)"
         )
     };
 }
@@ -85,6 +88,7 @@ pub struct Upload<'a> {
     pub kinds: &'a [String],
     pub hosts: &'a [String],
     pub tenant_hosts: bool,
+    pub hosts_from_credentials: bool,
     pub credential: bool,
     pub component: &'a [u8],
 }
@@ -143,8 +147,9 @@ async fn upload_in(
     }
     let installed = sqlx::query_as(concat!(
         "INSERT INTO plugin_versions (tenant_id, package, version, digest, kinds,
-                 requested_hosts, requests_credential, component, credential_recipes, tenant_hosts)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ",
+                 requested_hosts, requests_credential, component, credential_recipes, tenant_hosts,
+                 hosts_from_credentials)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ",
         columns!()
     ))
     .bind(tenant)
@@ -157,6 +162,7 @@ async fn upload_in(
     .bind(manifest.component)
     .bind(sqlx::types::Json(manifest.recipes))
     .bind(manifest.tenant_hosts)
+    .bind(manifest.hosts_from_credentials)
     .fetch_one(&mut *tx)
     .await?;
     Ok(UploadResult::Installed(Box::new(installed)))
@@ -214,11 +220,21 @@ pub async fn delete(pool: &PgPool, tenant: Uuid, package: &str, version: &str) -
 pub struct Grant {
     pub recipe: Recipe,
     pub approved_hosts: Vec<String>,
+    pub hosts_from_credentials: bool,
+}
+
+impl Grant {
+    pub fn destinations(&self) -> wormation_credentials::plugin::Destinations<'_> {
+        wormation_credentials::plugin::Destinations {
+            hosts: &self.approved_hosts,
+            from_credentials: self.hosts_from_credentials,
+        }
+    }
 }
 
 pub async fn granted_recipe(pool: &PgPool, tenant: Uuid, id: &str) -> Result<Option<Grant>> {
-    let row: Option<(sqlx::types::Json<Recipe>, Vec<String>)> = sqlx::query_as(concat!(
-        "SELECT r.value, approved_hosts FROM plugin_versions,
+    let row: Option<(sqlx::types::Json<Recipe>, Vec<String>, bool)> = sqlx::query_as(concat!(
+        "SELECT r.value, approved_hosts, hosts_from_credentials FROM plugin_versions,
                 LATERAL (SELECT credential_recipes -> $2::text AS value) r
          WHERE tenant_id=$1 AND enabled AND $2 = ANY(approved_types) AND ",
         granted_origin!("approved_hosts")
@@ -227,8 +243,11 @@ pub async fn granted_recipe(pool: &PgPool, tenant: Uuid, id: &str) -> Result<Opt
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    Ok(row.map(|(recipe, approved_hosts)| Grant {
-        recipe: recipe.0,
-        approved_hosts,
-    }))
+    Ok(
+        row.map(|(recipe, approved_hosts, hosts_from_credentials)| Grant {
+            recipe: recipe.0,
+            approved_hosts,
+            hosts_from_credentials,
+        }),
+    )
 }

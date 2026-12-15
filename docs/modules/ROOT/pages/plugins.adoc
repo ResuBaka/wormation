@@ -6,11 +6,17 @@ copyable build and release commands, and public and private distribution instruc
 This reference covers the component interface, language templates, and installation options.
 
 A plugin is a WebAssembly component implementing the `plugin` world in
-`crates/plugin-sdk/wit/node.wit` (`rustmation:node@0.2.0`, retained for compatibility
-with existing components). A component can export
+`crates/plugin-sdk/wit/node.wit` (`wormation:node@0.2.0`). A component can export
 several node types. A node declares its editor fields, input and output ports, and
 whether output ports depend on config. Execution receives JSON items by port and
 can return output items or suspend the run until an RFC 3339 timestamp.
+
+Existing binaries built against `rustmation:node@0.2.0` still run on the new host.
+Upgrade servers, workers and local packaging tools before deploying new components.
+When rebuilding, regenerate bindings from the new WIT and update namespace references
+in Rust (`guest::wormation` and `guest::exports::wormation`), Python
+(`wit.imports.wormation` and `wit.exports.wormation`) or JavaScript
+(`wormation:node/host@0.2.0`). Publish rebuilt packages under a new manifest version.
 
 == Marketplace and private sources
 
@@ -414,7 +420,7 @@ Starting with v0.17.0, a tenant package can request one credential per
 node kind. Directory plugins cannot request saved credentials.
 The host adds the picker and applies authentication to `http-fetch` without
 passing the secret or selection to the component. Keep `credential` out of
-the guest form. The WIT package remains `rustmation:node@0.2.0`.
+the guest form. Credential declarations require no additional WIT imports.
 
 [source,toml]
 ----

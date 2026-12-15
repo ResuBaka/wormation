@@ -1,4 +1,4 @@
-package rustmation:node@0.2.0;
+package wormation:node@0.2.0;
 
 interface types {
     type json = string;

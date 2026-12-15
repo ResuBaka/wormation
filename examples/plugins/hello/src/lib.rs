@@ -5,7 +5,7 @@ mod component {
 
     struct Hello;
 
-    impl guest::exports::rustmation::node::node::Guest for Hello {
+    impl guest::exports::wormation::node::node::Guest for Hello {
         fn descriptors() -> Vec<Descriptor> {
             vec![Descriptor {
                 kind: "example.hello".into(),
@@ -94,8 +94,8 @@ mod component {
                 let url = config["url"]
                     .as_str()
                     .ok_or_else(|| NodeError::Config("missing URL".into()))?;
-                let response = guest::rustmation::node::host::http_fetch(
-                    &guest::rustmation::node::host::HttpRequest {
+                let response = guest::wormation::node::host::http_fetch(
+                    &guest::wormation::node::host::HttpRequest {
                         method: "GET".into(),
                         url: url.into(),
                         headers: vec![],

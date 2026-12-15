@@ -8,7 +8,7 @@ mod component {
 
     struct Code;
 
-    impl guest::exports::rustmation::node::node::Guest for Code {
+    impl guest::exports::wormation::node::node::Guest for Code {
         fn descriptors() -> Vec<Descriptor> {
             vec![Descriptor {
                 kind: "builtin.code".into(),
@@ -149,15 +149,14 @@ mod component {
             .first()
             .and_then(JsValue::as_string)
             .ok_or_else(|| JsNativeError::typ().with_message("fetch needs a URL string"))?;
-        let reply = guest::rustmation::node::host::http_fetch(
-            &guest::rustmation::node::host::HttpRequest {
+        let reply =
+            guest::wormation::node::host::http_fetch(&guest::wormation::node::host::HttpRequest {
                 method: "GET".into(),
                 url: url.to_std_string_escaped(),
                 headers: vec![],
                 body: None,
-            },
-        )
-        .map_err(|message| JsNativeError::error().with_message(message))?;
+            })
+            .map_err(|message| JsNativeError::error().with_message(message))?;
         let body = String::from_utf8(reply.body)
             .map_err(|_| JsNativeError::error().with_message("response is not UTF-8"))?;
         JsValue::from_json(&json!({"status": reply.status, "body": body}), ctx)

@@ -16,7 +16,7 @@ pub mod guest {
         generate_all,
     });
 
-    pub use rustmation::node::types::{Context, Descriptor, NodeError, NodeResult, PortItems};
+    pub use wormation::node::types::{Context, Descriptor, NodeError, NodeResult, PortItems};
 
     pub fn parse_config(ctx: &Context) -> Result<serde_json::Value, NodeError> {
         serde_json::from_str(&ctx.config).map_err(|error| NodeError::Config(error.to_string()))

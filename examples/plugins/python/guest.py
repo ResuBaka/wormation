@@ -1,8 +1,8 @@
 import json
 
 from componentize_py_types import Err
-from wit.exports.rustmation.node_v0_2 import node
-from wit.imports.rustmation.node_v0_2.types import Descriptor, NodeError_Config, NodeResult_Output, PortItems
+from wit.exports.wormation.node_v0_2 import node
+from wit.imports.wormation.node_v0_2.types import Descriptor, NodeError_Config, NodeResult_Output, PortItems
 
 
 @node.guest

@@ -22,6 +22,7 @@ use wormation_nodes::{
     HttpOptions, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
 };
 
+mod bindings;
 pub mod cli;
 mod http;
 pub mod installer;
@@ -32,7 +33,8 @@ wasmtime::component::bindgen!({
     world: "plugin",
 });
 
-use rustmation::node::{host, types};
+use bindings::PreparedPlugin;
+use wormation::node::{host, types};
 
 const TICK: Duration = Duration::from_millis(10);
 const MAX_COMPONENT_BYTES: u64 = 32 * 1024 * 1024;
@@ -195,10 +197,10 @@ impl Runtime {
         let component = Component::from_binary(&self.engine, bytes)
             .map_err(anyhow::Error::from)
             .context("compile component")?;
-        let instance = PluginPre::new(linker.instantiate_pre(&component)?)?;
+        let instance = PreparedPlugin::new(linker, &component)?;
         let mut store = self.metadata_store()?;
         let guest = instance.instantiate(&mut store)?;
-        let descriptors = guest.rustmation_node_node().call_descriptors(&mut store)?;
+        let descriptors = guest.call_descriptors(&mut store)?;
         ensure!(
             (1..=64).contains(&descriptors.len()),
             "declare between 1 and 64 node types"
@@ -260,7 +262,7 @@ impl Runtime {
 }
 
 struct Compiled {
-    instance: PluginPre<Call>,
+    instance: PreparedPlugin,
     descriptors: Vec<NodeDescriptor>,
 }
 
@@ -370,7 +372,7 @@ struct GrantedBinding {
 struct ComponentNode {
     guest_kind: String,
     descriptor: NodeDescriptor,
-    component: PluginPre<Call>,
+    component: PreparedPlugin,
     runtime: Arc<Runtime>,
     hosts: Arc<HashSet<String>>,
     credential: bool,
@@ -429,7 +431,7 @@ impl Node for ComponentNode {
         let ports = || -> Result<Vec<String>> {
             let mut store = self.runtime.metadata_store()?;
             let guest = self.component.instantiate(&mut store)?;
-            let ports = guest.rustmation_node_node().call_output_ports(
+            let ports = guest.call_output_ports(
                 &mut store,
                 &self.guest_kind,
                 &self.guest_config(config),
@@ -534,15 +536,14 @@ impl Node for ComponentNode {
 
 fn execute_component(
     runtime: &Runtime,
-    component: PluginPre<Call>,
+    component: PreparedPlugin,
     call: CallMode,
     descriptor: NodeDescriptor,
     guest_kind: &str,
     context: types::Context,
 ) -> Result<NodeResult, NodeError> {
     let mut store = runtime.metadata_store().map_err(trap)?;
-    let plugin = component.instantiate(&mut store).map_err(trap)?;
-    let guest = plugin.rustmation_node_node();
+    let guest = component.instantiate(&mut store).map_err(trap)?;
     let ports = if descriptor.dynamic_outputs {
         let ports = guest
             .call_output_ports(&mut store, guest_kind, &context.config)

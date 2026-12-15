@@ -3,7 +3,7 @@ use wormation_plugin_sdk::guest::{self, Context, Descriptor, NodeError, NodeResu
 
 struct FormatGreeting;
 
-impl guest::exports::rustmation::node::node::Guest for FormatGreeting {
+impl guest::exports::wormation::node::node::Guest for FormatGreeting {
     fn descriptors() -> Vec<Descriptor> {
         let mut fields = vec![
             json!({"name":"mode", "label":"Greeting mode", "type":"select", "default":"standard",

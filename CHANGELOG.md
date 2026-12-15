@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin SDK now generates bindings for `wormation:node@0.2.0`. Updated hosts also run existing `rustmation:node@0.2.0` components.
+
 ## [0.17.0] - 2026-12-15
 
 ### Added

@@ -70,7 +70,7 @@ use wormation_plugin_sdk::guest::{self, Context, Descriptor, NodeError, NodeResu
 
 struct Greeting;
 
-impl guest::exports::rustmation::node::node::Guest for Greeting {
+impl guest::exports::wormation::node::node::Guest for Greeting {
     fn descriptors() -> Vec<Descriptor> {
         vec![Descriptor {
             kind: "tutorial.greeting".into(),

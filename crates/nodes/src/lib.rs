@@ -437,6 +437,7 @@ impl Registry {
                         | "ai.agent"
                         | wormation_engine::APPROVAL_KIND
                         | wormation_triggers::subflow::EXECUTE_KIND
+                        | wormation_engine::LOOP_KIND
                 )
             {
                 return Err(format!(
@@ -645,6 +646,12 @@ impl NodeCatalog for Registry {
     }
     fn check(&self, kind: &str) -> Result<(), String> {
         self.unavailable(kind).map_or(Ok(()), Err)
+    }
+
+    fn references(&self, node: &wormation_engine::Node) -> Vec<String> {
+        wormation_expr::referenced_nodes(&node.config)
+            .into_iter()
+            .collect()
     }
 
     fn check_config(&self, node: &wormation_engine::Node) -> Result<(), String> {

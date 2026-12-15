@@ -85,6 +85,9 @@ pub struct BatchPosition {
 
 #[derive(sqlx::FromRow)]
 pub struct BatchProgress {
+    pub pending: Vec<Uuid>,
+    pub first_failure: Option<i32>,
+    pub first_error: Option<String>,
     pub enqueued: i32,
     pub succeeded: i32,
     pub failed: i32,
@@ -130,13 +133,16 @@ pub async fn batch_progress(
                  AND node_id = $3 AND attempt = $4
          ), totals AS (
              SELECT count(*)::int AS enqueued,
+                    coalesce(array_agg(child_run_id) FILTER (WHERE status IS NULL), '{}'::uuid[]) AS pending,
+                    min(ordinal) FILTER (WHERE status IN ('failed','cancelled')) AS first_failure,
                    (count(*) FILTER (WHERE status = 'succeeded'))::int AS succeeded,
                    (count(*) FILTER (WHERE status IN ('failed', 'cancelled')))::int AS failed,
                     coalesce(sum(output_bytes), 0) AS output_bytes,
                     min(flow_version) AS flow_version
              FROM batches
          )
-         SELECT totals.*, last.child_run_id AS last_child, last.status AS last_status,
+         SELECT totals.*, (SELECT error FROM batches WHERE ordinal = totals.first_failure) AS first_error,
+                 last.child_run_id AS last_child, last.status AS last_status,
                  last.error AS last_error
          FROM totals LEFT JOIN LATERAL (
              SELECT child_run_id, status, error FROM batches ORDER BY ordinal DESC LIMIT 1
@@ -148,6 +154,91 @@ pub async fn batch_progress(
     .bind(attempt)
     .fetch_one(pool)
     .await?)
+}
+
+pub struct InlineWave<'a> {
+    pub claim: Claim,
+    pub tenant: Uuid,
+    pub node: &'a str,
+    pub attempt: i32,
+    pub offset: i32,
+    pub body: &'a FlowDefinition,
+    pub result_node: &'a str,
+    pub inputs: &'a [Value],
+    pub collect: bool,
+    pub delay_ms: i64,
+    pub deadline: DateTime<Utc>,
+}
+
+/// Inline iterations execute a projection of the claimed snapshot. Never
+/// resolve the live draft, its current grants, or a separately published flow.
+pub async fn dispatch_inline(
+    pool: &PgPool,
+    wave: InlineWave<'_>,
+) -> std::result::Result<(), Error> {
+    let mut tx = pool.begin().await?;
+    let depth: i16 = sqlx::query_scalar(
+        "SELECT depth FROM runs WHERE tenant_id=$1 AND id=$2 AND attempts=$3
+         AND status='running' AND NOT cancel_requested FOR UPDATE",
+    )
+    .bind(wave.tenant)
+    .bind(wave.claim.id)
+    .bind(wave.claim.attempt)
+    .fetch_one(&mut *tx)
+    .await?;
+    if depth >= MAX_DEPTH {
+        return Err(Error::Depth);
+    }
+    if wave.inputs.is_empty()
+        || wave.inputs.len() > 16
+        || wave.offset < 0
+        || wave.offset as usize + wave.inputs.len() > MAX_CALLS
+    {
+        return Err(Error::Fanout);
+    }
+    sqlx::query(
+        "WITH children AS (
+            INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition,
+                trace_parent, data_policy, trigger_node, settings, parent_run_id,
+                parent_node_id, parent_ordinal, depth, awaited_by_parent, flow_version,
+                variables, internal_table_access, internal_table_actor, run_after)
+            SELECT p.tenant_id, p.flow_id, 'subflow', p.mode, i.input, $4, $5,
+                p.data_policy, $6, p.settings, p.id, $6, $7 + i.ord::int, p.depth+1, true,
+                p.flow_version, p.variables, p.internal_table_access, p.internal_table_actor,
+                now() + $8::bigint * interval '1 millisecond'
+            FROM runs p CROSS JOIN jsonb_array_elements($3::jsonb) WITH ORDINALITY i(input,ord)
+            WHERE p.tenant_id=$1 AND p.id=$2
+            RETURNING id, parent_ordinal
+        )
+        INSERT INTO subflow_calls (tenant_id,parent_run_id,node_id,attempt,ordinal,child_run_id,wait,result_node,result_port)
+            SELECT $1,$2,$6,$9,parent_ordinal,id,$10,$11,'main' FROM children",
+    ).bind(wave.tenant).bind(wave.claim.id).bind(Json(wave.inputs)).bind(Json(wave.body))
+        .bind(trace_parent()).bind(wave.node).bind(wave.offset).bind(wave.delay_ms)
+        .bind(wave.attempt).bind(wave.collect).bind(wave.result_node)
+        .execute(&mut *tx).await?;
+    queue::set_node(
+        &mut *tx,
+        wave.claim,
+        wave.node,
+        RunStatus::Waiting,
+        None,
+        Some(wave.deadline),
+        None,
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE runs SET has_subflows=true, status='waiting', worker_id=NULL, run_after=$5,
+         awaiting_node=$3, awaiting_attempt=$4 WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(wave.tenant)
+    .bind(wave.claim.id)
+    .bind(wave.node)
+    .bind(wave.attempt)
+    .bind(wave.deadline)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 pub async fn batch_results(

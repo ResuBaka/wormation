@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "3025ee38-5acf-4c88-b42f-03964f364d15",
+    "name": "51 · Nested loops and node groups",
+    "credentials": [],
+    "settings": {"tags": ["node-smoke-test"]},
+    "definition": {
+      "nodes": [
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":110},"config":{}},
+        {"id":"prepare","type":"core.group","name":"Prepare orders","position":{"x":180,"y":36},"config":{"color":"blue","members":["rows","split"]}},
+        {"id":"rows","type":"core.parseDocument","position":{"x":220,"y":110},"config":{"format":"yaml","text":"orders: [1, 2, 3, 4, 5]"}},
+        {"id":"split","type":"core.splitOut","position":{"x":415,"y":110},"config":{"field":"orders","outputField":"order"}},
+        {"id":"outer","type":"core.loop","name":"Two orders per batch","position":{"x":680,"y":0},"config":{"batchSize":2,"execution":"parallel","concurrency":2,"pauseMs":250}},
+        {"id":"inner","type":"core.loop","name":"One order at a time","position":{"x":730,"y":66},"config":{"batchSize":1}},
+        {"id":"order","type":"core.noop","position":{"x":780,"y":132},"config":{}},
+        {"id":"done","type":"core.aggregate","position":{"x":1360,"y":110},"config":{}}
+      ],
+      "edges":[
+        {"from":"start","to":"rows"},{"from":"rows","to":"split"},{"from":"split","to":"outer"},
+        {"from":"outer","from_port":"body","to":"inner"},{"from":"inner","from_port":"body","to":"order"},
+        {"from":"outer","to":"done"}
+      ]
+    }
+  }]
+}

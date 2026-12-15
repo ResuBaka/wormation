@@ -31,8 +31,8 @@ const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vu
 const MappingEditor = defineAsyncComponent(() => import('./fields/MappingEditor.vue'))
 const StickyNoteEditor = defineAsyncComponent(() => import('./fields/StickyNoteEditor.vue'))
 const documentOpen = ref(false)
-const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean }>()
-const emit = defineEmits<{ 'update:config': [Config]; 'flush-note': [] }>()
+const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean; inputCount?: number }>()
+const emit = defineEmits<{ 'update:config': [Config]; 'flush-note': []; 'use-inline-loop': [] }>()
 
 const all = computed(() => fields(props.nodeType))
 const isMerge = computed(() => props.nodeType?.type === 'core.merge')
@@ -65,7 +65,21 @@ const canSetChatMemory = computed(() => {
     && (key === undefined || key === '') && parameterExpression(props.config, 'sessionKey') === undefined
 })
 
+const batchPreview = computed(() => {
+  const size = Number(value('batchSize'))
+  const pause = Number(value('batchPauseMs'))
+  if (!Number.isInteger(size) || size < 1 || size > 1000 || !Number.isInteger(pause) || pause < 0 || pause > 5000) return
+  const concurrent = value('batching') === 'parallel' ? Math.min(size, Number(value('batchConcurrency'))) : 1
+  const batches = props.inputCount === undefined ? undefined : Math.ceil(props.inputCount / size)
+  const pauses = batches === undefined ? 0 : Math.max(0, batches - 1)
+  return { concurrent, batches, pauses, seconds: pauses * pause / 1000 }
+})
+
 function set(name: string, v: unknown) {
+  if (props.nodeType?.type === 'core.http' && name === 'batching' && v === 'parallel' && value('batching') === 'off') {
+    change({ batching: v, batchSize: value('batchSize') === 1 ? 5 : value('batchSize') })
+    return
+  }
   if (props.nodeType?.type === 'core.parseDocument' && name === 'targetFormat' && v === 'xml'
     && props.config.format === 'xml' && !props.config.targetXmlShape) {
     change({ targetFormat: v, targetXmlShape: props.config.outputFormat ?? 'values' })
@@ -404,6 +418,58 @@ function applyJson() {
             :model-value="value(field.name)"
             @update:model-value="set(field.name, $event)"
           />
+          <div
+            v-if="nodeType?.type === 'core.http' && field.name === 'batchPauseMs' && batchPreview"
+            class="space-y-1 text-xs text-muted-foreground"
+          >
+            <p>Up to {{ batchPreview.concurrent }} in flight. One request per item, in input order on output.</p>
+            <p v-if="batchPreview.batches !== undefined">
+              {{ batchPreview.batches }} batches · {{ batchPreview.pauses }} breaks · {{ batchPreview.seconds }} s added
+            </p>
+            <p :class="{ 'text-destructive': batchPreview.seconds > 30 }">
+              Maximum 30 s of pauses. For longer delays use Loop over items with Wait.
+            </p>
+            <p v-if="config.batching === 'parallel'">
+              Use sequential mode for binary transfers and pagination. Retries may repeat requests already sent.
+            </p>
+          </div>
+          <div
+            v-if="nodeType?.type === 'core.loop' && field.name === 'output'"
+            class="space-y-1 rounded-md bg-muted p-3 text-xs"
+          >
+            <p v-if="inputCount !== undefined && Number(value('batchSize')) > 0">
+              {{ inputCount }} items → {{ Math.ceil(inputCount / Number(value('batchSize'))) }} batches
+            </p>
+            <p>Process up to {{ Number(value('batchSize')) * (value('execution') === 'parallel' ? Number(value('concurrency')) : 1) }} items per wave. The next wave waits for all its predecessors.</p>
+            <p>Done returns {{ value('output') === 'summary' ? 'one summary with item and batch counts' : 'the final step’s rows in batch order' }}.</p>
+          </div>
+          <div
+            v-if="field.type === 'subflow' && config.mode === 'batches' && !stringValue(field.name)"
+            class="space-y-2 text-xs"
+          >
+            <p>Select a saved flow with a Sub-flow trigger, or put the steps directly on this canvas.</p>
+            <Button
+              v-if="!readonly"
+              size="sm"
+              variant="outline"
+              @click="emit('use-inline-loop')"
+            >
+              Use inline loop instead
+            </Button>
+          </div>
+          <p
+            v-if="nodeType?.type === 'core.executeFlow' && field.name === 'mode' && config.mode === 'perItem'"
+            class="text-xs text-muted-foreground"
+          >
+            All child runs are queued together. Available workers determine parallelism. Keep Wait for completion on to return outputs in input order.
+          </p>
+          <p
+            v-if="nodeType?.type === 'core.executeFlow' && field.name === 'collectResults'"
+            class="text-xs text-muted-foreground"
+          >
+            Batches run one at a time. Done returns one summary with counts and, if enabled, a results array.
+            For concurrent requests, set HTTP Request to Parallel in the sub-flow.
+          </p>
           <p
             v-if="isMerge && field.name === 'branch' && !parameterExpression(config, field.name) && !field.options?.some((option) => option.value === value(field.name))"
             class="text-xs text-destructive"

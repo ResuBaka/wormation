@@ -30,6 +30,7 @@ pub(super) fn fallback(run: &queue::ClaimedRun, order: &[&Node]) -> Option<&'sta
                     | "trigger.subflow"
                     | "core.noop"
                     | "core.note"
+                    | "core.group"
                     | "core.set"
                     | "core.if"
                     | "core.filter"

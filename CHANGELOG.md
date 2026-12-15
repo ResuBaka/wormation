@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- HTTP Request supports sequential and bounded parallel batches, ordered responses and optional pauses between batches.
+- Loop over items runs inline steps in sequential or parallel batches. Wrap a chain, nest loops, inspect iterations or extract reusable steps. Node groups organize the canvas without changing execution.
+- Loop frames can be resized and show standard input and Done connectors. Failed batches report the underlying step error directly.
+
+### Fixed
+
+- Load input inside a loop now previews the first batch without executing the selected step or the rest of the loop.
+
 ## [0.23.0] - 2026-12-15
 
 ### Added

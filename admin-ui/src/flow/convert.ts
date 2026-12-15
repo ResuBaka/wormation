@@ -6,9 +6,13 @@ import { type Flow, FlowEdgeSchema, FlowNodeSchema, type NodeSettings } from '@/
 
 import { type Config, ERROR, MAIN } from './schema'
 import { noteSize } from './stickyNote'
+import { absolute, arrangeFrames, GROUP, LOOP } from './frames'
 
 // Type aliases (not interfaces) so they satisfy xyflow's Record<string, unknown>.
 export type NodeData = {
+  /** Preserve definition order when Vue Flow needs parents before children. */
+  definitionIndex?: number
+  frameMinimum?: { width: number; height: number }
   /** Node type id, e.g. "core.set". */
   type: string
   behaviorVersion?: number
@@ -65,7 +69,7 @@ export function graphEdge(
 }
 
 export function toGraph(flow: Pick<Flow, 'nodes' | 'edges'>): { nodes: Node<NodeData>[]; edges: Edge<EdgeData>[] } {
-  return {
+  const graph = {
     nodes: flow.nodes.map((n) => {
       const config = parseConfig(n.configJson)
       return {
@@ -82,12 +86,17 @@ export function toGraph(flow: Pick<Flow, 'nodes' | 'edges'>): { nodes: Node<Node
     }),
     edges: flow.edges.map((e) => graphEdge(e.from, e.fromPort, e.to, e.toPort)),
   }
+  return flow.nodes.some(n => n.type === LOOP || n.type === GROUP) ? arrangeFrames(graph.nodes, graph.edges) : graph
 }
 
 export function fromGraph(nodes: Node<NodeData>[], edges: Edge<EdgeData>[]) {
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  const ordered = nodes.some(n => n.data?.definitionIndex !== undefined)
+    ? [...nodes].sort((a, b) => (a.data?.definitionIndex ?? Infinity) - (b.data?.definitionIndex ?? Infinity))
+    : nodes
   const wire = (p: string | null | undefined) => (port(p) === MAIN ? '' : port(p))
   return {
-    nodes: nodes.map((n) =>
+    nodes: ordered.map((n) =>
       create(FlowNodeSchema, {
         id: n.id,
         type: n.data?.type ?? '',
@@ -97,8 +106,8 @@ export function fromGraph(nodes: Node<NodeData>[], edges: Edge<EdgeData>[]) {
         name: n.data?.name,
         pinDataJson: n.data?.pinData,
         disabled: n.data?.disabled,
-        x: Math.round(n.position.x),
-        y: Math.round(n.position.y),
+        x: Math.round(n.parentId ? absolute(n, byId).x : n.position.x),
+        y: Math.round(n.parentId ? absolute(n, byId).y : n.position.y),
       }),
     ),
     edges: edges.map((e) =>

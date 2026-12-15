@@ -21,6 +21,109 @@ fn dynamic_selector(value: &Value) -> Result<&str, String> {
 
 pub struct Start;
 
+pub struct InlineLoop;
+
+pub struct Group;
+
+#[async_trait]
+impl Node for Group {
+    fn descriptor(&self) -> NodeDescriptor {
+        NodeDescriptor {
+            inputs: vec![],
+            outputs: vec![],
+            ..descriptor(
+                "core.group",
+                "Node group",
+                "Utility",
+                "Organize nodes in a movable frame without changing execution. Members are node IDs in config.members.",
+                "group",
+                schema::form(vec![schema::select(
+                    "color",
+                    "Frame color",
+                    &[
+                        ("slate", "Slate"),
+                        ("teal", "Teal"),
+                        ("blue", "Blue"),
+                        ("amber", "Amber"),
+                    ],
+                    "slate",
+                )]),
+            )
+        }
+    }
+
+    async fn execute(&self, _: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+        Ok(NodeResult::main(Vec::new()))
+    }
+}
+
+#[async_trait]
+impl Node for InlineLoop {
+    fn descriptor(&self) -> NodeDescriptor {
+        let number = |name, label, default| {
+            schema::with(
+                schema::field(name, label, "number"),
+                "default",
+                json!(default),
+            )
+        };
+        let fields = vec![
+            number("batchSize", "Items per batch (1–1,000)", 1),
+            schema::select(
+                "execution",
+                "Execution",
+                &[("sequential", "Sequential"), ("parallel", "Parallel")],
+                "sequential",
+            ),
+            schema::show_if(
+                number("concurrency", "Maximum concurrent batches (1–16)", 2),
+                "execution",
+                &["parallel"],
+            ),
+            number("pauseMs", "Pause between waves (ms)", 0),
+            schema::select(
+                "batchFailure",
+                "On failed batch",
+                &[
+                    ("stop", "Stop the run"),
+                    ("continue", "Continue with the next batch"),
+                ],
+                "stop",
+            ),
+            schema::select(
+                "output",
+                "Output",
+                &[
+                    ("items", "All processed items"),
+                    ("summary", "Completion summary"),
+                ],
+                "items",
+            ),
+        ]
+        .into_iter()
+        .map(|f| schema::with(f, "runtimeExpression", json!(false)))
+        .collect();
+        let mut node = descriptor(
+            wormation_engine::LOOP_KIND,
+            "Loop over items",
+            "Utility",
+            "For each item or split in batches. Connect body to a private linear chain; main returns the completed results in order.",
+            "repeat",
+            schema::form(fields),
+        );
+        node.outputs.push("body".into());
+        node
+    }
+
+    fn check_config(&self, value: &Value) -> Result<(), String> {
+        subflow::LoopConfig::parse(value).map(|_| ())
+    }
+
+    async fn execute(&self, _: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+        Err(NodeError::Config("Inline loops require a worker".into()))
+    }
+}
+
 #[async_trait]
 impl Node for Start {
     fn descriptor(&self) -> NodeDescriptor {
@@ -82,7 +185,7 @@ impl Node for Execute {
             subflow::EXECUTE_KIND,
             "Execute Flow",
             "Utility",
-            "Calls a sub-flow once, per item, in serial batches, or by selecting an allowed alias.",
+            "Call a sub-flow once, per item or by alias. Loop over items (for each / split in batches): set mode=batches, batchSize=1 for serial iteration. Returns one summary; collectResults includes successful outputs.",
             "workflow",
             schema::form(vec![
                 schema::select(
@@ -90,8 +193,8 @@ impl Node for Execute {
                     "Calls",
                     &[
                         ("once", "Once with all items"),
-                        ("perItem", "Once per item"),
-                        (subflow::BATCH_MODE, "Serial batches"),
+                        ("perItem", "Once per item (parallel child runs)"),
+                        (subflow::BATCH_MODE, "Loop over items (serial batches)"),
                         (
                             subflow::DYNAMIC_MODE,
                             "Select a published sub-flow by alias",
@@ -181,6 +284,13 @@ impl Node for Execute {
 
     fn check_config(&self, value: &Value) -> Result<(), String> {
         if value["mode"] == subflow::BATCH_MODE {
+            if value["flowId"]
+                .as_str()
+                .and_then(|id| id.parse::<uuid::Uuid>().ok())
+                .is_none()
+            {
+                return Err("Loop over items: select a saved sub-flow with a Sub-flow trigger before saving.".into());
+            }
             subflow::BatchConfig::parse(value).map_err(|error| error.to_string())?;
         }
         if value["mode"] == subflow::DYNAMIC_MODE {

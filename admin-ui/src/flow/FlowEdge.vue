@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type Edge, type EdgeProps, EdgeToolbar, SmoothStepEdge, getSmoothStepPath } from '@xyflow/vue'
+import { type Edge, type EdgeProps, EdgeToolbar, SmoothStepEdge, StraightEdge, getSmoothStepPath } from '@xyflow/vue'
 import { Plus, Trash2 } from '@lucide/vue'
 import { computed } from 'vue'
 
@@ -48,7 +48,13 @@ function insert(event: MouseEvent) {
 
 <template>
   <g :class="{ 'routed-edge': routed }">
+    <StraightEdge
+      v-if="sourceHandleId === 'body'"
+      v-bind="$props"
+      :source-y="targetY"
+    />
     <SmoothStepEdge
+      v-else
       v-bind="$props"
       :label="edgeLabel"
     />

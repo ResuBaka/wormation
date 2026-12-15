@@ -530,6 +530,16 @@ xref:integrations.adoc[] for setup and xref:credentials.adoc[] for authenticatio
 |Reuse an entry in an installed flow package.
 |Pins an exact package release and named entry; accepts optional input mapping; waits for the result. See xref:flow-packages.adoc[].
 
+|*Loop over items* +
+`core.loop`
+|Process a chain once per item or batch.
+|Nested inline steps, sequential or parallel waves, pauses, ordered rows or a summary. See xref:subflows.adoc[].
+
+|*Node group* +
+`core.group`
+|Organize connected or independent steps on the canvas.
+|Move, collapse, color or ungroup nodes without affecting the graph's execution.
+
 |*Execute Flow* +
 `core.executeFlow`
 |Delegate work to another flow in the same tenant.

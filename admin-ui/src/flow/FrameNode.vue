@@ -1,0 +1,197 @@
+<script setup lang="ts">
+import { Handle, NodeResizer, Position, type ResizeParams, useVueFlow } from '@xyflow/vue'
+import { ChevronDown, ChevronRight, Group, Plus, Repeat, Settings2, Ungroup } from '@lucide/vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { runClient } from '@/api/client'
+import { useRunStore } from '@/stores/run'
+import { LOOP, LOOP_AXIS_OFFSET, type Tile } from './frames'
+
+const props = defineProps<{ node: Pick<Tile, 'id' | 'data' | 'width' | 'height' | 'selected'>; count: number; readonly: boolean; total?: number }>()
+const emit = defineEmits<{ toggle: []; edit: []; add: [HTMLElement]; unwrap: []; 'resize-start': [ResizeParams]; 'resize-end': [ResizeParams] }>()
+const loop = computed(() => props.node.data.type === LOOP)
+const cfg = computed(() => props.node.data.config)
+const collapsed = computed(() => cfg.value.collapsed === true)
+const size = computed(() => Number(cfg.value.batchSize ?? 1))
+const run = useRunStore()
+const status = computed(() => run.nodes.get(props.node.id)?.status)
+const previewItems = computed(() => Number(run.nodes.get(props.node.id)?.itemCounts.body ?? 0))
+const iterations = ref(0)
+const { updateNodeInternals } = useVueFlow()
+watch(() => [props.node.width, props.node.height], async () => {
+  await nextTick()
+  updateNodeInternals([props.node.id])
+})
+watch([() => run.runId, status, () => props.node.id], ([runId, state, nodeId], _, cleanup) => {
+  iterations.value = 0
+  if (!loop.value || !runId || !state || state === 'skipped' || previewItems.value) return
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  cleanup(() => { controller.abort(); clearTimeout(timer) })
+  async function refresh() {
+    try {
+      const { total } = await runClient.listChildRuns({ runId, nodeId, limit: 1 }, { signal: controller.signal })
+      if (!controller.signal.aborted) iterations.value = Number(total)
+    } catch { return }
+    if (!controller.signal.aborted && run.active) timer = setTimeout(refresh, 1500)
+  }
+  void refresh()
+}, { immediate: true })
+
+function add(event: MouseEvent) {
+  if (event.currentTarget instanceof HTMLElement) emit('add', event.currentTarget)
+}
+</script>
+
+<template>
+  <section
+    class="frame canvas-node-colors group/canvas-node"
+    :style="{ '--axis': `calc(50% - ${collapsed ? 0 : LOOP_AXIS_OFFSET}px)` }"
+    :class="{ loop, collapsed, selected: node.selected }"
+    :data-tone="loop ? 'teal' : cfg.color"
+    :aria-label="node.data.name || (loop ? 'Loop over items' : 'Node group')"
+  >
+    <header class="frame-heading">
+      <button
+        class="nodrag"
+        :aria-label="collapsed ? 'Expand frame' : 'Collapse frame'"
+        :aria-expanded="!collapsed"
+        @click.stop="emit('toggle')"
+      >
+        <component :is="collapsed ? ChevronRight : ChevronDown" />
+      </button>
+      <component :is="loop ? Repeat : Group" />
+      <div class="min-w-0 flex-1">
+        <strong class="block truncate text-sm">{{ node.data.name || (loop ? 'Loop over items' : 'Node group') }}</strong>
+        <div class="truncate text-xs text-muted-foreground">
+          <template v-if="loop">
+            {{ size === 1 ? 'Each item' : `${size} per batch` }} ·
+            {{ cfg.execution === 'parallel' ? `${cfg.concurrency ?? 2} in parallel` : 'Sequential' }}
+            <template v-if="cfg.pauseMs">
+              · {{ cfg.pauseMs }} ms pause
+            </template>
+          </template>
+          <template v-else>
+            {{ count }} {{ count === 1 ? 'node' : 'nodes' }}
+          </template>
+        </div>
+      </div>
+      <button
+        v-if="!readonly"
+        class="nodrag"
+        :title="loop ? 'Unwrap loop' : 'Ungroup nodes'"
+        @click.stop="emit('unwrap')"
+      >
+        <Ungroup />
+      </button>
+      <button
+        class="nodrag"
+        title="Frame settings"
+        @click.stop="emit('edit')"
+      >
+        <Settings2 />
+      </button>
+      <slot />
+    </header>
+    <template v-if="loop">
+      <NodeResizer
+        v-if="!readonly && !collapsed && node.data.frameMinimum"
+        :is-visible="node.selected"
+        :min-width="node.data.frameMinimum.width"
+        :min-height="node.data.frameMinimum.height"
+        :max-width="Math.max(10000, node.data.frameMinimum.width)"
+        :max-height="Math.max(10000, node.data.frameMinimum.height)"
+        color="var(--tone)"
+        auto-scale
+        @resize-start="emit('resize-start', $event.params)"
+        @resize-end="emit('resize-end', $event.params)"
+      />
+      <Handle
+        id="main"
+        title="Input"
+        type="target"
+        :position="Position.Left"
+      />
+      <Handle
+        id="main"
+        title="Done"
+        type="source"
+        :position="Position.Right"
+      />
+      <Handle
+        id="body"
+        type="source"
+        :position="Position.Right"
+        class="body-port"
+        :connectable="false"
+      />
+      <span
+        v-if="!collapsed"
+        class="done"
+      >Done</span>
+      <button
+        v-if="!collapsed && !readonly"
+        class="add nodrag nopan"
+        :class="{ empty: !count }"
+        aria-label="Add step inside loop"
+        @click.stop="add"
+      >
+        <Plus /> <template v-if="!count">
+          Add a step or drop a node here
+        </template>
+      </button>
+    </template>
+    <p
+      v-else-if="!count && !collapsed"
+      class="empty pointer-events-none text-sm text-muted-foreground"
+    >
+      Drag nodes here to group them
+    </p>
+    <p
+      v-if="loop && !collapsed && previewItems"
+      class="progress p-1 text-muted-foreground"
+    >
+      Input preview · First batch · {{ previewItems }} {{ previewItems === 1 ? 'item' : 'items' }}
+    </p>
+    <button
+      v-else-if="loop && !collapsed && status && status !== 'skipped'"
+      class="progress nodrag"
+      :class="{ 'text-destructive': status === 'failed' }"
+      @click.stop="emit('edit')"
+    >
+      {{ status }} · {{ iterations }}<template v-if="total && size">
+        / {{ Math.ceil(total / size) }}
+      </template> batches started · View iterations
+    </button>
+  </section>
+</template>
+
+<style scoped>
+.frame {
+  --tone: #64748b;
+  --node-outline: color-mix(in srgb, var(--foreground) 52%, var(--card));
+  position: relative; width: 100%; height: 100%;
+  color: var(--foreground); border: 1.5px solid color-mix(in srgb, var(--tone) 65%, var(--border));
+  border-radius: 14px; background: color-mix(in srgb, var(--tone) 7%, transparent);
+}
+.frame[data-tone=teal] { --tone: #0d9488; }
+.frame[data-tone=blue] { --tone: #3b82f6; }
+.frame[data-tone=amber] { --tone: #d97706; }
+.frame.selected { outline: 2px solid var(--primary); outline-offset: 3px; }
+.frame-heading {
+  display: flex; align-items: center; gap: 7px; padding: 8px 34px 8px 12px;
+  border-radius: 12px 12px 0 0; cursor: grab; min-height: 54px;
+  background: color-mix(in srgb, var(--tone) 12%, var(--card));
+}
+.collapsed .frame-heading { height: 100%; border-radius: inherit; }
+.frame :deep(svg) { width: 16px; height: 16px; flex-shrink: 0; }
+.frame-heading > svg { color: var(--tone); }
+button { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 5px; border-radius: 6px; cursor: pointer; }
+button:hover { background: var(--accent); }
+.frame :deep(.vue-flow__handle) { top: var(--axis); z-index: 6; }
+.frame :deep(.body-port) { left: 4px; right: auto; opacity: 0; pointer-events: none; }
+.done { position: absolute; top: var(--axis); transform: translateY(-50%); right: 14px; font-size: 11px; }
+.add { position: absolute; right: 60px; top: calc(var(--axis) - 14px); font-size: 13px; border: 1px dashed var(--tone); background: var(--card); }
+.empty { position: absolute; inset: 72px 28px 32px; text-align: center; align-content: center; }
+.progress { position: absolute; bottom: 4px; left: 12px; font-size: 12px; }
+</style>
+<style scoped src="./nodePorts.css"></style>

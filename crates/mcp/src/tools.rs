@@ -1601,6 +1601,11 @@ impl Mcp {
             "type": node.kind, "name": node.display_name, "category": node.category, "trigger": node.trigger,
             "inputs": node.inputs, "outputs": node.outputs,
             "trigger_input": node.trigger_input(),
+            "presets": match node.kind.as_ref() {
+                "core.loop" => json!([{"name":"Loop over items","aliases":["For each","Split in batches"],"config":{"batchSize":1,"execution":"sequential","output":"items"},"body":"Use from_port=body to start a private chain; main is Done. Nested loops own their own body."}]),
+                "core.http" => json!([{"name":"Sequential batches","config":{"batching":"sequential","batchSize":5,"batchPauseMs":1000}},{"name":"Parallel batches","config":{"batching":"parallel","batchSize":5,"batchConcurrency":5,"batchPauseMs":0}}]),
+                _ => json!([]),
+            },
         })).collect::<Vec<_>>()}),
         )
     }

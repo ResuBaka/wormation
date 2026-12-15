@@ -23,7 +23,63 @@ pub enum Target {
 }
 
 pub fn is_batched(node: &wormation_engine::Node) -> bool {
-    node.kind == EXECUTE_KIND && node.config["mode"] == BATCH_MODE
+    node.kind == wormation_engine::LOOP_KIND
+        || (node.kind == EXECUTE_KIND && node.config["mode"] == BATCH_MODE)
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LoopOutput {
+    #[default]
+    Items,
+    Summary,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LoopExecution {
+    #[default]
+    Sequential,
+    Parallel,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LoopConfig {
+    batch_size: Option<usize>,
+    concurrency: Option<usize>,
+    pub execution: LoopExecution,
+    pub pause_ms: u64,
+    pub batch_failure: BatchFailure,
+    pub output: LoopOutput,
+}
+
+impl LoopConfig {
+    pub fn parse(value: &Value) -> Result<Self, String> {
+        let config: Self = if value.is_null() {
+            Self::default()
+        } else {
+            serde_json::from_value(value.clone()).map_err(|e| e.to_string())?
+        };
+        if !(1..=MAX_BATCH_SIZE).contains(&config.size())
+            || !(1..=16).contains(&config.width())
+            || config.pause_ms > 86_400_000
+        {
+            return Err("Use 1–1,000 items per batch, 1–16 concurrent batches and a pause of 0–86,400,000 ms.".into());
+        }
+        Ok(config)
+    }
+
+    pub fn size(&self) -> usize {
+        self.batch_size.unwrap_or(1)
+    }
+    pub fn width(&self) -> usize {
+        if self.execution == LoopExecution::Parallel {
+            self.concurrency.unwrap_or(2)
+        } else {
+            1
+        }
+    }
 }
 
 #[derive(Deserialize)]

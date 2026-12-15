@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::{StreamExt, stream};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -95,6 +96,11 @@ impl HttpRequest {
 #[serde(rename_all = "camelCase")]
 struct Config {
     #[serde(default)]
+    batching: Batching,
+    batch_size: Option<usize>,
+    batch_pause_ms: Option<u64>,
+    batch_concurrency: Option<usize>,
+    #[serde(default)]
     auth_mode: AuthMode,
     #[serde(default)]
     credential: String,
@@ -138,6 +144,77 @@ enum AuthMode {
     #[default]
     None,
     Credential,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Batching {
+    #[default]
+    Off,
+    Sequential,
+    Parallel,
+}
+
+struct Schedule {
+    size: usize,
+    pause: Duration,
+    concurrency: usize,
+}
+
+impl Schedule {
+    async fn before_batch(&self, batch: usize, ctx: &NodeContext<'_>) -> Result<(), NodeError> {
+        if batch > 0 && !self.pause.is_zero() {
+            tokio::select! {
+                biased;
+                _ = ctx.cancellation.cancelled() => return Err(NodeError::Execution("HTTP batching cancelled".into())),
+                _ = tokio::time::sleep(self.pause) => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Config {
+    fn schedule(&self, count: usize) -> Result<Schedule, NodeError> {
+        if self.batching == Batching::Off {
+            return Ok(Schedule {
+                size: count.max(1),
+                pause: Duration::ZERO,
+                concurrency: 1,
+            });
+        }
+        let size = self.batch_size.unwrap_or(1);
+        let pause = self.batch_pause_ms.unwrap_or(1000);
+        if !(1..=1000).contains(&size) || pause > 5000 {
+            return Err(NodeError::Config(
+                "Use 1–1,000 items per batch and a pause of 0–5,000 ms.".into(),
+            ));
+        }
+        if pause.saturating_mul((count.saturating_sub(1) / size) as u64) > 30_000 {
+            return Err(NodeError::Config(
+                "Total batch pauses exceed 30 seconds. Use Execute Flow with a Wait step.".into(),
+            ));
+        }
+        let concurrency = if self.batching == Batching::Parallel {
+            if self.pagination.paginate || self.uses_binary() {
+                return Err(NodeError::Config(
+                    "Use sequential batching for pagination or binary transfers.".into(),
+                ));
+            }
+            let limit = self.batch_concurrency.unwrap_or(5);
+            if !(1..=16).contains(&limit) {
+                return Err(NodeError::Config("Use 1–16 parallel requests.".into()));
+            }
+            limit.min(size)
+        } else {
+            1
+        };
+        Ok(Schedule {
+            size,
+            pause: Duration::from_millis(pause),
+            concurrency,
+        })
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, Deserialize)]
@@ -287,11 +364,51 @@ impl Node for HttpRequest {
             ),
         ];
         fields.extend(pagination::fields());
+        fields.push(schema::select(
+            "batching",
+            "Batching",
+            &[
+                ("off", "Off"),
+                ("sequential", "Sequential"),
+                ("parallel", "Parallel"),
+            ],
+            "off",
+        ));
+        for (name, label, default, modes) in [
+            (
+                "batchSize",
+                "Items per batch (1–1,000)",
+                1,
+                &["sequential", "parallel"][..],
+            ),
+            (
+                "batchConcurrency",
+                "Max parallel requests (1–16)",
+                5,
+                &["parallel"][..],
+            ),
+            (
+                "batchPauseMs",
+                "Pause between batches (0–5,000 ms)",
+                1000,
+                &["sequential", "parallel"][..],
+            ),
+        ] {
+            fields.push(schema::show_if(
+                schema::with(
+                    schema::field(name, label, "number"),
+                    "default",
+                    json!(default),
+                ),
+                "batching",
+                modes,
+            ));
+        }
         let mut node = descriptor(
             "core.http",
             "HTTP Request",
             "Network",
-            "Sends HTTP requests and can collect items across linked JSON pages.",
+            "Sends HTTP requests sequentially or in bounded parallel batches, with optional pauses. Pagination and binary transfers require sequential execution.",
             "globe",
             schema::form(fields),
         );
@@ -300,6 +417,11 @@ impl Node for HttpRequest {
     }
 
     fn check_config(&self, value: &Value) -> Result<(), String> {
+        if value.get("batching").is_some() {
+            config::<Config>(value)
+                .and_then(|cfg| cfg.schedule(0))
+                .map_err(|error| error.to_string())?;
+        }
         if value["paginate"] == true {
             let cfg: Config = config(value).map_err(|error| error.to_string())?;
             cfg.pagination
@@ -377,43 +499,61 @@ impl Node for HttpRequest {
         };
         let items = ctx.take_main();
         let scope = ctx.scope();
-        let mut budget = pagination::Budget::new(&cfg.pagination);
+        let schedule = cfg.schedule(items.len())?;
+        let budget = tokio::sync::Mutex::new(pagination::Budget::new(&cfg.pagination));
         let mut out = Vec::with_capacity(items.len());
         let mut errors = Vec::new();
-        for (i, item) in items.iter().enumerate() {
-            let s = scope.item(item, &items, i);
-            let result = if cfg.pagination.paginate {
-                match tokio::time::timeout(
-                    timeout,
-                    self.paginate(&cfg, timeout, &s, credential.as_ref(), &mut budget),
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(_) => Err("HTTP pagination exceeded the request timeout".into()),
-                }
-            } else if let Some(file) = &file {
-                match tokio::time::timeout(
-                    timeout,
-                    file.request(self, &cfg, method.clone(), timeout, &s, credential.as_ref()),
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(_) => Err("HTTP file transfer exceeded the request timeout".into()),
-                }
-            } else {
-                self.request(&cfg, method.clone(), timeout, &s, credential.as_ref())
-                    .await
-            };
-            match result {
-                Ok(result) => out.push(result),
-                Err(error) => {
-                    let error = match &credential {
-                        Some(auth) => auth.secrets.redact(&error),
-                        None => error,
+        for (batch, chunk) in items.chunks(schedule.size).enumerate() {
+            schedule.before_batch(batch, &ctx).await?;
+            let start = batch * schedule.size;
+            let requests = stream::iter(start..start + chunk.len()).map(|i| {
+                let item = &items[i];
+                let s = scope.item(item, &items, i);
+                let (cfg, method, file, credential, budget) =
+                    (&cfg, method.clone(), &file, credential.as_ref(), &budget);
+                async move {
+                    let result = if cfg.pagination.paginate {
+                        let mut budget = budget.lock().await;
+                        match tokio::time::timeout(
+                            timeout,
+                            self.paginate(cfg, timeout, &s, credential, &mut budget),
+                        )
+                        .await
+                        {
+                            Ok(result) => result,
+                            Err(_) => Err("HTTP pagination exceeded the request timeout".into()),
+                        }
+                    } else if let Some(file) = file {
+                        match tokio::time::timeout(
+                            timeout,
+                            file.request(self, cfg, method, timeout, &s, credential),
+                        )
+                        .await
+                        {
+                            Ok(result) => result,
+                            Err(_) => Err("HTTP file transfer exceeded the request timeout".into()),
+                        }
+                    } else {
+                        self.request(cfg, method, timeout, &s, credential).await
                     };
-                    ctx.item_error(&mut errors, i, item, error)?;
+                    (i, result)
+                }
+            });
+            let mut pending = requests.buffered(schedule.concurrency);
+            while let Some((i, result)) = tokio::select! {
+                biased;
+                _ = ctx.cancellation.cancelled() => return Err(NodeError::Execution("HTTP request cancelled".into())),
+                next = pending.next() => next,
+            } {
+                match result {
+                    Ok(result) => out.push(result),
+                    Err(error) => {
+                        let error = match &credential {
+                            Some(auth) => auth.secrets.redact(&error),
+                            None => error,
+                        };
+                        ctx.item_error(&mut errors, i, &items[i], error)?;
+                    }
                 }
             }
         }
@@ -843,6 +983,107 @@ mod tests {
         let items = port(out, "main");
         assert_eq!(items[1]["status"], 200);
         assert_eq!(items[1]["body"], json!({ "id": 2, "name": "user2" }));
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_a_batch_pause() {
+        let base = server().await;
+        let cfg = json!({"url": format!("{base}/users/1"), "batching":"sequential",
+            "batchSize":1, "batchPauseMs":5000});
+        let context = ctx(&cfg, vec![json!({}), json!({})]);
+        let cancellation = context.cancellation.clone();
+        let http = node();
+        let request = http.execute(context);
+        tokio::pin!(request);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut request)
+                .await
+                .is_err()
+        );
+        cancellation.cancel();
+        let error = tokio::time::timeout(Duration::from_secs(1), request)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("cancelled"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pauses_only_between_nonempty_batches() {
+        let value = json!({"batching":"sequential", "batchSize":5, "batchPauseMs":1000});
+        let cfg: Config = config(&value).unwrap();
+        let context = ctx(&value, vec![]);
+        for (count, seconds) in [(0, 0), (1, 0), (5, 0), (6, 1), (20, 3), (21, 4)] {
+            let schedule = cfg.schedule(count).unwrap();
+            let start = tokio::time::Instant::now();
+            for batch in 0..count.div_ceil(schedule.size) {
+                schedule.before_batch(batch, &context).await.unwrap();
+            }
+            assert_eq!(start.elapsed(), Duration::from_secs(seconds));
+        }
+    }
+
+    #[tokio::test]
+    async fn batch_concurrency_order_and_barriers() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        for (mode, expected) in [("sequential", 1), ("parallel", 2)] {
+            let peak = Arc::new(AtomicUsize::new(0));
+            let active = Arc::new(AtomicUsize::new(0));
+            let completed = Arc::new(AtomicUsize::new(0));
+            let app = Router::new().route(
+                "/{id}",
+                get({
+                    let peak = peak.clone();
+                    let completed = completed.clone();
+                    move |axum::extract::Path(id): axum::extract::Path<usize>| {
+                        let (active, peak, completed) =
+                            (active.clone(), peak.clone(), completed.clone());
+                        async move {
+                            assert!(completed.load(SeqCst) >= id / 3 * 3);
+                            peak.fetch_max(active.fetch_add(1, SeqCst) + 1, SeqCst);
+                            tokio::time::sleep(Duration::from_millis(if id % 3 == 0 {
+                                20
+                            } else {
+                                2
+                            }))
+                            .await;
+                            active.fetch_sub(1, SeqCst);
+                            completed.fetch_add(1, SeqCst);
+                            axum::Json(json!(id))
+                        }
+                    }
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let cfg = json!({"url": format!("http://{addr}/{{{{ $json.id }}}}"), "batching":mode,
+                "batchSize":3, "batchConcurrency":2, "batchPauseMs":10});
+            let output = node()
+                .execute(ctx(&cfg, (0..7).map(|id| json!({"id":id})).collect()))
+                .await
+                .unwrap();
+            server.abort();
+            assert_eq!(peak.load(SeqCst), expected);
+            assert_eq!(completed.load(SeqCst), 7);
+            for (id, item) in port(output, MAIN).iter().enumerate() {
+                assert_eq!(item["body"], id);
+            }
+        }
+    }
+
+    #[test]
+    fn validates_batch_limits_before_dispatch() {
+        let cfg: Config = config(&json!({"batching":"sequential","batchSize":5})).unwrap();
+        assert!(cfg.schedule(155).is_ok());
+        assert!(cfg.schedule(156).is_err());
+        for invalid in [
+            json!({"batching":"parallel","batchConcurrency":17}),
+            json!({"batching":"parallel","paginate":true}),
+            json!({"batching":"sequential","batchSize":0}),
+        ] {
+            assert!(node().check_config(&invalid).is_err());
+        }
     }
 
     #[tokio::test]

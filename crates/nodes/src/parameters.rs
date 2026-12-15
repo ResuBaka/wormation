@@ -31,8 +31,10 @@ fn runtime_type(descriptor: &NodeDescriptor, field: &Value) -> Option<&'static s
         || field["expression"] == true
         || matches!(
             (kind, name),
-            ("core.http", "authMode")
-                | ("core.merge", "mode" | "inputCount")
+            (
+                "core.http",
+                "authMode" | "batching" | "batchSize" | "batchPauseMs" | "batchConcurrency"
+            ) | ("core.merge", "mode" | "inputCount")
                 | ("core.switch", "fallback")
                 | ("core.deduplicate", "scope")
                 | ("core.code", "source")

@@ -49,6 +49,9 @@ import { useNodeDiagnostics } from './nodeDiagnostics'
 import FolderPicker from './FolderPicker.vue'
 import NodeActions from './NodeActions.vue'
 import NodePalette from './NodePalette.vue'
+import { executeFlow as executeKind, extractBody, extractLoop, inlineSubflow, wrapLoop } from './itemLoop'
+import FrameNode from './FrameNode.vue'
+import { absolute, arrangeFrames, descendants, GROUP, LOOP, members, steps, type Tile } from './frames'
 import QuickAddPopup from './QuickAddPopup.vue'
 import NodeSidePanel from './NodeSidePanel.vue'
 import PackageMemberTestDialog from './PackageMemberTestDialog.vue'
@@ -76,7 +79,7 @@ const route = useRoute()
 const router = useRouter()
 const store = useFlowStore()
 const run = useRunStore()
-const { screenToFlowPosition, flowToScreenPosition, fitView, getViewport, setViewport, setCenter, getInternalNode, addSelectedNodes, addSelectedEdges, resetSelectedElements, deleteElements } = useVueFlow<Node<NodeData>, Edge<EdgeData>>()
+const { screenToFlowPosition, flowToScreenPosition, fitView, getViewport, setViewport, setCenter, getInternalNode, updateNodeInternals, addSelectedNodes, addSelectedEdges, resetSelectedElements, deleteElements } = useVueFlow<Node<NodeData>, Edge<EdgeData>>()
 const auth = useAuthStore()
 const confirm = useConfirm()
 const flowState = useVueFlowStore()
@@ -108,6 +111,24 @@ const activating = ref(false)
 const nodes = ref<Node<NodeData>[]>([])
 const nodeWarnings = useNodeDiagnostics(nodes)
 const edges = ref<Edge<EdgeData>[]>([])
+const canvasNodes = computed(() => new Map(nodes.value.map(n => [n.id, n])))
+watch(canvasNodes, (current, previous) => {
+  const revealed = [...current.values()].filter(n => !n.hidden && previous.get(n.id)?.hidden)
+  if (revealed.length) void nextTick(() => updateNodeInternals(revealed.map(n => n.id)))
+})
+const frameCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const n of nodes.value) if (n.parentId) counts.set(n.parentId, (counts.get(n.parentId) ?? 0) + 1)
+  return counts
+})
+function arrange() {
+  ;({ nodes: nodes.value, edges: edges.value } = arrangeFrames(nodes.value, edges.value))
+}
+watch(() => {
+  const frames = nodes.value.filter(n => n.data.type === LOOP || n.data.type === GROUP)
+  if (!frames.length && !nodes.value.some(n => n.parentId)) return ''
+  return JSON.stringify([frames.map(n => [n.id, n.data.config.collapsed, members(n)]), nodes.value.map(n => n.id), edges.value.map(e => e.id)])
+}, key => { if (key) arrange() })
 provide(mappingContext, computed(() => ({
   flowId: props.id,
   ...mappingNeighbors(selectedId.value, nodes.value, edges.value),
@@ -434,13 +455,24 @@ async function finishResize(id: string, params: ResizeParams) {
   resizing.value = undefined
   if (!start || (start.width === params.width && start.height === params.height && start.x === params.x && start.y === params.y)) return
   const data = nodes.value.find(n => n.id === id)?.data
+  if (data?.type === LOOP) {
+    const width = Math.round(params.width)
+    const height = Math.round(params.height)
+    nodes.value = nodes.value.map(n => n.id !== id ? n : {
+      ...n, position: { x: Math.round(params.x), y: Math.round(params.y) },
+      data: { ...data, config: { ...data.config, width, height } },
+    })
+    arrange()
+    return
+  }
   if (data) editNote(id, { ...data.config, width: params.width, height: params.height }, params)
 }
 
 // Selection-box drags also emit the node drag events.
-function dragStop() {
+function dragStop(event?: { node: Tile; nodes: Tile[] }) {
   if (!dragging) return
   dragging = false
+  if (!readonly.value && event?.nodes.length === 1) moveIntoFrame(event.node.id)
   canvas.value?.focus({ preventScroll: true })
   if (!readonly.value) recordHistory()
 }
@@ -593,11 +625,200 @@ function applyAssistantDraft(result: Flow) {
   return true
 }
 
+function wrapSelection(nodeId?: string) {
+  const type = store.typeMap.get(LOOP)
+  if (readonly.value || !type) return
+  const ids = new Set(nodeId ? [nodeId] : nodes.value.filter(n => n.selected).map(n => n.id))
+  try {
+    const graph = wrapLoop(draft(), ids, type)
+    if (applyAssistantDraft(graph)) showDetails(graph.nodes[0].id)
+  } catch (error) {
+    toast.error(errorMessage(error))
+  }
+}
+
+function groupSelection() {
+  const group = store.typeMap.get(GROUP)
+  const selection = nodes.value.filter(n => n.selected && !n.parentId && n.data.type !== GROUP)
+  if (!selection.length || !group || readonly.value) return
+  const id = nextNodeId(GROUP, nodes.value.map(n => n.id))
+  const position = { x: Math.min(...selection.map(n => n.position.x)) - 40, y: Math.min(...selection.map(n => n.position.y)) - 72 }
+  nodes.value = [{ id, type: NODE_COMPONENT, position, selected: true, data: {
+    type: GROUP, behaviorVersion: group.behaviorVersion, disabled: false, config: { members: selection.map(n => n.id) },
+  } }, ...nodes.value.map(n => ({ ...n, selected: false }))]
+  showDetails(id)
+}
+
+function toggleFrame(id: string) {
+  nodes.value = nodes.value.map(n => n.id === id ? { ...n, data: {
+    ...n.data, config: { ...n.data.config, collapsed: !n.data.config.collapsed },
+  } } : n)
+}
+
+function unwrap(id: string) {
+  if (readonly.value) return
+  if (canvasNodes.value.get(id)?.data.type === GROUP) {
+    const byId = canvasNodes.value
+    nodes.value = nodes.value.filter(n => n.id !== id).map(n => n.parentId === id
+      ? { ...n, parentId: undefined, position: absolute(n, byId) }
+      : n)
+    arrange()
+    if (selectedId.value === id) selectedId.value = undefined
+    return
+  }
+  const chain = steps(id, edges.value)
+  const incoming = edges.value.filter(e => e.target === id)
+  const outgoing = edges.value.filter(e => e.source === id && e.sourceHandle === 'main')
+  const last = chain.at(-1)
+  const next = edges.value.filter(e => e.source !== id && e.target !== id)
+  if (chain.length && last) {
+    for (const e of incoming) next.push(graphEdge(e.source, e.sourceHandle, chain[0], 'main'))
+    for (const e of outgoing) next.push(graphEdge(last, 'main', e.target, e.targetHandle))
+  } else {
+    for (const a of incoming) for (const b of outgoing) next.push(graphEdge(a.source, a.sourceHandle, b.target, b.targetHandle))
+  }
+  const graph = draft()
+  graph.nodes = graph.nodes.filter(n => n.id !== id)
+  graph.edges = fromGraph([], next).edges
+  applyAssistantDraft(graph)
+}
+
+function frameAt(position: XY, exclude = new Set<string>()) {
+  const byId = new Map(nodes.value.map(n => [n.id, n]))
+  return [...nodes.value].reverse().find(n => {
+    if (exclude.has(n.id) || n.hidden || n.data.config.collapsed || (n.data.type !== GROUP && n.data.type !== LOOP)) return false
+    const { x, y } = absolute(n, byId)
+    return position.x >= x && position.x <= x + (n.width ?? 0) && position.y >= y && position.y <= y + (n.height ?? 0)
+  })
+}
+
+function moveIntoFrame(id: string) {
+  const byId = new Map(nodes.value.map(n => [n.id, n]))
+  const node = byId.get(id)
+  if (!node || node.data.type === GROUP) return
+  const point = absolute(node, byId)
+  const target = frameAt({ x: point.x + 45, y: point.y + 40 }, descendants(nodes.value, new Set([id])))
+  const previous = node.parentId && byId.get(node.parentId)
+  if (target?.id === node.parentId) {
+    if (target) arrange()
+    return
+  }
+  if (target?.data.type === LOOP && (typeOf(id)?.trigger || node.data.type === 'core.note'
+    || !inputPorts(typeOf(id), node.data.config).includes('main') || !outputPorts(typeOf(id), node.data.config).includes('main'))) {
+    toast.error('Choose a step with a main input and output.')
+    arrange()
+    return
+  }
+  const next = edges.value.filter(e => e.source !== id || e.sourceHandle === 'body')
+  const incoming = edges.value.filter(e => e.target === id)
+  const outgoing = edges.value.filter(e => e.source === id && e.sourceHandle !== 'body')
+  if (target?.data.type === LOOP || (previous && previous.data.type === LOOP)) {
+    if (incoming.length > 1 || outgoing.length > 1 || outgoing.some(e => e.sourceHandle !== 'main')) {
+      toast.error('Detach branches before moving this step into a loop.')
+      arrange()
+      return
+    }
+    edges.value = next.filter(e => e.target !== id)
+    for (const a of incoming) for (const b of outgoing) edges.value.push(graphEdge(a.source, a.sourceHandle, b.target, b.targetHandle))
+    if (target?.data.type === LOOP) {
+      const last = steps(target.id, edges.value).at(-1)
+      edges.value.push(graphEdge(last ?? target.id, last ? 'main' : 'body', id, 'main'))
+    }
+  }
+  nodes.value = nodes.value.map(n => {
+    if (n.data.type !== GROUP || (n.id !== node.parentId && n.id !== target?.id)) return n
+    const ids = members(n).filter(key => key !== id)
+    if (target?.id === n.id) ids.push(id)
+    return { ...n, data: { ...n.data, config: { ...n.data.config, members: ids } } }
+  })
+  arrange()
+}
+
+function addInside(id: string, anchor: HTMLElement) {
+  const last = steps(id, edges.value).at(-1)
+  openQuickAddBeside(last ?? id, last ? 'main' : 'body', anchor)
+}
+
+const extracting = ref(false)
+function useInlineLoop() {
+  const loop = store.typeMap.get(LOOP)
+  const current = selected.value
+  if (!loop || readonly.value || !current || current.data.type !== executeKind || current.data.config.flowId) return
+  const { batchSize, batchFailure } = current.data.config
+  nodes.value = nodes.value.map(n => n.id === current.id ? { ...n, data: {
+    ...n.data, type: LOOP, behaviorVersion: loop.behaviorVersion,
+    config: { batchSize: batchSize ?? 1, batchFailure: batchFailure ?? 'stop' },
+  } } : n)
+}
+
+async function inlineCall(nodeId: string) {
+  const target = canvasNodes.value.get(nodeId)?.data.config.flowId
+  const loop = store.typeMap.get(LOOP)
+  if (!loop || readonly.value || typeof target !== 'string' || runBusy.value) return
+  const original = snapshot()
+  const parent = draft()
+  try {
+    const { flow } = await flowClient.getFlow({ id: target })
+    if (!flow) throw new Error('Could not load the saved sub-flow.')
+    const result = inlineSubflow(parent, nodeId, flow, loop)
+    if (await confirm({
+      title: 'Copy steps into this flow?',
+      message: `Copy the current draft of “${flow.name}”. The steps will use the parent environment and return processed items instead of a call summary. New loops start at one item per batch unless a batch size is already configured.`,
+      confirmLabel: 'Inline steps',
+    }) && original === snapshot()) applyAssistantDraft(result)
+  } catch (error) {
+    toast.error(errorMessage(error))
+  }
+}
+
+async function extractSelection(nodeId?: string) {
+  const trigger = store.typeMap.get('trigger.subflow')
+  const execute = store.typeMap.get(executeKind)
+  if (!trigger || !execute || extracting.value || readonly.value || runBusy.value || packageName.value) return
+  const parent = draft()
+  const original = snapshot()
+  const ids = new Set(nodeId ? [nodeId] : nodes.value.filter(n => n.selected).map(n => n.id))
+  extracting.value = true
+  let childId: string | undefined
+  try {
+    const owned = descendants(nodes.value, ids)
+    if (nodeId) owned.delete(nodeId)
+    const plan = nodeId ? extractBody(parent, nodeId, owned, trigger, execute) : extractLoop(parent, ids, trigger, execute)
+    const accepted = await confirm({
+      title: 'Extract reusable sub-flow?',
+      message: `Save and publish “${plan.child.name}” with ${plan.steps}. ${nodeId ? 'The loop will call this flow once per batch.' : 'The next step receives one summary.'} Undo restores the parent draft but keeps the child.`,
+      confirmLabel: nodeId ? 'Publish and replace steps' : 'Publish child and create loop',
+    })
+    const unchanged = () => route.params.id === parent.id && props.id === parent.id && !readonly.value && !runBusy.value && original === snapshot()
+    if (!accepted || !unchanged()) return
+    const { flow, warnings } = await flowClient.saveFlow({ flow: plan.child, folderId: folderId.value })
+    if (!flow) throw new Error('Child draft was not saved.')
+    childId = flow.id
+    if (warnings.length || !unchanged()) throw new Error(warnings[0] ?? 'Review the child draft before publishing.')
+    const { flow: published } = await versionClient.publishFlow({
+      flowId: flow.id, expectedDraftVersion: flow.draftVersion, expectedPublishedVersion: flow.publishedVersion,
+    })
+    if (!published?.publishedVersion || !unchanged()) throw new Error('Publication or parent draft changed. Review the saved child.')
+    const result = plan.replace(flow.id)
+    const inspection = await flowClient.inspectNodeConfigs({ nodes: result.nodes.filter(n => n.id === plan.loopId) })
+    if (inspection.warnings[plan.loopId]) throw new Error(inspection.warnings[plan.loopId])
+    if (!unchanged() || !applyAssistantDraft(result)) throw new Error('Parent draft changed during extraction.')
+    showDetails(plan.loopId)
+  } catch (error) {
+    const id = childId
+    toast.error(errorMessage(error), id ? {
+      action: { label: 'Open child', onClick: () => { void router.push({ name: 'flow', params: { id } }) } },
+    } : {})
+  } finally {
+    extracting.value = false
+  }
+}
+
 function selectedGraph(nodeId?: string) {
-  if (nodeId) return copyGraph(draft(), new Set([nodeId]))
+  if (nodeId) return copyGraph(draft(), descendants(nodes.value, new Set([nodeId])))
   const ids = new Set(nodes.value.filter((node) => node.selected).map((node) => node.id))
   if (!ids.size && selectedId.value) ids.add(selectedId.value)
-  return copyGraph(draft(), ids)
+  return copyGraph(draft(), descendants(nodes.value, ids))
 }
 
 async function copySelection(nodeId?: string) {
@@ -649,11 +870,11 @@ const canAlign = computed(() => loaded.value && !readonly.value &&
 
 function alignNodes(axis: LayoutAxis) {
   if (!canAlign.value) return
-  const aligned = layoutGraph(draft(), axis, id => getInternalNode(id)?.measured)
+  const aligned = new Map(layoutGraph(draft(), axis, id => getInternalNode(id)?.measured).map(n => [n.id, n]))
   let changed = false
-  const next = nodes.value.map((node, index) => {
-    const target = aligned[index]
-    if (!target || target.type === 'core.note' ||
+  const next = nodes.value.map(node => {
+    const target = aligned.get(node.id)
+    if (!target || node.parentId || target.type === GROUP || target.type === 'core.note' ||
       (target.x === node.position.x && target.y === node.position.y)) return node
     changed = true
     return { ...node, position: { x: target.x, y: target.y } }
@@ -711,6 +932,13 @@ const canvasResults = computed(() => {
 async function save() {
   flushNote()
   if (readonly.value || saving.value || archivingFlow.value) return
+  const missingTarget = nodes.value.find(({ data }) => data?.type === executeKind
+    && !data.disabled && data.config.mode === 'batches' && !data.config.flowId)
+  if (missingTarget) {
+    showDetails(missingTarget.id)
+    toast.error(`Loop over items (${missingTarget.id}): select a sub-flow before saving.`)
+    return
+  }
   saving.value = true
   try {
     const savingSnapshot = snapshot()
@@ -799,6 +1027,11 @@ async function insertNode(type: string, position: XY, link?: QuickAddLink) {
   if (type === 'core.note') config.width = NOTE_INITIAL_WIDTH
   const id = nextNodeId(type, nodes.value.map((n) => n.id))
   const connection = link ? quickAddConnection(nodeType, config, id, link) : undefined
+  if (link?.side === 'source' && (link.port === 'body' || loopOwner(link.nodeId))
+    && (connection?.targetHandle !== 'main' || !outputPorts(nodeType, config).includes('main'))) {
+    toast.error('Choose a step with a main input and output.')
+    return
+  }
   batching = true
   try {
     nodes.value = [...nodes.value, { id, type: NODE_COMPONENT, position, ...(type === 'core.note' ? noteSize(config) : {}), data: { type, behaviorVersion: nodeType?.behaviorVersion, config, disabled: false } }]
@@ -848,6 +1081,17 @@ function onDrop(event: DragEvent) {
   const type = event.dataTransfer?.getData(DRAG_TYPE)
   if (!type) return
   const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
+  const frame = frameAt(position)
+  if (frame?.data.type === LOOP && !store.typeMap.get(type)?.trigger && type !== GROUP && type !== 'core.note') {
+    const last = steps(frame.id, edges.value).at(-1)
+    void insertNode(type, position, { nodeId: last ?? frame.id, port: last ? 'main' : 'body', side: 'source' })
+    return
+  }
+  if (frame?.data.type === GROUP && type !== GROUP) {
+    const id = nextNodeId(type, nodes.value.map(n => n.id))
+    void insertNode(type, position).then(() => moveIntoFrame(id))
+    return
+  }
   const isNote = type === 'core.note'
   void addNode(type, {
     x: position.x - (isNote ? NOTE_INITIAL_WIDTH / 2 : 54),
@@ -1034,7 +1278,21 @@ function isCanvasFocus(target: EventTarget | null) {
   return target instanceof Element && target.matches('.vue-flow, .vue-flow__pane, .vue-flow__renderer')
 }
 
+function loopOwner(id: string) {
+  const parent = canvasNodes.value.get(id)?.parentId
+  return parent && canvasNodes.value.get(parent)?.data.type === LOOP ? parent : undefined
+}
+
 function validConnection(c: Connection | Edge): boolean {
+  const owner = c.sourceHandle === 'body' ? c.source : loopOwner(c.source)
+  if (owner || loopOwner(c.target)) {
+    const existing = edges.value.find(e => e.target === c.target)
+    if (existing) return existing.source === c.source && existing.sourceHandle === c.sourceHandle && existing.targetHandle === c.targetHandle
+    if (!owner || c.target === owner || port(c.targetHandle) !== 'main'
+      || (c.sourceHandle !== 'body' && port(c.sourceHandle) !== 'main')
+      || edges.value.some(e => (e.source === c.source && e.sourceHandle === c.sourceHandle)
+        || (e.source === c.target && e.sourceHandle !== 'body'))) return false
+  }
   const data = nodes.value.find((node) => node.id === c.target)?.data
   const target = store.resolve(data)
   return !!target && !target.trigger && inputPorts(target, data?.config).includes(port(c.targetHandle))
@@ -1158,7 +1416,9 @@ function onCanvasKey(event: KeyboardEvent) {
       const disabled = eligible.some(node => !node.data?.disabled)
       setDisabled(eligible, disabled)
     } else if (selection.length) {
-      void deleteElements({ nodes: selection })
+      const single = selection.length === 1 ? selection[0] : undefined
+      if (single && (single.data.type === GROUP || single.data.type === LOOP)) unwrap(single.id)
+      else void deleteElements({ nodes: selection })
     } else if (activeEdge.value) {
       void removeConnection(activeEdge.value.id)
     }
@@ -1439,12 +1699,26 @@ function openNodeDetails(id: string) {
 
 const beforeDelete: OnBeforeDelete<Node<NodeData>, Edge<EdgeData>> = async ({ nodes: removed }) => {
   if (readonly.value) return false
+  const frame = removed.find(n => n.data.type === GROUP || n.data.type === LOOP)
+  if (frame) {
+    // Vue Flow includes hidden descendants when deleting a parent.
+    // Unwrap a single frame instead of cascading through its contents.
+    const owned = descendants(nodes.value, new Set([frame.id]))
+    if (removed.every(n => owned.has(n.id))) unwrap(frame.id)
+    else toast.info('Unwrap or ungroup frames before deleting a mixed selection.')
+    return false
+  }
   if (preservesTrigger(triggerIds.value, removed.map(node => node.id))) return true
   toast.info('Keep at least one trigger in the flow. Nothing was deleted.')
   return false
 }
 
 function onNodesDeleted(removed: Node<NodeData>[]) {
+  const deleted = new Set(removed.map(n => n.id))
+  nodes.value = nodes.value.map(n => {
+    if (n.data.type !== GROUP || !members(n).some(id => deleted.has(id))) return n
+    return { ...n, data: { ...n.data, config: { ...n.data.config, members: members(n).filter(id => !deleted.has(id)) } } }
+  })
   if (removed.some((node) => node.id === selectedId.value)) selectedId.value = undefined
   const remaining = new Set(breakpoints.value)
   let changed = false
@@ -1589,6 +1863,18 @@ const inputTriggerId = computed(() => {
   if (inputTriggers.value.some(({ value }) => value === previous)) return previous
   return inputTriggers.value.length === 1 ? inputTriggers.value[0]?.value : undefined
 })
+function countInput(id: string) {
+  const incoming = incomingByNode.value.get(id)
+  if (!incoming?.length) return
+  let total = 0
+  for (const edge of incoming) {
+    const count = edgeItems(run.nodes, edge)
+    if (count === undefined) return
+    total += count
+  }
+  return total
+}
+const inputCount = computed(() => countInput(selectedId.value ?? ''))
 const inputSources = computed(() => (incomingByNode.value.get(selectedId.value ?? '') ?? []).map((edge) => ({
   id: edge.id,
   label: `${nodes.value.find((node) => node.id === edge.source)?.data?.name || edge.source} · ${port(edge.sourceHandle)} → ${port(edge.targetHandle)}`,
@@ -2636,7 +2922,43 @@ registerQuickActions('Flow editor actions', [
             />
           </template>
           <template #node-wormation="node">
+            <FrameNode
+              v-if="node.data.type === LOOP || node.data.type === GROUP"
+              :node="canvasNodes.get(node.id) ?? node"
+              :count="frameCounts.get(node.id) ?? 0"
+              :total="countInput(node.id)"
+              :readonly="readonly"
+              @resize-start="flushNote(); resizing = $event"
+              @resize-end="finishResize(node.id, $event)"
+              @add="addInside(node.id, $event)"
+              @edit="showDetails(node.id)"
+              @toggle="toggleFrame(node.id)"
+              @unwrap="unwrap(node.id)"
+            >
+              <NodeActions
+                :open="nodeMenu?.id === node.id"
+                :point="nodeMenu?.id === node.id ? nodeMenu.point : undefined"
+                :readonly="readonly"
+                :runnable="false"
+                :run-busy="runBusy"
+                :can-test="false"
+                :can-load-input="false"
+                :protect-from-delete="false"
+                :can-toggle-disabled="false"
+                :node-disabled="false"
+                :can-loop="node.data.type === LOOP"
+                :conversion="node.data.type === LOOP && !packageName ? 'Extract steps as sub-flow' : undefined"
+                @convert="extractSelection(node.id)"
+                @update:open="setNodeMenuOpen(node.id, $event)"
+                @details="showDetails(node.id)"
+                @copy="copySelection(node.id)"
+                @duplicate="duplicateSelection(node.id)"
+                @loop="wrapSelection(node.id)"
+                @delete="unwrap(node.id)"
+              />
+            </FrameNode>
             <FlowNode
+              v-else
               v-bind="node"
               :readonly="readonly"
               :multi="multi"
@@ -2664,12 +2986,16 @@ registerQuickActions('Flow editor actions', [
                   :can-toggle-disabled="canToggleNode(node.data)"
                   :node-disabled="!!node.data?.disabled"
                   :can-break="auth.operator && !packageName && node.data?.type !== 'core.note'"
+                  :can-loop="!extracting && !runBusy && !packageName && !typeOf(node.id)?.trigger && node.data?.type !== 'core.note'"
+                  :conversion="node.data.type === executeKind && node.data.config.flowId && !packageName ? 'Inline sub-flow steps' : undefined"
                   :breakpoint="breakpoints.has(node.id)"
+                  @convert="inlineCall(node.id)"
                   @update:open="setNodeMenuOpen(node.id, $event)"
                   @details="openNodeDetails(node.id)"
                   @run="nodeAction(node.id, $event)"
                   @copy="copySelection(node.id)"
                   @duplicate="duplicateSelection(node.id)"
+                  @loop="wrapSelection(node.id)"
                   @toggle-disabled="toggleNodeDisabled(node.id)"
                   @toggle-breakpoint="toggleBreakpoint(node.id)"
                   @delete="deleteNode(node.id, true)"
@@ -2716,6 +3042,29 @@ registerQuickActions('Flow editor actions', [
               @keydown.backspace.prevent
               @escape-key-down="dismissCanvasMenu"
             >
+              <ContextMenuItem
+                v-if="nodes.some(n => n.selected)"
+                :disabled="runBusy || readonly"
+                class="flex cursor-default items-center rounded-sm px-2 py-1.5 outline-none data-disabled:opacity-50 data-highlighted:bg-accent"
+                @select="wrapSelection()"
+              >
+                Wrap in loop
+              </ContextMenuItem>
+              <ContextMenuItem
+                v-if="nodes.some(n => n.selected && !n.parentId)"
+                class="flex cursor-default items-center rounded-sm px-2 py-1.5 outline-none data-highlighted:bg-accent"
+                @select="groupSelection"
+              >
+                Group nodes
+              </ContextMenuItem>
+              <ContextMenuItem
+                v-if="!packageName && nodes.some(n => n.selected)"
+                :disabled="extracting || runBusy || readonly"
+                class="flex cursor-default items-center rounded-sm px-2 py-1.5 outline-none data-highlighted:bg-accent"
+                @select="extractSelection()"
+              >
+                Extract reusable sub-flow…
+              </ContextMenuItem>
               <ContextMenuLabel class="px-2 py-1 text-xs text-muted-foreground">
                 Align nodes
               </ContextMenuLabel>
@@ -2776,6 +3125,7 @@ registerQuickActions('Flow editor actions', [
       :can-test="canTest(selected.id)"
       :test-package-flow="!!packageName && selected.data.type === 'trigger.subflow'"
       :input-sources="inputSources"
+      :input-count="inputCount"
       :input-triggers="inputTriggers"
       :input-trigger="inputTriggerId"
       :upstream-nodes="upstreamNodes"
@@ -2790,6 +3140,7 @@ registerQuickActions('Flow editor actions', [
       :recorded-wiring-matches="recordedWiringMatches"
       :paused="paused?.nodeId === selected.id"
       @upgrade="upgradeBehavior"
+      @use-inline-loop="useInlineLoop"
       @update:config="updateConfig"
       @flush-note="flushNote"
       @update:settings="updateNodeSettings"

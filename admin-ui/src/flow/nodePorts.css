@@ -1,0 +1,18 @@
+:deep(.vue-flow__handle) {
+  width: 12px;
+  height: 12px;
+  background: var(--card);
+  border: 2px solid currentColor;
+  color: var(--node-outline);
+}
+:deep(.vue-flow__handle-left) {
+  left: -1px;
+  border-radius: 3px;
+}
+:deep(.vue-flow__handle-right) {
+  right: -1px;
+}
+:deep(.vue-flow__handle.connectionindicator:hover),
+:deep(.vue-flow__handle.valid) {
+  background: currentColor;
+}

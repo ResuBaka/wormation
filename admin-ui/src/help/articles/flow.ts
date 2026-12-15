@@ -458,6 +458,30 @@ export default {
       ],
     },
     {
+      title: 'Pace requests or loop over items',
+      id: 'loop-over-items',
+      steps: [
+        'In HTTP Request, choose Batching → Sequential to send one request at a time, or Parallel for independent calls. Set Items per batch to 5 and Pause between batches to 1000 ms. For 20 items this adds three one-second pauses. Set the pause to 0 for no delay.',
+        'In Parallel, choose Max parallel requests (1–16). Each batch finishes before the next starts. Responses stay in input order. Use Sequential for pagination or binary transfers. Pauses can total up to 30 seconds; use a sub-flow with Wait for longer delays.',
+        'Add Loop over items, then click + inside the frame or drop a node into it. Or Shift-click a connected chain, right-click and choose Wrap in loop. Save the parent flow directly. Unwrap loop keeps the steps.',
+        'Select the loop header and drag a corner to resize it. The frame keeps enough room for its steps. Connect the square input on the left and the round Done output on the right.',
+        'Inside a loop, Load input previews the first batch. Earlier steps run, but the selected step and later steps do not. Use Test this node to run just the selected step with that input.',
+        'Set Items per batch to 1 for individual items. Select Sequential or Parallel. Parallel runs up to the configured number of batches together, waits for all of them and pauses before the next wave. Done returns the last step’s rows in batch order or a single summary.',
+        'Drop another loop inside the first for nested iteration. Each inner loop receives the current outer batch. Open View iterations and select a batch to see its steps and data. A failed batch can stop further waves or be skipped.',
+        'To make four requests instead of twenty, use batches of five and add Aggregate before HTTP Request inside the frame. Send the resulting array to an API that accepts multiple records.',
+        'To reuse a loop body, right-click its frame and choose Extract steps as sub-flow. This publishes a separate child. To copy a compatible saved chain back, right-click Execute Flow and choose Inline sub-flow steps.',
+      ],
+    },
+    {
+      title: 'Organize the canvas with node groups',
+      id: 'node-groups',
+      steps: [
+        'Shift-click the nodes to organize, then right-click the selection and choose Group nodes. Or add Node group and drag nodes into it.',
+        'Drag the header to move the group. Use Frame settings to rename it or change the frame color. Collapse the frame to hide its members, or drag individual nodes outside it.',
+        'Choose Ungroup nodes to remove the frame. Grouping and collapsing never change the execution order or connections.',
+      ],
+    },
+    {
       title: 'Choose a sub-flow from the incoming data',
       id: 'dynamic-execute-flow',
       steps: [

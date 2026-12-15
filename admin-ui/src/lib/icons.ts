@@ -98,6 +98,8 @@ import {
   Video,
   Webhook,
   Workflow,
+  Repeat,
+  Group,
 } from '@lucide/vue'
 import type { Component } from 'vue'
 
@@ -136,6 +138,8 @@ export const NODE_ICONS: Record<string, Component> = {
   hourglass: Hourglass,
   'clipboard-check': ClipboardCheck,
   workflow: Workflow,
+  repeat: Repeat,
+  group: Group,
   package: Package,
   // Data
   calculator: Calculator,

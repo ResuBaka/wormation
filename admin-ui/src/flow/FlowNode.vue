@@ -29,7 +29,11 @@ const target = computed(() => quickAdd?.connectTarget.value?.nodeId === props.id
 const showStub = (port: string) => !!quickAdd?.enabled.value && !quickAdd.connectedOutputs.value.has(outputKey(props.id, port))
 
 const type = computed(() => flows.resolve(props.data))
-const name = computed(() => props.data.name || type.value?.displayName || props.data.type)
+const name = computed(() => {
+  if (props.data.name) return props.data.name
+  if (props.data.type === 'core.executeFlow' && props.data.config.mode === 'batches') return 'Loop over items'
+  return type.value?.displayName || props.data.type
+})
 const isNote = computed(() => props.data.type === 'core.note')
 const conversion = computed(() => {
   const { format, targetFormat } = props.data.config
@@ -462,30 +466,12 @@ watch(
 .port-label.out {
   left: calc(100% + 10px);
 }
-:deep(.vue-flow__handle) {
-  width: 12px;
-  height: 12px;
-  background: var(--card);
-  border: 2px solid currentColor;
-  color: var(--node-outline);
-}
-:deep(.vue-flow__handle-left) {
-  left: -1px;
-  border-radius: 3px;
-}
-:deep(.vue-flow__handle-right) {
-  right: -1px;
-}
 .port-label.error-port,
 :deep(.vue-flow__handle.error-port) {
   color: var(--destructive);
 }
 .port-label.out.below {
   transform: translateY(3px);
-}
-:deep(.vue-flow__handle.connectionindicator:hover),
-:deep(.vue-flow__handle.valid) {
-  background: currentColor;
 }
 /* "+" after an unconnected output: shown on selection, hover, focus and touch devices. */
 .add-stub-track {
@@ -551,3 +537,4 @@ watch(
   }
 }
 </style>
+<style scoped src="./nodePorts.css"></style>

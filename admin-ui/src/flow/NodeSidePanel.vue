@@ -51,6 +51,7 @@ const props = defineProps<{
   canTest?: boolean
   testPackageFlow?: boolean
   inputSources: { id: string; label: string }[]
+  inputCount?: number
   inputTriggers: Option[]
   inputTrigger?: string
   upstreamNodes: Option[]
@@ -69,6 +70,7 @@ const emit = defineEmits<{
   upgrade: [type?: string]
   'flush-note': []
   'update:config': [Config]; 'update:settings': [NodeSettings]; 'update:name': [string]
+  'use-inline-loop': []
   run: [action: 'input' | 'test']; pin: [port: string, items: unknown[]]; unpin: []
   'update:input-trigger': [id?: string]
   close: []; delete: []; 'attach-recorded': []
@@ -443,7 +445,9 @@ const usage = computed(() => {
         </template>
       </ExecutionError>
       <ChildRuns
-        v-if="runId && (nodeType?.type === 'core.executeFlow' || nodeType?.type === 'ai.agent')"
+        v-if="runId && (nodeType?.type === 'core.executeFlow' || nodeType?.type === 'ai.agent' || nodeType?.type === 'core.loop')"
+        :batches="config.mode === 'batches' || nodeType?.type === 'core.loop'"
+        :active="!runFinished"
         :run-id="runId"
         :node-id="nodeId"
         :version="version"
@@ -589,12 +593,14 @@ const usage = computed(() => {
             <strong>Check configuration:</strong> {{ warning }}
           </p>
           <NodeConfigPanel
+            :input-count="inputCount"
             :node-id="nodeId"
             :node-type="nodeType"
             :config="config"
             :readonly="readonly"
             :run-id="mappedHistory ?? runId"
             :workflow-chat-input="workflowChatInput"
+            @use-inline-loop="emit('use-inline-loop')"
             @flush-note="emit('flush-note')"
             @update:config="emit('update:config', $event)"
           />

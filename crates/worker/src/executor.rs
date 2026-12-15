@@ -60,6 +60,8 @@ enum Step {
 }
 
 struct Execution<'a> {
+    definition: &'a wormation_engine::FlowDefinition,
+    preview_loops: BTreeSet<&'a str>,
     pool: &'a PgPool,
     registry: &'a Registry,
     limits: Limits,
@@ -129,7 +131,19 @@ pub async fn run(
     }
     let claim = run.claim();
     let run_id = run.id.to_string();
+    // Load input walks into each enclosing body, but a loop upstream
+    // through Done must still run normally and provide its complete output.
+    let mut preview_loops = BTreeSet::new();
+    if let (Some(target), Some(path)) = (input_target, &scope) {
+        for edge in &definition.edges {
+            if edge.from_port == "body" && (edge.to == target || path.contains(edge.to.as_str())) {
+                preview_loops.insert(edge.from.as_str());
+            }
+        }
+    }
     let mut execution = Execution {
+        definition,
+        preview_loops,
         pool,
         registry,
         limits,

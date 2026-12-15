@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleDot, Copy, CopyPlus, Ellipsis, PanelRight, Play, Power, PowerOff, StepForward, Trash2 } from '@lucide/vue'
+import { CircleDot, Copy, CopyPlus, Ellipsis, PanelRight, Play, Power, PowerOff, Repeat, StepForward, Trash2 } from '@lucide/vue'
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -25,6 +25,8 @@ const props = defineProps<{
   canToggleDisabled: boolean
   nodeDisabled: boolean
   canBreak?: boolean
+  canLoop?: boolean
+  conversion?: string
   breakpoint?: boolean
 }>()
 const emit = defineEmits<{
@@ -33,6 +35,8 @@ const emit = defineEmits<{
   run: [action: 'input' | 'test']
   copy: []
   duplicate: []
+  loop: []
+  convert: []
   'toggle-disabled': []
   'toggle-breakpoint': []
   delete: []
@@ -87,6 +91,13 @@ const itemClass = 'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5
           </DropdownMenuItem>
           <template v-if="!readonly">
             <DropdownMenuItem
+              v-if="conversion"
+              :class="itemClass"
+              @select="emit('convert')"
+            >
+              <Repeat /> {{ conversion }}
+            </DropdownMenuItem>
+            <DropdownMenuItem
               v-if="canBreak"
               :class="itemClass"
               @select="emit('toggle-breakpoint')"
@@ -136,6 +147,13 @@ const itemClass = 'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5
               @select="emit('duplicate')"
             >
               <CopyPlus /> Duplicate node
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="canLoop"
+              :class="itemClass"
+              @select="emit('loop')"
+            >
+              <Repeat /> Loop over items…
             </DropdownMenuItem>
             <DropdownMenuItem
               v-if="canToggleDisabled"

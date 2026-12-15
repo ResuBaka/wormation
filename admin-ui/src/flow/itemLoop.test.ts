@@ -1,0 +1,81 @@
+import { create } from '@bufbuild/protobuf'
+import { describe, expect, it } from 'vitest'
+import { FlowSchema, NodeTypeSchema } from '@/gen/wormation/v1/flow_pb'
+import { executeFlow, extractBody, extractLoop, inlineSubflow, wrapLoop } from './itemLoop'
+import { toGraph, fromGraph } from './convert'
+
+const trigger = create(NodeTypeSchema, { type: 'trigger.subflow', behaviorVersion: 1 })
+const execute = create(NodeTypeSchema, { type: executeFlow, behaviorVersion: 2 })
+const ids = new Set(['check', 'request'])
+function fixture() {
+  return create(FlowSchema, {
+    name: 'Prices',
+    nodes: [
+      { id: 'start', type: 'trigger.manual' },
+      { id: 'check', type: 'core.set', configJson: JSON.stringify({ value: "{{ $('request').id }}" }) },
+      { id: 'request', type: 'core.http', x: 300, behaviorVersion: 1 },
+      { id: 'end', type: 'core.log' },
+    ],
+    edges: [{ from: 'start', to: 'request' }, { from: 'request', to: 'check' }, { from: 'check', to: 'end' }],
+  })
+}
+
+describe('Loop over items', () => {
+  it('keeps the default trigger when the second trigger is grouped and collapsed', () => {
+    const flow = create(FlowSchema, { nodes: [
+      { id: 'group', type: 'core.group', configJson: '{"members":["second"],"collapsed":true}' },
+      { id: 'first', type: 'trigger.start' },
+      { id: 'second', type: 'trigger.start' },
+    ] })
+    const graph = toGraph(flow)
+    expect(graph.nodes.find(n => n.id === 'second')?.hidden).toBe(true)
+    expect(fromGraph(graph.nodes, graph.edges).nodes.map(n => n.id)).toEqual(['group', 'first', 'second'])
+  })
+
+  it('round-trips an extracted body without adding another batching level', () => {
+    const loop = create(NodeTypeSchema, { type: 'core.loop' })
+    const parent = wrapLoop(fixture(), ids, loop)
+    const plan = extractBody(parent, 'loop1', ids, trigger, execute)
+    plan.child.id = 'child'
+    const restored = inlineSubflow(plan.replace('child'), plan.loopId, plan.child, loop)
+    const graph = toGraph(restored)
+    expect(graph.nodes.filter(n => n.data.type === loop.type)).toHaveLength(1)
+    expect(graph.nodes.filter(n => n.parentId === 'loop1').map(n => n.data.type)).toEqual(['core.http', 'core.set'])
+    expect(graph.nodes.find(n => n.data.type === 'core.set')?.data.config.value).toContain("$('http1')")
+  })
+
+  it('keeps nested steps on the parent and routes Done to the original successor', () => {
+    const loop = create(NodeTypeSchema, { type: 'core.loop' })
+    const outer = wrapLoop(fixture(), ids, loop)
+    const nested = wrapLoop(outer, new Set(['request']), loop)
+    const graph = toGraph(nested)
+    expect(graph.nodes.find(n => n.id === 'request')?.parentId).toBe('loop2')
+    expect(graph.nodes.find(n => n.id === 'loop2')?.parentId).toBe('loop1')
+    expect(fromGraph(graph.nodes, graph.edges).edges).toContainEqual(expect.objectContaining({ from: 'loop1', to: 'end' }))
+  })
+
+  it('keeps internal references and only rewires the parent on replacement', () => {
+    const parent = fixture()
+    const plan = extractLoop(parent, ids, trigger, execute)
+    expect(plan.steps).toBe('request → check')
+    expect(plan.child.edges.map(e => [e.from, e.to])).toEqual([['subflow1', 'request'], ['request', 'check']])
+    const changed = plan.replace('child')
+    expect(parent).toEqual(fixture())
+    expect(changed.edges.map(e => [e.from, e.to])).toEqual([['start', plan.loopId], [plan.loopId, 'end']])
+    expect(changed.nodes.at(-1)).toMatchObject({ type: executeFlow, behaviorVersion: 2, x: 300 })
+    expect(changed.nodes.at(-1)?.configJson).toContain('"flowId":"child"')
+  })
+
+  it('rejects branches, crossing references and mapped exits', () => {
+    const graph = fixture()
+    graph.edges.push(...create(FlowSchema, { edges: [{ from: 'request', to: 'end' }] }).edges)
+    expect(() => extractLoop(graph, ids, trigger, execute)).toThrow(/branches/)
+    for (const expression of ['{{ $("start").id }}', "{{ $('start').id }}", '{{ $json.id }}']) {
+      const graph = fixture()
+      const target = graph.nodes.find(n => n.id === (expression.includes('$json') ? 'end' : 'request'))
+      if (!target) throw new Error('Missing fixture node')
+      target.configJson = JSON.stringify({ value: expression })
+      expect(() => extractLoop(graph, ids, trigger, execute)).toThrow(/reference|remap/)
+    }
+  })
+})

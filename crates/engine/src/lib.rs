@@ -6,6 +6,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub const LOOP_KIND: &str = "core.loop";
+pub const MAX_LOOP_DEPTH: usize = 10;
+
 use serde::{Deserialize, Serialize};
 
 pub mod internal_table;
@@ -131,6 +134,9 @@ pub trait NodeCatalog {
     }
     fn check_config(&self, _node: &Node) -> Result<(), String> {
         Ok(())
+    }
+    fn references(&self, _node: &Node) -> Vec<String> {
+        Vec::new()
     }
     fn is_trigger(&self, kind: &str) -> bool;
     fn input_ports(&self, node: &Node) -> Vec<String>;
@@ -435,7 +441,105 @@ impl FlowDefinition {
                 });
             }
         }
+        let bodies = self.loop_bodies()?;
+        if !bodies.is_empty() {
+            let owners: HashMap<_, _> = bodies
+                .iter()
+                .flat_map(|(&owner, steps)| steps.iter().map(move |n| (n.id.as_str(), owner)))
+                .collect();
+            for node in &self.nodes {
+                let invalid = |reason| ValidationError::InvalidType {
+                    node: node.id.clone(),
+                    reason,
+                };
+                let mut ancestor = owners.get(node.id.as_str());
+                let mut depth = usize::from(node.kind == LOOP_KIND);
+                while let Some(id) = ancestor {
+                    depth += 1;
+                    if depth > MAX_LOOP_DEPTH {
+                        return Err(invalid(format!(
+                            "A loop can be nested at most {MAX_LOOP_DEPTH} levels deep."
+                        )));
+                    }
+                    ancestor = owners.get(id);
+                }
+                if owners.contains_key(node.id.as_str())
+                    && !catalog
+                        .declared_output_ports(node)
+                        .iter()
+                        .any(|p| p == MAIN_PORT)
+                {
+                    return Err(invalid("A loop step needs a main output.".into()));
+                }
+                if node.kind == LOOP_KIND && !node.pin_data.is_empty() {
+                    return Err(invalid("Pin the step before the loop instead.".into()));
+                }
+                for id in catalog.references(node) {
+                    if owners.get(node.id.as_str()) != owners.get(id.as_str()) {
+                        return Err(invalid(format!(
+                            "Reference to `{id}` crosses a loop boundary. Pass the value as an item field."
+                        )));
+                    }
+                }
+            }
+        }
         Ok(order)
+    }
+
+    /// Body edges describe ownership, not a second output of the parent run.
+    /// Keep steps in the ordinary graph for versioning, permissions and exports.
+    pub fn loop_bodies(&self) -> Result<HashMap<&str, Vec<&Node>>, ValidationError> {
+        let mut bodies = HashMap::new();
+        if !self.nodes.iter().any(|n| n.kind == LOOP_KIND) {
+            return Ok(bodies);
+        }
+        let nodes: HashMap<_, _> = self.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let mut incoming = HashMap::new();
+        let mut outgoing = HashMap::<_, Vec<_>>::new();
+        for edge in &self.edges {
+            *incoming.entry(edge.to.as_str()).or_insert(0) += 1;
+            outgoing.entry(edge.from.as_str()).or_default().push(edge);
+        }
+        let mut owned = HashSet::new();
+        for container in self.nodes.iter().filter(|n| n.kind == LOOP_KIND) {
+            let invalid = || {
+                ValidationError::InvalidType {
+                node: container.id.clone(),
+                reason: "Loop steps must form one private main-port chain without branches or shared inputs.".into(),
+            }
+            };
+            let mut steps = Vec::new();
+            let mut starts = outgoing
+                .get(container.id.as_str())
+                .into_iter()
+                .flatten()
+                .filter(|e| e.from_port == "body");
+            let mut next = starts.next();
+            if starts.next().is_some() {
+                return Err(invalid());
+            }
+            while let Some(edge) = next {
+                let step = *nodes.get(edge.to.as_str()).ok_or_else(invalid)?;
+                if edge.to_port != MAIN_PORT
+                    || incoming.get(step.id.as_str()) != Some(&1)
+                    || !owned.insert(step.id.as_str())
+                {
+                    return Err(invalid());
+                }
+                steps.push(step);
+                let mut links = outgoing
+                    .get(step.id.as_str())
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| step.kind != LOOP_KIND || e.from_port != "body");
+                next = links.next();
+                if next.is_some_and(|e| e.from_port != MAIN_PORT) || links.next().is_some() {
+                    return Err(invalid());
+                }
+            }
+            bodies.insert(container.id.as_str(), steps);
+        }
+        Ok(bodies)
     }
 
     /// Incoming edges of a node, in definition order.
@@ -468,6 +572,31 @@ mod tests {
 
     fn edge(from: &str, to: &str) -> Edge {
         Edge::new(from, to)
+    }
+
+    #[test]
+    fn loop_steps_cannot_be_shared_or_branch_into_the_parent() {
+        let mut graph = FlowDefinition {
+            nodes: vec![
+                node("loop", LOOP_KIND),
+                node("step", "core.noop"),
+                node("done", "core.noop"),
+            ],
+            edges: vec![
+                edge("loop", "step").ports("body", "main"),
+                edge("loop", "done"),
+            ],
+        };
+        assert_eq!(graph.loop_bodies().unwrap()["loop"][0].id, "step");
+        for conflict in [
+            edge("step", "done"),
+            edge("done", "step"),
+            edge("loop", "done").ports("body", "main"),
+        ] {
+            graph.edges.push(conflict);
+            assert!(graph.loop_bodies().is_err());
+            graph.edges.pop();
+        }
     }
 
     /// `start` is the trigger, `if` has true/false, `merge` has input1/input2.

@@ -77,9 +77,78 @@ version. An already queued child is reused after worker recovery.
 a workflow bundle so the importer can remap their IDs. Dynamic calls are
 available in ordinary workflows; package members use fixed targets.
 
+== Choose sequential or parallel execution
+
+For a single *HTTP Request*, use *Batching*. *Off* keeps the original behavior:
+send each request as soon as the preceding one finishes. *Sequential* adds
+batch boundaries. *Parallel* overlaps independent requests within a batch,
+up to *Max parallel requests* (1–16, default 5) or the batch size, whichever
+is smaller. Both keep output in input order. Pagination and binary transfers
+require sequential execution. All pages of one item count as one item.
+
+With 20 items, set *Items per batch* to 5 and *Pause between batches* to
+1000 ms. Each group finishes before the pause begins. There are three pauses
+and 20 requests. Set the pause to 0 to remove the delay. To send four
+requests instead, use a serial loop of five items with *Aggregate* inside the
+child before *HTTP Request*. Send the array to a bulk endpoint.
+
+The HTTP options apply per node attempt, not across runs. Pauses (0–5000 ms
+each) count toward node and run deadlines. More than 30 seconds of planned
+pauses fails before dispatch. For longer waits use a child with *Wait*;
+a trailing wait also delays the final result. Continued errors count toward
+batch size. Stopping cannot retract in-flight requests; retries may repeat
+side effects. Upgrade all workers before enabling these fields on the server:
+older workers ignore the new options.
+
+== Inline loops and visual groups
+
+Add *Loop over items* and click *+* inside the frame, or select steps and
+choose *Wrap in loop*. Save and publish the parent normally. No separate
+flow or trigger is needed. Drag the header to move the frame, the chevron
+to collapse it, or use *Unwrap loop* to leave the chain on the canvas.
+Select the header and drag a corner to resize the expanded frame. Its
+minimum size follows the steps inside it. Connect incoming items to the
+square port on the left and the next step to the round *Done* port on the right.
+
+For a step inside a loop, *Load input* uses the first batch of each enclosing
+loop, even in parallel mode. It runs preceding steps and stops before the
+selected step. A loop connected through *Done* upstream runs to completion.
+
+Each iteration executes a private linear chain against one input batch.
+Use *Items per batch* = 1 for individual items. *Sequential* runs one batch
+at a time. *Parallel* runs waves of 1–16 concurrent batches; available workers
+determine actual concurrency. For example, 20 items, size 5 and concurrency 2
+produce two waves of two batches. A pause of 1000 ms delays the second wave
+by one second. Waiting releases the parent worker. A failure stops subsequent
+waves by default; *Continue* keeps successful results. Done emits the final
+step's rows in batch order, or select *Completion summary* for counts.
+If a batch stops the loop, the error includes the failing step's message
+when available. Open *View iterations* to inspect child runs. Loops share the 10-level
+child-run depth limit with sub-flows. Each loop has a 1,000-batch limit,
+100,000-item limit, and the worker byte limit for input waves and results.
+
+Drop another loop into the frame for nested iteration. Its input is the
+current outer batch. Pass values across boundaries as ordinary item fields.
+The parent stores the steps in its graph, so they travel with its draft,
+versions and exports. For MCP, add `core.loop` with `batchSize`, `execution`
+(`sequential` or `parallel`), `concurrency`, `pauseMs`, `batchFailure`
+(`stop` or `continue`) and `output` (`items` or `summary`). Use an edge
+with `from_port: "body"` to the first step, main edges between steps and
+the loop's own main port for Done. A nested loop has its own body edge.
+
+For layout only, select nodes and choose *Group nodes*. A `core.group` has
+no ports. Its `members` array lists node IDs. Collapse or move it without
+changing the wiring. *Ungroup nodes* keeps its contents.
+
+Use *Extract steps as sub-flow* for reusable logic. Review the steps before
+publishing the new child. Undo restores the parent draft but keeps the saved child.
+*Inline sub-flow steps* copies a compatible saved chain into the parent.
+For independent parallel child runs choose *Once per item* instead. It queues
+all calls together and worker availability determines concurrency.
+
 == Process items in serial batches
 
-Select *Serial batches* to pass the incoming items to the sub-flow in order,
+Select *Loop over items (serial batches)* to pass the incoming items to the sub-flow in order,
 one batch at a time. Set *Items per batch* from 1 to 1,000 (default 100).
 The node accepts up to 100,000 items and 1,000 batches per run. Use an Edit
 Fields node before Execute Flow if the child needs a different item shape.
@@ -102,3 +171,4 @@ On completion, the main output contains one object with `items`, `batches`,
 object also contains a `results` array with the last output of each
 successful child in batch order. Input batches and the collected summary
 are subject to the worker's node byte limit.
+Use *Split Out* on `results` to continue with individual rows.

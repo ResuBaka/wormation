@@ -105,6 +105,11 @@
     "kind": "core.filter"
   },
   {
+    "category": "Utility",
+    "icon": "group",
+    "kind": "core.group"
+  },
+  {
     "category": "Data",
     "icon": "book-text",
     "kind": "core.htmlToMarkdown"
@@ -133,6 +138,11 @@
     "category": "Utility",
     "icon": "scroll-text",
     "kind": "core.log"
+  },
+  {
+    "category": "Utility",
+    "icon": "repeat",
+    "kind": "core.loop"
   },
   {
     "category": "Data",

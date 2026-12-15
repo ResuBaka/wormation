@@ -102,6 +102,28 @@ fn reject_oversized_raw_manifest_and_pointers() {
     assert!(decode_bundle(b"version https://git-lfs.github.com/spec/v1\n").is_err());
 }
 
+/// `plugin test` decodes bundles with this function, so a packed bundle with
+/// icons must decode to the same manifest and component bytes.
+#[test]
+fn bundles_with_icons_decode_for_local_tests() {
+    let icon = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#4c26b7"/></svg>"##;
+    let manifest: Manifest = toml::from_str(&format!(
+        "id = \"logo\"\nversion = \"1.0.0\"\nkinds = [\"logo.app\"]\nicon = \"plugin:logo\"\n[icons]\nlogo = '{icon}'\n"
+    ))
+    .unwrap();
+    manifest.validate().unwrap();
+    let bytes = serde_json::to_vec(&Bundle {
+        manifest,
+        component: STANDARD.encode(b"\0asm"),
+    })
+    .unwrap();
+    let (decoded, component) = decode_bundle(&bytes).unwrap();
+    assert_eq!(component, b"\0asm");
+    assert_eq!(decoded.icon.as_deref(), Some("plugin:logo"));
+    assert!(decoded.icons["logo"].contains("#4c26b7"));
+    decoded.validate().unwrap();
+}
+
 pub async fn run(command: &Command) -> Result<()> {
     match command {
         Command::Pack {

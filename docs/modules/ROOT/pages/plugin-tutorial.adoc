@@ -192,6 +192,35 @@ just server plugin pack \
 `plugin pack` requires a new output file. If you rebuild before uploading, choose a fresh filename.
 For servers that require signed packages, see xref:plugins.adoc#plugin-manifest[the manifest reference].
 
+=== Optional: give the package its own icon
+
+Save an SVG drawing as `target/greeting-plugin/assets/greeting.svg`, for example:
+
+[source,xml]
+----
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <circle cx="12" cy="12" r="9"/>
+  <path d="M8 14s1.5 2 4 2 4-2 4-2"/>
+</svg>
+----
+
+Add it to `manifest.toml` and use it as the package icon:
+
+[source,toml]
+----
+icon = "plugin:greeting"
+
+[icons]
+greeting = "assets/greeting.svg"
+----
+
+To show the same icon on the node, set `icon: "plugin:greeting".into()` in the descriptor
+from step 2 and rebuild the component. Pack again to a new file: `plugin pack` checks
+the drawing, embeds a cleaned copy in the bundle and fails if a `plugin:` name is not
+declared under `[icons]`. `plugin test` runs the new bundle as before. Icons with
+`currentColor` follow the light and dark theme. For the allowed shapes and colours,
+see xref:plugins.adoc#plugin-icons[Package and node icons].
+
 === Start from a template and release on GitHub
 
 The https://github.com/wormation/plugin-release-action[plugin release Action]

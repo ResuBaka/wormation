@@ -639,6 +639,9 @@ versions. Drain dependent runs and disable the versions before downgrading.
 
 === Reuse credentials on upgrade
 
+Credential sharing requires Wormation v0.21.0 or later on all servers,
+workers and the Admin UI. Existing plugin manifests need no changes.
+
 Under *Installed*, each version shows how many nodes use it and in how many
 flows. These are configuration counts, not executions. The same node ID in
 the draft and published revision of one flow counts once per version. If you

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-15
+
 ### Added
 
 - Administrators can share selected credentials with compatible versions of the same tenant plugin under **Manage capabilities**. Switch a draft node to an approved version without copying its secret. Rotation affects all linked versions; access can be revoked independently.
@@ -455,7 +457,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.20.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.21.0...main
+[0.21.0]: https://github.com/wormation/wormation/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/wormation/wormation/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/wormation/wormation/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/wormation/wormation/compare/v0.17.2...v0.18.0

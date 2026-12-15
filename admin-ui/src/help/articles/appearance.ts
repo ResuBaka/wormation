@@ -15,7 +15,9 @@ export default {
     {
       title: 'Set the default theme',
       paragraphs: [
-        'Choose Default light scheme and Default dark scheme, then select Save platform defaults. For a theme that only affects your browser, use Appearance in the account menu.',
+        'Choose a Default light scheme or Default dark scheme to preview it in this tab. The logo previews show both selected schemes.',
+        'Select Save platform defaults to apply both choices. Select Discard changes or leave the page to cancel the preview. Your browser preferences stay the same.',
+        'For a theme that only affects your browser, use Appearance in the account menu.',
         'Select Wormatia in both lists to use the club’s red palette in light and dark mode.',
       ],
     },

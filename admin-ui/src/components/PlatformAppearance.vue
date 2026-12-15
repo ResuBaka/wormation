@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, systemClient } from '@/api/client'
@@ -10,21 +10,38 @@ import { Button } from '@/components/ui/button'
 import { useAppearanceStore } from '@/stores/appearance'
 
 const appearance = useAppearanceStore()
-const light = ref<string>()
-const dark = ref<string>()
+const draft = ref(appearance.defaults)
 const loading = ref(true)
 const saving = ref(false)
 const loadError = ref('')
 const saveError = ref('')
-const dirty = computed(() => light.value !== appearance.defaults.light.id || dark.value !== appearance.defaults.dark.id)
+const dirty = computed(() => draft.value.light.id !== appearance.defaults.light.id || draft.value.dark.id !== appearance.defaults.dark.id)
+
+function selectScheme(mode: 'light' | 'dark', value: string | undefined) {
+  const schemes = mode === 'light' ? lightSchemes : darkSchemes
+  const scheme = schemes.find(({ id }) => id === value)
+  if (!scheme) return
+  draft.value = { ...draft.value, [mode]: scheme }
+  saveError.value = ''
+  appearance.preview = dirty.value ? { mode, scheme } : undefined
+}
+
+function reset() {
+  draft.value = appearance.defaults
+  saveError.value = ''
+  appearance.preview = undefined
+}
+
+onScopeDispose(() => {
+  appearance.preview = undefined
+})
 
 async function load() {
   loading.value = true
   loadError.value = ''
   try {
     await appearance.loadDefaults()
-    light.value = appearance.defaults.light.id
-    dark.value = appearance.defaults.dark.id
+    draft.value = appearance.defaults
   } catch (error) {
     loadError.value = errorMessage(error)
   } finally {
@@ -33,17 +50,16 @@ async function load() {
 }
 
 async function save() {
-  const lightScheme = lightSchemes.find(({ id }) => id === light.value)
-  const darkScheme = darkSchemes.find(({ id }) => id === dark.value)
-  if (!lightScheme || !darkScheme || saving.value || !dirty.value) return
+  if (saving.value || !dirty.value) return
   saving.value = true
   saveError.value = ''
   try {
     const result = await systemClient.setAppearanceDefaults({
-      defaults: { lightScheme: lightScheme.code, darkScheme: darkScheme.code },
+      defaults: { lightScheme: draft.value.light.code, darkScheme: draft.value.dark.code },
     })
     if (!result.defaults) throw new Error('The server did not return the saved defaults.')
     appearance.setDefaults(result.defaults)
+    reset()
     toast.success('Platform appearance defaults saved')
   } catch (error) {
     saveError.value = errorMessage(error)
@@ -101,16 +117,18 @@ onMounted(load)
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
         <SchemeSelect
-          v-model="light"
+          :model-value="draft.light.id"
           label="Default light scheme"
           :schemes="lightSchemes"
           :disabled="saving"
+          @update:model-value="selectScheme('light', $event)"
         />
         <SchemeSelect
-          v-model="dark"
+          :model-value="draft.dark.id"
           label="Default dark scheme"
           :schemes="darkSchemes"
           :disabled="saving"
+          @update:model-value="selectScheme('dark', $event)"
         />
       </div>
       <p
@@ -120,15 +138,34 @@ onMounted(load)
       >
         {{ saveError }}
       </p>
-      <div>
+      <div class="flex flex-wrap items-center gap-2">
         <Button
           type="submit"
           :disabled="saving || !dirty"
         >
           {{ saving ? 'Saving…' : 'Save platform defaults' }}
         </Button>
+        <Button
+          v-if="dirty"
+          type="button"
+          variant="outline"
+          :disabled="saving"
+          @click="reset"
+        >
+          Discard changes
+        </Button>
+        <span
+          v-if="appearance.preview"
+          role="status"
+          class="text-sm text-muted-foreground"
+        >
+          Previewing {{ appearance.preview.scheme.label }} ({{ appearance.preview.mode }}) in this tab only.
+        </span>
       </div>
     </form>
-    <InstanceLogoSettings v-if="!loading && !loadError" />
+    <InstanceLogoSettings
+      v-if="!loading && !loadError"
+      :schemes="draft"
+    />
   </div>
 </template>

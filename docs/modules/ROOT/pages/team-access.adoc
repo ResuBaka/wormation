@@ -71,7 +71,9 @@ Choose *Platform default* for either mode to use the installation's preset for t
 *Reset to defaults* restores System mode and follows both platform defaults again.
 
 Installation administrators can change the presets under *Admin settings* → *Platform appearance*.
-The installation starts with Wormation's original Default schemes. Changes apply across
+Selecting a light or dark scheme previews it in the current tab without changing browser preferences.
+Select *Discard changes* or leave the page to cancel the preview. Select *Save platform defaults*
+to save both schemes. The installation starts with Wormation's original Default schemes. Saved changes apply across
 all tenants and are picked up when users next load the app, including the sign-in and
 invitation pages. Explicit browser choices still take precedence for their mode.
 

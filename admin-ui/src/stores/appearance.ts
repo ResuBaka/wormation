@@ -15,7 +15,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const lightLogoSrc = ref<string>()
   const darkLogoSrc = ref<string>()
   const hasCustomLogo = computed(() => Boolean(lightLogoSrc.value || darkLogoSrc.value))
-  const resolved = computed(() => resolveAppearance(preferences.value, defaults.value, prefersDark.value))
+  const preview = ref<ReturnType<typeof resolveAppearance>>()
+  const resolved = computed(() => preview.value ?? resolveAppearance(preferences.value, defaults.value, prefersDark.value))
   const logoSrc = computed(() => resolved.value.mode === 'dark' ? darkLogoSrc.value : lightLogoSrc.value)
 
   watch(resolved, ({ mode, scheme }) => {
@@ -44,6 +45,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   })
 
   function setPreferences(next: Preferences) {
+    preview.value = undefined
     preferences.value = next
     try {
       if (next.mode === 'system' && !next.lightScheme && !next.darkScheme) {
@@ -80,7 +82,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   }
 
   return {
-    preferences, defaults, resolved, setPreferences, loadDefaults, setDefaults, setLogos,
+    preferences, defaults, preview, resolved, setPreferences, loadDefaults, setDefaults, setLogos,
     lightLogoSrc, darkLogoSrc, logoSrc, hasCustomLogo,
   }
 })

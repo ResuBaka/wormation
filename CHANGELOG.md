@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Installation administrators can preview light and dark color schemes in **Platform appearance** before saving them for everyone.
+
 ## [0.21.0] - 2026-12-15
 
 ### Added

@@ -31,12 +31,53 @@ async function stage(page: Page, mode: 'light' | 'dark') {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
-test('theme logos persist, switch on public pages and reset independently', async ({ page, browser, baseURL }) => {
-  await page.emulateMedia({ colorScheme: 'dark' })
+async function openAppearance(page: Page) {
   await page.goto('/admin/settings/appearance')
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
   await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+}
+
+test('platform scheme previews are temporary and respect personal settings on exit', async ({ page }) => {
+  const preferences = JSON.stringify({ mode: 'light', lightScheme: 'solarized-light' })
+  await page.addInitScript(value => localStorage.setItem('rustmation.appearance', value), preferences)
+  await openAppearance(page)
+  const root = page.locator('html')
+  const save = page.getByRole('button', { name: 'Save platform defaults' })
+  const choose = async (mode: string, name: string) => {
+    await page.getByRole('combobox', { name: `Default ${mode} scheme` }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  await expect(root).toHaveAttribute('data-scheme', 'solarized-light')
+  await choose('light', 'Tokyo Day')
+  await expect(root).toHaveAttribute('data-scheme', 'tokyo-night-day')
+  await choose('dark', 'Tokyo Night')
+  await expect(root).toHaveAttribute('data-scheme', 'tokyo-night-night')
+  await expect(root).toHaveClass(/\bdark\b/)
+  const logos = page.locator('fieldset [data-scheme]')
+  await expect(logos.first()).toHaveAttribute('data-scheme', 'tokyo-night-day')
+  await expect(logos.last()).toHaveAttribute('data-scheme', 'tokyo-night-night')
+  expect(await page.evaluate(() => localStorage.getItem('rustmation.appearance'))).toBe(preferences)
+  await page.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(root).toHaveAttribute('data-scheme', 'solarized-light')
+  await expect(save).toBeDisabled()
+  await choose('dark', 'Tokyo Night')
+  await page.getByRole('link', { name: 'Tenants', exact: true }).click()
+  await expect(root).toHaveAttribute('data-scheme', 'solarized-light')
+  await page.getByRole('link', { name: 'Platform appearance' }).click()
+  await expect(logos.last()).toHaveAttribute('data-scheme', 'default-dark')
+  await choose('dark', 'Tokyo Night')
+  await save.click()
+  await expect(root).toHaveAttribute('data-scheme', 'solarized-light')
+  await expect(logos.last()).toHaveAttribute('data-scheme', 'tokyo-night-night')
+  await choose('dark', 'Default')
+  await save.click()
+  await expect(page.getByRole('button', { name: 'Discard changes' })).toHaveCount(0)
+})
+
+test('theme logos persist, switch on public pages and reset independently', async ({ page, browser, baseURL }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openAppearance(page)
   const header = page.locator('header img').first()
   const save = page.getByRole('button', { name: 'Save logos' })
   await stage(page, 'light')

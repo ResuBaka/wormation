@@ -297,4 +297,53 @@ mod tests {
         );
         server.await.unwrap();
     }
+
+    #[tokio::test]
+    async fn other_approved_hosts_receive_only_unauthenticated_requests() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut client, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                assert!(request.len() < 4096);
+                request.push(client.read_u8().await.unwrap());
+            }
+            let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+            assert!(request.starts_with("get / http/1.1\r\n"));
+            assert!(!request.contains("authorization"));
+            client
+                .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        // Both hosts are approved; the credential belongs to the first only.
+        let hosts = HashSet::from(["shop.example".into(), "127.0.0.1".into()]);
+        let credential = Resolved {
+            kind: "plugin:shop".into(),
+            public: BTreeMap::from([("origin".into(), "https://shop.example".into())]),
+            secrets: SecretFields::from_strings(BTreeMap::from([(
+                "token".into(),
+                "fixture-secret".into(),
+            )])),
+        };
+        let make = || HttpRequest {
+            method: "GET".into(),
+            url: format!("http://127.0.0.1:{port}/"),
+            headers: vec![],
+            body: None,
+        };
+        let network = Network::new(HttpOptions::default());
+        assert_eq!(
+            network
+                .fetch(&hosts, make(), Some(&credential))
+                .await
+                .err()
+                .unwrap(),
+            "authenticated requests must use the credential's exact origin",
+        );
+        let response = network.fetch(&hosts, make(), None).await.unwrap();
+        assert_eq!(response.status, 204);
+        server.await.unwrap();
+    }
 }

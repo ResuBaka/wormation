@@ -517,7 +517,7 @@ A credential type without `origin` needs `hosts` or `tenant_hosts`. A type with 
 fixed `origin` still requires that exact host in `hosts`, also with `tenant_hosts`.
 `tenant_hosts` works with `http_credential` too, for example for OAuth 2 client
 credentials, whose origin is part of the generic HTTP credential. Hosts entered by
-the administrator need a Wormation release newer than v0.17.2 on the packer, servers and workers.
+the administrator need Wormation v0.18.0 or later on the packer, servers and workers.
 
 The optional `test_path` is an absolute path on that origin without a query,
 fragment, escapes or traversal. The worker performs a GET only when requested.

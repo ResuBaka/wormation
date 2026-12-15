@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-15
+
 ### Added
 
 - Tenant plugins for self-hosted services can let administrators approve their destinations. With `tenant_hosts = true` in the manifest, *Manage capabilities* accepts exact host names, and plugin credential types without a fixed `origin` store a Service URL per credential on an approved host. One marketplace package now serves any number of installations.
@@ -429,7 +431,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.17.2...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.18.0...main
+[0.18.0]: https://github.com/wormation/wormation/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/wormation/wormation/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/wormation/wormation/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/wormation/wormation/compare/v0.16.0...v0.17.0

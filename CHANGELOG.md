@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- New **Edit Fields** nodes start with *Keep only edited fields* checked. Existing nodes, and nodes saved without the option, keep extending each item.
+
 ## [0.19.0] - 2026-12-15
 
 ### Added

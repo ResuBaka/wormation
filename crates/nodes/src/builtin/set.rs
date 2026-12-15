@@ -101,10 +101,16 @@ impl Node for Set {
             "pencil-line",
             schema::form(vec![
                 schema::field("assignments", "Fields to edit", "assignments"),
+                // New nodes start with the option on; a saved config without
+                // the field keeps the original behavior (extend the item).
                 schema::with(
-                    schema::field("keepOnlySet", "Keep only edited fields", "boolean"),
-                    "default",
-                    json!(false),
+                    schema::with(
+                        schema::field("keepOnlySet", "Keep only edited fields", "boolean"),
+                        "default",
+                        json!(false),
+                    ),
+                    "initial",
+                    json!(true),
                 ),
             ]),
         )

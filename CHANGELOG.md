@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-15
+
 ### Added
 
 - Tenant plugins can take their destinations from credentials. With `hosts_from_credentials = true`, a plugin credential type without a fixed `origin` accepts any public HTTPS Service URL, and the plugin may call the URL of the credential selected on the node. Connect one marketplace package to any number of self-hosted services without approving each host.
@@ -435,7 +437,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.18.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.19.0...main
+[0.19.0]: https://github.com/wormation/wormation/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/wormation/wormation/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/wormation/wormation/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/wormation/wormation/compare/v0.17.0...v0.17.1

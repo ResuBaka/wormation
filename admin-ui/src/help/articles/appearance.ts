@@ -16,7 +16,7 @@ export default {
       title: 'Set the default theme',
       paragraphs: [
         'Choose a Default light scheme or Default dark scheme to preview it in this tab. The logo previews show both selected schemes.',
-        'Choose Default corner radius to preview square or rounded corners on controls in both modes. The starting radius is 0.125rem.',
+        'Choose Default corner radius to preview square or rounded corners on controls in both modes. The starting radius is 0.375rem.',
         'Select Save platform defaults to apply the schemes and radius. Select Discard changes or leave the page to cancel the preview. Your browser preferences stay the same.',
         'For a theme that only affects your browser, use Appearance in the account menu.',
         'Select Wormatia in both lists to use the club’s red palette in light and dark mode.',

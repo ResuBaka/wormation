@@ -1,5 +1,7 @@
 use crate::{PgPool, Result};
 
+const DEFAULT_CORNER_RADIUS_PX: i32 = 6;
+
 #[derive(Debug, PartialEq)]
 pub struct Logo {
     pub mime_type: String,
@@ -55,7 +57,7 @@ pub async fn defaults(pool: &PgPool) -> Result<Defaults> {
     .fetch_optional(pool)
     .await?
     .unwrap_or_else(|| Defaults {
-        corner_radius_px: 2,
+        corner_radius_px: DEFAULT_CORNER_RADIUS_PX,
         ..Defaults::default()
     }))
 }
@@ -69,7 +71,7 @@ pub async fn set_defaults(
     // Older clients only send schemes. Preserve the radius atomically on update.
     Ok(sqlx::query_scalar(
         "INSERT INTO appearance_defaults (singleton, light_scheme, dark_scheme, corner_radius_px)
-         VALUES (TRUE, $1, $2, COALESCE($3, 2))
+         VALUES (TRUE, $1, $2, COALESCE($3, $4))
          ON CONFLICT (singleton) DO UPDATE
          SET light_scheme = EXCLUDED.light_scheme, dark_scheme = EXCLUDED.dark_scheme,
              corner_radius_px = COALESCE($3, appearance_defaults.corner_radius_px)
@@ -78,6 +80,7 @@ pub async fn set_defaults(
     .bind(light)
     .bind(dark)
     .bind(corner_radius_px)
+    .bind(DEFAULT_CORNER_RADIUS_PX)
     .fetch_one(pool)
     .await?)
 }

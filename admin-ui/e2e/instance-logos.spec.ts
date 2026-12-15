@@ -91,6 +91,8 @@ test('personal previews are reversible and override saved platform corners only 
     await page.getByRole('option', { name, exact: true }).click()
   }
 
+  await expect(page.getByRole('combobox', { name: 'Default corner radius' })).toHaveText('0.375rem')
+  await expect(root).toHaveCSS('--radius', '0.375rem')
   await choose('Default corner radius', '0.5rem')
   await expect(root).toHaveCSS('--radius', '0.5rem')
   await account()
@@ -141,7 +143,7 @@ test('personal previews are reversible and override saved platform corners only 
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(root).toHaveCSS('--radius', '0rem')
-  await choose('Default corner radius', '0.125rem')
+  await choose('Default corner radius', '0.375rem')
   await save.click()
   await expect(page.getByRole('button', { name: 'Discard changes' })).toHaveCount(0)
   await expect(root).toHaveCSS('--radius', '0rem')

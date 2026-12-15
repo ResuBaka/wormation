@@ -4,14 +4,16 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { systemClient } from '@/api/client'
 import { appearanceStorageKey, cornerRadius, parsePreferences, radiusRem, resolveAppearance, type CornerRadius, type Preferences } from '@/appearance/preferences'
-import { platformSchemes } from '@/appearance/schemes'
+import { platformSchemes, type PlatformSchemes } from '@/appearance/schemes'
 import type { AppearanceDefaults, InstanceLogo } from '@/gen/wormation/v1/system_pb'
+
+const defaultRadius = 6
 
 export const useAppearanceStore = defineStore('appearance', () => {
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   const prefersDark = ref(media.matches)
   const preferences = ref<Preferences>(readPreferences())
-  const defaults = ref({ ...platformSchemes(), radius: 2 as CornerRadius })
+  const defaults = ref<PlatformSchemes & { radius: CornerRadius }>({ ...platformSchemes(), radius: defaultRadius })
   const lightLogoSrc = ref<string>()
   const darkLogoSrc = ref<string>()
   const hasCustomLogo = computed(() => Boolean(lightLogoSrc.value || darkLogoSrc.value))
@@ -69,7 +71,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   function setDefaults(next: AppearanceDefaults) {
     defaults.value = {
       ...platformSchemes(next.lightScheme, next.darkScheme),
-      radius: cornerRadius(next.cornerRadiusPx) ?? 2,
+      radius: cornerRadius(next.cornerRadiusPx) ?? defaultRadius,
     }
   }
 

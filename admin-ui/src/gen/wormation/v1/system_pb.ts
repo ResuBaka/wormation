@@ -335,7 +335,7 @@ export type AppearanceDefaults = Message<"wormation.v1.AppearanceDefaults"> & {
   darkScheme: DarkColorScheme;
 
   /**
-   * Base radius at 16px per rem: 0, 2 (default), 4, 6 or 8. Omit on write to preserve it.
+   * Base radius at 16px per rem: 0, 2, 4, 6 (default) or 8. Omit on write to preserve it.
    *
    * @generated from field: optional int32 corner_radius_px = 3;
    */

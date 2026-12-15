@@ -19,8 +19,9 @@ async fn logo_slots_and_schemes_are_independent(pool: PgPool) {
     assert_eq!(logos.dark.as_ref(), Some(&dark));
     let d = defaults(&pool).await.unwrap();
     assert_eq!((d.light_scheme, d.dark_scheme), (1, 1));
+    assert_eq!(d.corner_radius_px, 6);
     set_logo(&pool, Light, Some(&light)).await.unwrap();
-    set_defaults(&pool, 2, 3, Some(6)).await.unwrap();
+    set_defaults(&pool, 2, 3, Some(2)).await.unwrap();
     let pair = defaults(&pool).await.unwrap().into_logos();
     assert_eq!(pair.light.as_ref(), Some(&light));
     assert_eq!(pair.dark.as_ref(), Some(&dark));
@@ -36,14 +37,14 @@ async fn logo_slots_and_schemes_are_independent(pool: PgPool) {
     assert_eq!(pair.dark.as_ref(), Some(&light));
     let d = defaults(&pool).await.unwrap();
     assert_eq!((d.light_scheme, d.dark_scheme), (2, 3));
-    assert_eq!(d.corner_radius_px, 6);
+    assert_eq!(d.corner_radius_px, 2);
 }
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn scheme_only_updates_preserve_the_radius_including_square_corners(pool: PgPool) {
-    assert_eq!(defaults(&pool).await.unwrap().corner_radius_px, 2);
-    assert_eq!(set_defaults(&pool, 1, 2, None).await.unwrap(), 2);
+    assert_eq!(defaults(&pool).await.unwrap().corner_radius_px, 6);
+    assert_eq!(set_defaults(&pool, 1, 2, None).await.unwrap(), 6);
     set_defaults(&pool, 2, 3, Some(0)).await.unwrap();
     assert_eq!(set_defaults(&pool, 1, 1, None).await.unwrap(), 0);
     assert!(set_defaults(&pool, 1, 1, Some(7)).await.is_err());

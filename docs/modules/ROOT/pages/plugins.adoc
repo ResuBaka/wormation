@@ -537,8 +537,9 @@ For a working example, follow xref:plugin-credentials.adoc[Add authentication to
 Leave `http_credential` false or omit it.
 |===
 
-Starting with v0.17.0, a tenant package can request one credential per
-node kind. Directory plugins cannot request saved credentials.
+Starting with v0.17.0, a tenant package can request one credential selection per
+node kind; from v0.22.0 that selection may be of one of several bound types (see
+<<connection-credentials>>). Directory plugins cannot request saved credentials.
 The host adds the picker and applies authentication to `http-fetch` without
 passing the secret or selection to the component. Keep `credential` out of
 the guest form. Credential declarations require no additional WIT imports.
@@ -647,11 +648,12 @@ host-owned selection:
 
 [source,json]
 ----
-{"credential": {"origin": "https://shop.example.com",
+{"credential": {"type": "connection", "origin": "https://shop.example.com",
                 "fields": {"client_id": "…", "platform": "paas", "store_code": "default"}}}
 ----
 
-`origin` is the fixed `origin` or the credential's *Service URL*. Secrets, tokens,
+`type` is the local ID of the selected credential type, `origin` the fixed
+`origin` or the credential's *Service URL*. Secrets, tokens,
 the credential ID and its name are never passed. Without `expose` the guest sees
 no `credential` key, as before. Guests build request URLs from `origin`; the host
 still applies authentication only there.
@@ -663,6 +665,12 @@ origin. The token URL must be HTTPS on a host listed in `hosts`; the administrat
 approves that host together with the type, and the worker contacts the token URL
 only while an enabled version may use the credential. Connection tests obtain a
 token and then probe `test_path`. Tokens never reach the guest.
+
+*Several connection types per node.* Bind a kind to more than one type, with one
+`[[credential_bindings]]` entry per type and the same `required` flag, to offer
+for example a token connection and an OAuth connection on one node. The picker
+lists credentials of every bound type, and the guest tells them apart by
+`config.credential.type`.
 
 Changing fields, options, `required`, `expose` or the strategy creates a new
 compatibility fingerprint for <<reuse-credentials>>; labels and defaults don't.

@@ -238,7 +238,7 @@ pub fn glyph_to_pb(value: &serde_json::Value) -> Option<pb::IconGlyph> {
 }
 
 pub fn node_type_to_pb(mut d: NodeDescriptor) -> pb::NodeType {
-    let plugin_type = d.plugin_type().map(str::to_owned);
+    let plugin_types: Vec<String> = d.plugin_types().into_iter().map(str::to_owned).collect();
     let custom_icon = d
         .config_schema
         .as_object_mut()
@@ -289,7 +289,7 @@ pub fn node_type_to_pb(mut d: NodeDescriptor) -> pb::NodeType {
                     .types
                     .iter()
                     .map(|id| (*id).into())
-                    .chain(plugin_type.iter().cloned())
+                    .chain(plugin_types.iter().cloned())
                     .collect(),
                 required: field.required,
             })

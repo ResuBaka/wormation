@@ -318,7 +318,7 @@ impl Definition {
     }
 
     /// The public connection data of a stored credential for the guest:
-    /// its effective origin and every non-secret declared field.
+    /// the local type ID, its effective origin and every non-secret field.
     pub fn projection(&self, source: &Resolved, origin: &str) -> serde_json::Value {
         let fields: serde_json::Map<String, serde_json::Value> = self
             .fields
@@ -331,7 +331,9 @@ impl Definition {
                     .map(|v| (f.name.clone(), serde_json::Value::String(v.clone())))
             })
             .collect();
-        serde_json::json!({ "origin": origin, "fields": fields })
+        // `type` is the publisher's local type ID, so a node bound to several
+        // connection types knows which one is selected.
+        serde_json::json!({ "type": self.id, "origin": origin, "fields": fields })
     }
 
     /// The destination of a stored credential under the current grant.
@@ -952,7 +954,7 @@ fn connection_fields_and_oauth_client_credentials() {
     let projection = d.projection(&resolved, "https://shop.example");
     assert_eq!(
         projection,
-        serde_json::json!({"origin":"https://shop.example","fields":{"client_id":"abc","platform":"paas","store_code":"default"}})
+        serde_json::json!({"type":"connection","origin":"https://shop.example","fields":{"client_id":"abc","platform":"paas","store_code":"default"}})
     );
     assert!(
         !projection.to_string().contains("s3cret") && !projection.to_string().contains("tok\"")

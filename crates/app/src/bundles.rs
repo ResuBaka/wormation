@@ -451,10 +451,11 @@ pub(crate) fn prepare_single(
                 }
                 if field.types.is_empty() {
                     let descriptor = implementation.descriptor();
-                    let kind = descriptor
-                        .plugin_type()
-                        .ok_or_else(|| Error::Invalid("missing plugin credential type".into()))?;
-                    check(&mut node.config[field.field], &[kind]);
+                    let kinds = descriptor.plugin_types();
+                    if kinds.is_empty() {
+                        return Err(Error::Invalid("missing plugin credential type".into()));
+                    }
+                    check(&mut node.config[field.field], &kinds);
                 } else {
                     check(&mut node.config[field.field], field.types);
                 }

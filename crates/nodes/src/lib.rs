@@ -309,12 +309,16 @@ pub struct CredentialField {
 
 impl NodeDescriptor {
     /// Only the host creates a credential field with runtime-owned type metadata.
-    pub fn plugin_type(&self) -> Option<&str> {
-        self.credentials
-            .iter()
-            .any(|f| f.types.is_empty())
-            .then(|| self.config_schema["pluginCredential"]["type"].as_str())
-            .flatten()
+    /// A plugin node may accept several credential types (plan 182).
+    pub fn plugin_types(&self) -> Vec<&str> {
+        if !self.credentials.iter().any(|f| f.types.is_empty()) {
+            return Vec::new();
+        }
+        let binding = &self.config_schema["pluginCredential"];
+        match binding["types"].as_array() {
+            Some(types) => types.iter().filter_map(serde_json::Value::as_str).collect(),
+            None => binding["type"].as_str().into_iter().collect(),
+        }
     }
 }
 
@@ -597,13 +601,16 @@ impl Registry {
                 references.push(wormation_credentials::Reference {
                     id,
                     allowed_types: if field.types.is_empty() {
-                        vec![
-                            implementation
-                                .descriptor()
-                                .plugin_type()
-                                .ok_or("missing plugin credential type")?
-                                .to_owned(),
-                        ]
+                        let descriptor = implementation.descriptor();
+                        let types: Vec<String> = descriptor
+                            .plugin_types()
+                            .into_iter()
+                            .map(str::to_owned)
+                            .collect();
+                        if types.is_empty() {
+                            return Err("missing plugin credential type".into());
+                        }
+                        types
                     } else {
                         field.types.iter().map(|s| s.to_string()).collect()
                     },
@@ -681,4 +688,38 @@ impl NodeCatalog for Registry {
             .map(|n| n.output_ports(&node.config))
             .unwrap_or_default()
     }
+}
+
+#[test]
+fn plugin_descriptors_report_all_bound_credential_types() {
+    let mut descriptor = NodeDescriptor {
+        kind: "tenantpkg.shop.shop.api@1.0.0:abc".into(),
+        display_name: "Shop".into(),
+        category: "Plugins".into(),
+        description: "".into(),
+        icon: "package".into(),
+        inputs: vec![],
+        outputs: vec![],
+        dynamic_outputs: false,
+        trigger: false,
+        config_schema: serde_json::json!({"pluginCredential": {"type": "plugin:a", "types": ["plugin:a", "plugin:b"]}}),
+        credentials: &[CredentialField {
+            field: "credential",
+            types: &[],
+            required: true,
+        }],
+    };
+    assert_eq!(descriptor.plugin_types(), ["plugin:a", "plugin:b"]);
+    descriptor.config_schema = serde_json::json!({"pluginCredential": {"type": "plugin:a"}});
+    assert_eq!(
+        descriptor.plugin_types(),
+        ["plugin:a"],
+        "descriptors from older hosts"
+    );
+    descriptor.credentials = &[CredentialField {
+        field: "credential",
+        types: &["httpBearer"],
+        required: false,
+    }];
+    assert!(descriptor.plugin_types().is_empty());
 }

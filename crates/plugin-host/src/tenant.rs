@@ -205,15 +205,21 @@ impl Manifest {
                     .any(Definition::credential_origin),
             "hosts_from_credentials needs a credential type without origin"
         );
+        // A kind may accept several types (one binding per type), so a node
+        // can offer different connections, such as a token and an OAuth type.
+        // `required` must agree for all bindings of a kind.
         let mut bound = HashSet::new();
+        let mut required = std::collections::HashMap::new();
         for b in &self.credential_bindings {
             ensure!(
                 ids.contains(&b.local_id)
                     && !b.kinds.is_empty()
-                    && b.kinds
-                        .iter()
-                        .all(|k| self.kinds.contains(k) && bound.insert(k)),
-                "unknown or duplicate credential binding"
+                    && b.kinds.iter().all(|k| {
+                        self.kinds.contains(k)
+                            && bound.insert((k, &b.local_id))
+                            && *required.entry(k).or_insert(b.required) == b.required
+                    }),
+                "unknown or duplicate credential binding, or conflicting required flags"
             );
         }
         Ok(())
@@ -564,6 +570,57 @@ kinds = ["shop.api"]
 }
 
 #[test]
+fn a_kind_may_accept_several_connection_types() {
+    let manifest = |second_required: bool| {
+        toml::from_str::<Manifest>(&format!(
+            r#"
+id = "shop"
+version = "1.0.0"
+kinds = ["shop.api"]
+hosts = ["ims.example"]
+hosts_from_credentials = true
+
+[[credential_types]]
+id = "token"
+label = "Token connection"
+fields = [{{ name = "token", label = "Token", secret = true }}]
+auth = {{ kind = "bearer", token = "token" }}
+
+[[credential_types]]
+id = "oauth"
+label = "OAuth connection"
+fields = [
+  {{ name = "client_id", label = "Client ID", secret = false }},
+  {{ name = "client_secret", label = "Client secret", secret = true }},
+]
+auth = {{ kind = "oauth2_client_credentials", client_id = "client_id", client_secret = "client_secret", token_url = "https://ims.example/token" }}
+
+[[credential_bindings]]
+type = "token"
+kinds = ["shop.api"]
+
+[[credential_bindings]]
+type = "oauth"
+kinds = ["shop.api"]
+required = {second_required}
+"#
+        ))
+        .unwrap()
+    };
+    manifest(true).validate().unwrap();
+    assert!(
+        manifest(false).validate().is_err(),
+        "required flags must agree"
+    );
+    let mut duplicate = manifest(true);
+    duplicate.credential_bindings[1].local_id = "token".into();
+    assert!(
+        duplicate.validate().is_err(),
+        "a type is bound to a kind once"
+    );
+}
+
+#[test]
 fn signing_policy_binds_the_manifest_and_component_digest() {
     use ed25519_dalek::{Signer, SigningKey};
 
@@ -889,19 +946,33 @@ fn bind_credential(
     guest_kind: &str,
     descriptor: &mut wormation_nodes::NodeDescriptor,
 ) -> Option<super::GrantedBinding> {
-    let (id, definition, required) =
-        version.credential_recipes.iter().find_map(|(id, recipe)| {
+    // Every credential type bound to this kind, in recipe order.
+    let bound: Vec<_> = version
+        .credential_recipes
+        .iter()
+        .filter_map(|(id, recipe)| {
             let binding = recipe
                 .bindings
                 .iter()
                 .find(|b| b.kinds.iter().any(|k| k == guest_kind))?;
             Some((id, &recipe.definition, binding.required))
-        })?;
-    let approved = version.approved_types.contains(id)
-        && definition.granted(wormation_credentials::plugin::Destinations {
-            hosts: &version.approved_hosts,
-            from_credentials: version.hosts_from_credentials,
-        });
+        })
+        .collect();
+    let (first_id, first, required) = *bound.first()?;
+    let destinations = wormation_credentials::plugin::Destinations {
+        hosts: &version.approved_hosts,
+        from_credentials: version.hosts_from_credentials,
+    };
+    let types: Vec<(String, bool)> = bound
+        .iter()
+        .map(|(id, definition, _)| {
+            (
+                (*id).clone(),
+                version.approved_types.contains(id) && definition.granted(destinations),
+            )
+        })
+        .collect();
+    let approved = types.iter().any(|(_, approved)| *approved);
     descriptor.credentials = if required {
         &[CredentialField {
             field: "credential",
@@ -915,22 +986,30 @@ fn bind_credential(
             required: false,
         }]
     };
+    let credential_origin = bound.iter().any(|(_, d, _)| d.credential_origin());
     descriptor.config_schema["pluginCredential"] = json!({
-        "type": id, "package": version.package, "version": version.version,
-        "origin": definition.origin.clone().unwrap_or_default(),
-        "hosts": if definition.credential_origin() { version.approved_hosts.clone() } else { Vec::new() },
-        "anyHost": definition.credential_origin() && version.hosts_from_credentials,
+        "type": first_id,
+        "types": types.iter().map(|(id, _)| id).collect::<Vec<_>>(),
+        "package": version.package, "version": version.version,
+        "origin": first.origin.clone().unwrap_or_default(),
+        "hosts": if credential_origin { version.approved_hosts.clone() } else { Vec::new() },
+        "anyHost": credential_origin && version.hosts_from_credentials,
         "approved": approved, "required": required
     });
+    let label = if bound.len() == 1 {
+        first.label.clone()
+    } else {
+        "Connection".to_owned()
+    };
     if let Some(fields) = descriptor.config_schema["fields"].as_array_mut() {
         fields.push(json!({
-            "name":"credential", "label": definition.label, "type":"credential", "required":required
+            "name":"credential", "label": label, "type":"credential", "required":required
         }));
     }
     Some(super::GrantedBinding {
         pool: pool.clone(),
         tenant,
-        id: id.clone(),
+        types,
         required,
         approved,
     })

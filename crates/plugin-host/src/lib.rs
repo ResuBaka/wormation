@@ -403,7 +403,8 @@ fn guests_see_connection_data_but_never_the_credential_selection() {
 struct GrantedBinding {
     pool: wormation_db::PgPool,
     tenant: wormation_db::Uuid,
-    id: String,
+    /// Bound credential type IDs and whether each is currently approved.
+    types: Vec<(String, bool)>,
     required: bool,
     approved: bool,
 }
@@ -504,25 +505,35 @@ impl Node for ComponentNode {
                     // OAuth type exchanges its client secret during resolve.
                     let grant = match &self.binding {
                         Some(binding) => {
-                            if !wormation_db::plugin_links::allowed(
-                                &binding.pool,
-                                binding.tenant,
-                                id,
-                                &binding.id,
-                            )
-                            .await
-                            .map_err(|_| {
-                                NodeError::Execution("could not check credential link".into())
-                            })? {
-                                return Err(NodeError::Config(
-                                    "incompatible plugin credential".into(),
-                                ));
+                            // The selected credential decides which bound type applies.
+                            let mut recipe = None;
+                            for (id_type, approved) in &binding.types {
+                                if *approved
+                                    && wormation_db::plugin_links::allowed(
+                                        &binding.pool,
+                                        binding.tenant,
+                                        id,
+                                        id_type,
+                                    )
+                                    .await
+                                    .map_err(|_| {
+                                        NodeError::Execution(
+                                            "could not check credential link".into(),
+                                        )
+                                    })?
+                                {
+                                    recipe = Some(id_type);
+                                    break;
+                                }
                             }
+                            let recipe = recipe.ok_or_else(|| {
+                                NodeError::Config("incompatible plugin credential".into())
+                            })?;
                             Some(
                                 wormation_db::plugins::granted_recipe(
                                     &binding.pool,
                                     binding.tenant,
-                                    &binding.id,
+                                    recipe,
                                 )
                                 .await
                                 .map_err(|_| {

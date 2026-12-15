@@ -84,7 +84,10 @@ async function save() {
 </script>
 
 <template>
-  <section class="space-y-4 text-sm">
+  <section
+    class="space-y-4 text-sm"
+    :class="{ 'p-5': !flowId && !compact }"
+  >
     <p
       v-if="error"
       role="alert"

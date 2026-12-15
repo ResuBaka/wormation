@@ -18,6 +18,34 @@ pub struct Field {
     /// Allowed values, rendered as a select.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<FieldOption>,
+    /// Help text shown below the input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Example shown in an empty input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+}
+
+/// Presentation of the host-owned Service URL field of a type without a
+/// fixed origin.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceUrl {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+}
+
+/// Maximum length of a help text.
+pub const MAX_DESCRIPTION: usize = 300;
+
+fn help(text: &Option<String>, max: usize) -> bool {
+    text.as_ref().is_none_or(|t| {
+        !t.trim().is_empty() && t.chars().count() <= max && !t.contains(char::is_control)
+    })
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -116,6 +144,9 @@ pub struct Definition {
     /// guest as `config.credential`. Secrets are never passed.
     #[serde(default, skip_serializing_if = "is_false")]
     pub expose: bool,
+    /// Label and help text for the Service URL of a type without `origin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_url: Option<ServiceUrl>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -441,6 +472,21 @@ impl Definition {
             {
                 return Err("invalid OAuth scope");
             }
+        }
+        if let Some(url) = &self.service_url
+            && (self.origin.is_some()
+                || !help(&url.label, 80)
+                || !help(&url.description, MAX_DESCRIPTION)
+                || !help(&url.placeholder, 200))
+        {
+            return Err("service_url applies to types without origin and needs short plain texts");
+        }
+        if self
+            .fields
+            .iter()
+            .any(|f| !help(&f.description, MAX_DESCRIPTION) || !help(&f.placeholder, 200))
+        {
+            return Err("field descriptions and placeholders must be short plain texts");
         }
         let (secret, public) = self.auth.fields();
         let mut names = BTreeSet::new();
@@ -958,5 +1004,27 @@ fn connection_fields_and_oauth_client_credentials() {
     );
     assert!(
         !projection.to_string().contains("s3cret") && !projection.to_string().contains("tok\"")
+    );
+}
+
+#[test]
+fn service_url_and_field_texts_are_validated() {
+    let mut d: Definition = serde_json::from_value(serde_json::json!({
+        "id":"saas","label":"SaaS",
+        "service_url":{"label":"REST endpoint host","description":"Copy the REST endpoint up to .com.","placeholder":"https://na1.api.commerce.adobe.com"},
+        "fields":[{"name":"token","label":"Token","secret":true},
+                  {"name":"instance_id","label":"Instance ID","secret":false,"description":"Shown in Cloud Manager.","placeholder":"AbCd…"}],
+        "auth":{"kind":"bearer","token":"token"}
+    }))
+    .unwrap();
+    d.validate(&BTreeSet::new(), true).unwrap();
+    d.fields[1].description = Some("x".repeat(MAX_DESCRIPTION + 1));
+    assert!(d.validate(&BTreeSet::new(), true).is_err());
+    d.fields[1].description = None;
+    d.origin = Some("https://shop.example".into());
+    assert!(
+        d.validate(&BTreeSet::from(["shop.example".into()]), false)
+            .is_err(),
+        "service_url needs a credential-supplied origin"
     );
 }

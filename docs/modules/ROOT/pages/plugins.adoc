@@ -642,6 +642,12 @@ credentials; `options` (1 to 32 `value`/`label` pairs) turns the field into a
 select, and the stored value must be one of them. Values are at most 1 KiB.
 Connection fields cannot be secret.
 
+*Help texts.* Every field may have a `description` (shown below the input) and a
+`placeholder`. For a type without `origin`, `service_url = { label = "…",
+description = "…", placeholder = "…" }` renames and explains the *Service URL*
+field, for example to tell users which part of a vendor's endpoint to copy.
+Descriptions are at most 300 characters.
+
 *Connection data for the guest.* With `expose = true`, a node with a selected
 credential of this type receives its public data in the config, in place of the
 host-owned selection:

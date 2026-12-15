@@ -233,12 +233,17 @@ impl CredentialService for CredentialApi {
                     ),
                     fields: d
                         .credential_origin()
-                        .then(|| pb::CredentialField {
-                            name: wormation_credentials::plugin::ORIGIN_FIELD.into(),
-                            label: "Service URL".into(),
-                            secret: false,
-                            required: true,
-                            ..Default::default()
+                        .then(|| {
+                            let url = d.service_url.clone().unwrap_or_default();
+                            pb::CredentialField {
+                                name: wormation_credentials::plugin::ORIGIN_FIELD.into(),
+                                label: url.label.unwrap_or_else(|| "Service URL".into()),
+                                secret: false,
+                                required: true,
+                                description: url.description.unwrap_or_default(),
+                                placeholder: url.placeholder.unwrap_or_default(),
+                                ..Default::default()
+                            }
                         })
                         .into_iter()
                         .chain(d.fields.iter().map(|f| {
@@ -256,6 +261,8 @@ impl CredentialService for CredentialApi {
                                     })
                                     .collect(),
                                 default_value: f.default.clone().unwrap_or_default(),
+                                description: f.description.clone().unwrap_or_default(),
+                                placeholder: f.placeholder.clone().unwrap_or_default(),
                             }
                         }))
                         .collect(),
@@ -625,7 +632,17 @@ impl CredentialService for CredentialApi {
             }));
         }
         let verifier = inbound_verifier(&kind, &secrets, &public_meta).await?;
-        check_fixed_fields(kind.id, &public_meta, &current.public_meta.0, &secrets)?;
+        let reentered = kind
+            .required_secrets()
+            .iter()
+            .all(|f| secrets.get(f).is_some());
+        check_fixed_fields(
+            kind.id,
+            &public_meta,
+            &current.public_meta.0,
+            &secrets,
+            reentered,
+        )?;
         // An SFTP test may have pinned a key since we read the credential.
         public_meta.remove("fingerprint");
         let sealed_fields = key
@@ -818,7 +835,17 @@ impl CredentialService for CredentialApi {
             )
             .map_err(invalid_field)?;
         if let Some(existing) = &current {
-            check_fixed_fields(kind.id, &public_meta, &existing.public_meta.0, &secrets)?;
+            let reentered = kind
+                .required_secrets()
+                .iter()
+                .all(|f| secrets.get(f).is_some());
+            check_fixed_fields(
+                kind.id,
+                &public_meta,
+                &existing.public_meta.0,
+                &secrets,
+                reentered,
+            )?;
             public_meta.remove("fingerprint");
         } else {
             apply_preset_id(&mut public_meta, kind.id, input.preset_id.as_deref())?;
@@ -1467,11 +1494,15 @@ fn invalid_field(err: Error) -> Status {
     Status::invalid_argument(err.to_string())
 }
 
+/// Destination fields cannot change silently: that would send a stored secret
+/// somewhere else. A plugin credential may change its Service URL when all of
+/// its secrets are entered again in the same request (`secrets_reentered`).
 fn check_fixed_fields(
     kind: &str,
     incoming: &credentials::PublicMeta,
     current: &credentials::PublicMeta,
     secrets: &SecretFields,
+    secrets_reentered: bool,
 ) -> Result<(), Status> {
     for field in [
         "origin",
@@ -1495,6 +1526,14 @@ fn check_fixed_fields(
                 if secrets.get("password").is_none() {
                     return Err(Status::invalid_argument(
                         "re-enter the password to change PostgreSQL TLS mode",
+                    ));
+                }
+                continue;
+            }
+            if kind.starts_with("plugin:") && field == "origin" {
+                if !secrets_reentered {
+                    return Err(Status::invalid_argument(
+                        "re-enter the secrets to change the Service URL",
                     ));
                 }
                 continue;
@@ -1684,13 +1723,13 @@ mod tests {
         let current = BTreeMap::new();
         let mut fields = BTreeMap::from([("tls".into(), "require".into())]);
         let secrets = SecretFields::default();
-        assert!(check_fixed_fields("postgres", &fields, &current, &secrets).is_err());
+        assert!(check_fixed_fields("postgres", &fields, &current, &secrets, false).is_err());
         let secrets =
             SecretFields::from_strings(BTreeMap::from([("password".into(), "replacement".into())]));
-        assert!(check_fixed_fields("postgres", &fields, &current, &secrets).is_ok());
-        assert!(check_fixed_fields("mysql", &fields, &current, &secrets).is_err());
+        assert!(check_fixed_fields("postgres", &fields, &current, &secrets, false).is_ok());
+        assert!(check_fixed_fields("mysql", &fields, &current, &secrets, false).is_err());
         fields.insert("host".into(), "other.example".into());
-        assert!(check_fixed_fields("postgres", &fields, &current, &secrets).is_err());
+        assert!(check_fixed_fields("postgres", &fields, &current, &secrets, false).is_err());
     }
 
     #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
@@ -2542,20 +2581,53 @@ mod tests {
             Some("https://b.example")
         );
 
-        // Changing the destination needs a new credential.
-        let moved = api
-            .update_credential(req(
+        // Changing the destination needs the secret again, and an approved host.
+        let update = |fields: &[(&str, &str)]| {
+            req(
                 pb::UpdateCredentialRequest {
                     id: saved.id.clone(),
                     name: "Shop".into(),
-                    fields: HashMap::from([("origin".into(), "https://a.example".into())]),
+                    fields: fields
+                        .iter()
+                        .map(|(k, v)| ((*k).into(), (*v).into()))
+                        .collect(),
                     ..Default::default()
                 },
                 &p,
-            ))
+            )
+        };
+        let moved = api
+            .update_credential(update(&[("origin", "https://a.example")]))
             .await
             .unwrap_err();
         assert_eq!(moved.code(), tonic::Code::InvalidArgument);
+        assert!(moved.message().contains("re-enter the secrets"));
+        let elsewhere = api
+            .update_credential(update(&[
+                ("origin", "https://c.example"),
+                ("token", "new-secret"),
+            ]))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            elsewhere.code(),
+            tonic::Code::InvalidArgument,
+            "unapproved host"
+        );
+        let moved = api
+            .update_credential(update(&[
+                ("origin", "https://a.example"),
+                ("token", "new-secret"),
+            ]))
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        assert_eq!(
+            moved.public_meta.get("origin").map(String::as_str),
+            Some("https://a.example")
+        );
         api.test_credential(req(
             pb::TestCredentialRequest {
                 id: saved.id.clone(),

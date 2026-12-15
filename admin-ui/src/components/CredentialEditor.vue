@@ -963,10 +963,22 @@ async function submit() {
             :type="field.secret ? 'password' : 'text'"
             :autocomplete="field.secret ? 'new-password' : 'off'"
             :required="!!activeCredential?.managedFields[field.name] || !!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
-            :disabled="(!!activeCredential && fixedFields.has(field.name)) || (lockBaseUrl && field.name === 'baseUrl')"
-            :placeholder="field.name === 'origin' && selected?.pluginAnyHost ? 'https://api.example.com' : field.name === 'origin' && selected?.pluginHosts.length ? `https://${selected.pluginHosts[0]}` : field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : field.defaultValue || undefined"
+            :disabled="(!!activeCredential && fixedFields.has(field.name) && !(field.name === 'origin' && selected?.pluginPackage)) || (lockBaseUrl && field.name === 'baseUrl')"
+            :placeholder="field.placeholder ? field.placeholder : field.name === 'origin' && selected?.pluginAnyHost ? 'https://api.example.com' : field.name === 'origin' && selected?.pluginHosts.length ? `https://${selected.pluginHosts[0]}` : field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : field.defaultValue || undefined"
             @update:model-value="setFieldValue(field.name, String($event))"
           />
+          <span
+            v-if="field.description"
+            class="text-xs font-normal text-muted-foreground"
+          >
+            {{ field.description }}
+          </span>
+          <span
+            v-if="field.name === 'origin' && selected?.pluginPackage && activeCredential"
+            class="text-xs font-normal text-muted-foreground"
+          >
+            To change the Service URL, enter the secrets again.
+          </span>
           <span
             v-if="field.name === 'tls' && postgresTlsChanged"
             class="text-xs font-normal text-muted-foreground"

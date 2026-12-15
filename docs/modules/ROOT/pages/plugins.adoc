@@ -646,7 +646,10 @@ Connection fields cannot be secret.
 `placeholder`. For a type without `origin`, `service_url = { label = "…",
 description = "…", placeholder = "…" }` renames and explains the *Service URL*
 field, for example to tell users which part of a vendor's endpoint to copy.
-Descriptions are at most 300 characters.
+Descriptions are at most 300 characters. Add `path = true` to accept a base path
+after the host, such as a tenant or a subdirectory (`https://api.example.com/t1`):
+segments of letters, digits and `-._~`, no query or fragment. Authentication still
+applies to the whole origin; the guest receives the full address as `url`.
 
 *Connection data for the guest.* With `expose = true`, a node with a selected
 credential of this type receives its public data in the config, in place of the
@@ -655,6 +658,7 @@ host-owned selection:
 [source,json]
 ----
 {"credential": {"type": "connection", "origin": "https://shop.example.com",
+                "url": "https://shop.example.com",
                 "fields": {"client_id": "…", "platform": "paas", "store_code": "default"}}}
 ----
 

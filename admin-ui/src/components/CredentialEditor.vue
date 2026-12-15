@@ -245,6 +245,13 @@ function applyPresetDefaults(preset: CredentialPreset) {
   }
 }
 
+/** Show a plugin Service URL with its stored base path as one URL. */
+function withServicePath(meta: Record<string, string>) {
+  const { service_path: path, ...rest } = meta
+  if (path && rest.origin) rest.origin = `${rest.origin}${path}`
+  return rest
+}
+
 watch(open, async (visible, _, cleanup) => {
   cleanupAll()
   copiedRedirect.value = false
@@ -262,7 +269,7 @@ watch(open, async (visible, _, cleanup) => {
   presetId.value = props.credential?.publicMeta.presetId || undefined
   oauthAppId.value = props.credential?.oauthAppId || undefined
   useOAuthApp.value = Boolean(props.credential?.oauthAppId)
-  values.value = { ...props.credential?.publicMeta }
+  values.value = withServicePath({ ...props.credential?.publicMeta })
   externalFields.value = { ...props.credential?.externalFields }
   sources.value = {}
   managedFields.value = { ...props.credential?.managedFields }

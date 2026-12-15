@@ -37,7 +37,17 @@ pub struct ServiceUrl {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
+    /// Accept a base path after the host, such as a tenant or subdirectory.
+    /// Authentication still applies to the origin only.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub path: bool,
 }
+
+/// Public metadata key holding the base path of a Service URL.
+pub const SERVICE_PATH_FIELD: &str = "service_path";
+
+/// Maximum length of a Service URL base path.
+pub const MAX_SERVICE_PATH: usize = 200;
 
 /// Maximum length of a help text.
 pub const MAX_DESCRIPTION: usize = 300;
@@ -273,22 +283,46 @@ impl<'a> Destinations<'a> {
 /// origin (no port, path, query, fragment or userinfo) on an allowed host.
 /// Private networks are rejected again when a request is sent.
 pub fn approved_origin(value: &str, destinations: Destinations) -> Option<String> {
-    let url = url::Url::parse(value.trim()).ok()?;
+    service_url(value, destinations, false).map(|(origin, _)| origin)
+}
+
+/// Splits a Service URL into its normalized origin and, if `allow_path`, a
+/// base path such as `/tenant` (empty when absent). The path may only hold
+/// segments of letters, digits and `-._~`; no `.`/`..` segments, query or
+/// fragment.
+pub fn service_url(
+    value: &str,
+    destinations: Destinations,
+    allow_path: bool,
+) -> Option<(String, String)> {
+    let value = value.trim().trim_end_matches('/');
+    let url = url::Url::parse(value).ok()?;
     let host = url.host_str()?;
     let origin = url.origin().ascii_serialization();
+    let path = url.path().trim_end_matches('/').to_owned();
+    let path_ok = if allow_path {
+        path.len() <= MAX_SERVICE_PATH
+            && path.split('/').skip(1).all(|segment| {
+                !segment.is_empty()
+                    && segment != "."
+                    && segment != ".."
+                    && segment.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~')
+                    })
+            })
+    } else {
+        path.is_empty()
+    };
     (url.scheme() == "https"
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
         && url.query().is_none()
         && url.fragment().is_none()
-        && url.path() == "/"
-        && value
-            .trim()
-            .trim_end_matches('/')
-            .eq_ignore_ascii_case(&origin)
+        && path_ok
+        && value.eq_ignore_ascii_case(&format!("{origin}{path}"))
         && (destinations.from_credentials || destinations.hosts.iter().any(|h| h == host)))
-    .then_some(origin)
+    .then_some((origin, path))
 }
 
 impl Definition {
@@ -364,7 +398,14 @@ impl Definition {
             .collect();
         // `type` is the publisher's local type ID, so a node bound to several
         // connection types knows which one is selected.
-        serde_json::json!({ "type": self.id, "origin": origin, "fields": fields })
+        let path = source
+            .public
+            .get(SERVICE_PATH_FIELD)
+            .filter(|_| self.service_url.as_ref().is_some_and(|u| u.path))
+            .map_or("", String::as_str);
+        serde_json::json!({
+            "type": self.id, "origin": origin, "url": format!("{origin}{path}"), "fields": fields
+        })
     }
 
     /// The destination of a stored credential under the current grant.
@@ -512,6 +553,7 @@ impl Definition {
                         | "bucket"
                         | "accesstoken"
                         | "expiresat"
+                        | "service_path"
                 )
                 || f.secret != (f.name == secret)
                 || (auth && (!f.required || f.default.is_some() || !f.options.is_empty()))
@@ -556,10 +598,12 @@ impl Definition {
         external: &ExternalFields,
         destinations: Destinations,
     ) -> Result<(PublicMeta, SecretFields), Error> {
+        let allow_path = self.service_url.as_ref().is_some_and(|u| u.path);
         let origin = if self.credential_origin() {
             match fields.remove(ORIGIN_FIELD) {
                 Some(value) => Some(
-                    approved_origin(&value, destinations).ok_or(Error::UnapprovedPluginOrigin)?,
+                    service_url(&value, destinations, allow_path)
+                        .ok_or(Error::UnapprovedPluginOrigin)?,
                 ),
                 None if creating => return Err(Error::RequiredField("origin")),
                 None => None,
@@ -585,8 +629,12 @@ impl Definition {
             .map(|(name, value)| (name, zeroize::Zeroizing::new(value)))
             .collect();
         let mut public = PublicMeta::new();
-        if let Some(origin) = origin {
+        if let Some((origin, path)) = origin {
             public.insert(ORIGIN_FIELD.into(), origin);
+            if allow_path {
+                // Stored even when empty so an update can clear the path.
+                public.insert(SERVICE_PATH_FIELD.into(), path);
+            }
         }
         let mut secrets = SecretFields::default();
         for field in &self.fields {
@@ -1000,7 +1048,7 @@ fn connection_fields_and_oauth_client_credentials() {
     let projection = d.projection(&resolved, "https://shop.example");
     assert_eq!(
         projection,
-        serde_json::json!({"type":"connection","origin":"https://shop.example","fields":{"client_id":"abc","platform":"paas","store_code":"default"}})
+        serde_json::json!({"type":"connection","origin":"https://shop.example","url":"https://shop.example","fields":{"client_id":"abc","platform":"paas","store_code":"default"}})
     );
     assert!(
         !projection.to_string().contains("s3cret") && !projection.to_string().contains("tok\"")
@@ -1026,5 +1074,80 @@ fn service_url_and_field_texts_are_validated() {
         d.validate(&BTreeSet::from(["shop.example".into()]), false)
             .is_err(),
         "service_url needs a credential-supplied origin"
+    );
+}
+
+#[test]
+fn service_urls_may_carry_a_base_path_when_allowed() {
+    let open = Destinations {
+        hosts: &[],
+        from_credentials: true,
+    };
+    let endpoint = "https://na1-sandbox.api.commerce.adobe.com/AbCdEf0123456789XyZ";
+    assert_eq!(
+        service_url(endpoint, open, true),
+        Some((
+            "https://na1-sandbox.api.commerce.adobe.com".into(),
+            "/AbCdEf0123456789XyZ".into()
+        ))
+    );
+    assert_eq!(
+        service_url(&format!("{endpoint}/"), open, true).unwrap().1,
+        "/AbCdEf0123456789XyZ"
+    );
+    assert_eq!(
+        service_url("https://shop.example", open, true).unwrap().1,
+        ""
+    );
+    assert!(
+        service_url(endpoint, open, false).is_none(),
+        "paths need service_url.path"
+    );
+    for bad in [
+        "https://shop.example/a/../b",
+        "https://shop.example/a//b",
+        "https://shop.example/a%2fb",
+        "https://shop.example/a?x=1",
+        "https://shop.example/a#x",
+        "http://shop.example/a",
+        "https://shop.example:8443/a",
+    ] {
+        assert!(service_url(bad, open, true).is_none(), "{bad}");
+    }
+
+    let d: Definition = serde_json::from_value(serde_json::json!({
+        "id":"saas","label":"SaaS","expose":true,"service_url":{"label":"REST endpoint","path":true},
+        "fields":[{"name":"token","label":"Token","secret":true}],
+        "auth":{"kind":"bearer","token":"token"}
+    }))
+    .unwrap();
+    d.validate(&BTreeSet::new(), true).unwrap();
+    let input = PublicMeta::from([
+        ("origin".into(), endpoint.into()),
+        ("token".into(), "t".into()),
+    ]);
+    let (public, secrets) = d.split(input, true, &ExternalFields::new(), open).unwrap();
+    assert_eq!(
+        public.get("origin").map(String::as_str),
+        Some("https://na1-sandbox.api.commerce.adobe.com")
+    );
+    assert_eq!(
+        public.get("service_path").map(String::as_str),
+        Some("/AbCdEf0123456789XyZ")
+    );
+    let resolved = Resolved {
+        kind: "plugin:x".into(),
+        public,
+        secrets,
+    };
+    let http = d.http(&resolved, open).unwrap();
+    assert_eq!(
+        http.public.get("origin").map(String::as_str),
+        Some("https://na1-sandbox.api.commerce.adobe.com"),
+        "auth on the origin"
+    );
+    assert_eq!(
+        d.projection(&resolved, "https://na1-sandbox.api.commerce.adobe.com")["url"],
+        endpoint
     );
 }

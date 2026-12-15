@@ -629,7 +629,7 @@ async function submit() {
       </DialogHeader>
       <form
         ref="formRef"
-        class="-mx-2 grid max-h-[65vh] gap-3 overflow-y-auto px-2 py-1"
+        class="-mx-2 grid max-h-[65vh] grid-cols-1 gap-3 overflow-y-auto px-2 py-1"
         @submit.prevent="submit"
       >
         <Alert
@@ -676,9 +676,12 @@ async function submit() {
             <SelectTrigger
               id="credential-editor-type"
               size="sm"
-              class="w-full"
+              class="w-full min-w-0"
             >
-              <SelectValue placeholder="Select service or credential type…" />
+              <SelectValue
+                class="min-w-0 truncate"
+                placeholder="Select service or credential type…"
+              />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup v-if="availablePresets.length">
@@ -961,7 +964,7 @@ async function submit() {
             :autocomplete="field.secret ? 'new-password' : 'off'"
             :required="!!activeCredential?.managedFields[field.name] || !!activeCredential?.externalFields[field.name] || (field.required && (replacingSecrets || !activeCredential || !field.secret))"
             :disabled="(!!activeCredential && fixedFields.has(field.name)) || (lockBaseUrl && field.name === 'baseUrl')"
-            :placeholder="field.name === 'origin' && selected?.pluginHosts.length ? `https://${selected.pluginHosts[0]}` : field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : field.defaultValue || undefined"
+            :placeholder="field.name === 'origin' && selected?.pluginAnyHost ? 'https://api.example.com' : field.name === 'origin' && selected?.pluginHosts.length ? `https://${selected.pluginHosts[0]}` : field.name === 'password' && postgresTlsChanged ? 'Re-enter password to change TLS mode' : activeCredential && field.secret && !replacingSecrets ? 'Leave blank to keep current value' : field.defaultValue || undefined"
             @update:model-value="setFieldValue(field.name, String($event))"
           />
           <span

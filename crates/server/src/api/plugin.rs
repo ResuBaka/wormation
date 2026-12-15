@@ -65,8 +65,22 @@ fn requests(recipes: plugins::Recipes) -> Vec<pb::PluginCredentialRequest> {
         .collect()
 }
 
+/// The package icon: a built-in name, or the glyph of `plugin:<name>`.
+fn package_icon(icon: &str, icons: &Value) -> (String, Option<pb::IconGlyph>) {
+    match icon.strip_prefix(wormation_plugin_host::icon::PREFIX) {
+        Some(name) => (
+            String::new(),
+            icons.get(name).and_then(super::convert::glyph_to_pb),
+        ),
+        None => (icon.to_owned(), None),
+    }
+}
+
 fn to_pb(version: plugins::Version) -> pb::PluginVersion {
+    let (icon, custom_icon) = package_icon(&version.icon, &version.icons);
     pb::PluginVersion {
+        icon,
+        custom_icon,
         credential_requests: requests(version.credential_recipes),
         approved_types: version.approved_types,
         origin: version.provenance.as_ref().map(origin),
@@ -258,6 +272,10 @@ async fn instance(
 fn preview(value: &Value) -> Result<pb::PluginVersion, Status> {
     let r: Release = serde_json::from_value(value["release"].clone()).map_err(|_| missing())?;
     let package = &value["package"];
+    let icon = package_icon(
+        package["icon"].as_str().unwrap_or_default(),
+        &package["icons"],
+    );
     Ok(pb::PluginVersion {
         credential_requests: requests(match package.get("recipes") {
             Some(value) => serde_json::from_value(value.clone()).map_err(|_| missing())?,
@@ -271,6 +289,8 @@ fn preview(value: &Value) -> Result<pb::PluginVersion, Status> {
         requests_credential: package["credential"] == true,
         tenant_hosts: package["tenant_hosts"] == true,
         hosts_from_credentials: package["hosts_from_credentials"] == true,
+        icon: icon.0,
+        custom_icon: icon.1,
         origin: Some(origin(value)),
         ..Default::default()
     })
@@ -778,8 +798,11 @@ impl PluginService for PluginApi {
     ) -> Result<Response<pb::UploadPluginResponse>, Status> {
         let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
         let req = req.into_inner();
-        if req.manifest_json.len() > 16 * 1024 {
-            return Err(Status::invalid_argument("plugin manifest exceeds 16 KiB"));
+        if req.manifest_json.len() > wormation_plugin_host::tenant::MAX_MANIFEST {
+            return Err(Status::invalid_argument(format!(
+                "plugin manifest exceeds {} KiB",
+                wormation_plugin_host::tenant::MAX_MANIFEST / 1024
+            )));
         }
         let manifest = serde_json::from_str(&req.manifest_json).map_err(|error| {
             Status::invalid_argument(format!("invalid plugin manifest: {error}"))
@@ -877,5 +900,27 @@ impl PluginService for PluginApi {
             ));
         }
         Ok(Response::new(pb::DeletePluginResponse {}))
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use serde_json::json;
+
+    #[test]
+    fn package_icon_is_built_in_or_custom() {
+        let icons = json!({"vash": {"viewBox": "0 0 1 1", "children": [{"tag": "rect"}]}});
+        assert_eq!(
+            super::package_icon("server-cog", &icons),
+            ("server-cog".into(), None)
+        );
+        let (name, glyph) = super::package_icon("plugin:vash", &icons);
+        assert!(name.is_empty());
+        assert_eq!(glyph.unwrap().children[0].tag, "rect");
+        assert_eq!(
+            super::package_icon("plugin:gone", &icons),
+            (String::new(), None)
+        );
+        assert_eq!(super::package_icon("", &json!({})), (String::new(), None));
     }
 }

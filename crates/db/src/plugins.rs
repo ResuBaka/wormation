@@ -23,13 +23,17 @@ pub struct Version {
     pub tenant_hosts: bool,
     /// Credentials of origin-less types may point to any public origin.
     pub hosts_from_credentials: bool,
+    /// Package icon: a built-in icon name or `plugin:<name>`; empty if unset.
+    pub icon: String,
+    /// Validated glyph trees by icon name (plan 179).
+    pub icons: serde_json::Value,
 }
 
 macro_rules! columns {
     () => {
         "package, version, digest, kinds, requested_hosts, approved_hosts,
          requests_credential, allow_credential, enabled, provenance, credential_recipes, approved_types,
-         tenant_hosts, hosts_from_credentials"
+         tenant_hosts, hosts_from_credentials, icon, icons"
     };
 }
 
@@ -91,6 +95,8 @@ pub struct Upload<'a> {
     pub hosts_from_credentials: bool,
     pub credential: bool,
     pub component: &'a [u8],
+    pub icon: &'a str,
+    pub icons: serde_json::Value,
 }
 
 pub enum UploadResult {
@@ -148,8 +154,8 @@ async fn upload_in(
     let installed = sqlx::query_as(concat!(
         "INSERT INTO plugin_versions (tenant_id, package, version, digest, kinds,
                  requested_hosts, requests_credential, component, credential_recipes, tenant_hosts,
-                 hosts_from_credentials)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ",
+                 hosts_from_credentials, icon, icons)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ",
         columns!()
     ))
     .bind(tenant)
@@ -163,6 +169,8 @@ async fn upload_in(
     .bind(sqlx::types::Json(manifest.recipes))
     .bind(manifest.tenant_hosts)
     .bind(manifest.hosts_from_credentials)
+    .bind(manifest.icon)
+    .bind(manifest.icons)
     .fetch_one(&mut *tx)
     .await?;
     Ok(UploadResult::Installed(Box::new(installed)))

@@ -128,6 +128,7 @@ watch(
       <NodeIcon
         v-if="!isNote"
         :name="type?.icon"
+        :glyph="type?.customIcon"
         class="icon"
       />
       <template v-if="isNote">

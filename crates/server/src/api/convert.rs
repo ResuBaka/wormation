@@ -218,8 +218,32 @@ pub fn definition_from_pb(flow: &pb::Flow) -> Result<FlowDefinition, Status> {
     Ok(FlowDefinition { nodes, edges })
 }
 
-pub fn node_type_to_pb(d: NodeDescriptor) -> pb::NodeType {
+/// A stored, validated plugin glyph (plan 179) as API message. Values that do
+/// not parse as a glyph are dropped rather than passed on.
+pub fn glyph_to_pb(value: &serde_json::Value) -> Option<pb::IconGlyph> {
+    use wormation_plugin_host::icon::{Element, Glyph};
+    fn element(e: Element) -> pb::IconElement {
+        pb::IconElement {
+            tag: e.tag,
+            attrs: e.attrs.into_iter().collect(),
+            children: e.children.into_iter().map(element).collect(),
+        }
+    }
+    let glyph: Glyph = serde_json::from_value(value.clone()).ok()?;
+    Some(pb::IconGlyph {
+        view_box: glyph.view_box,
+        attrs: glyph.attrs.into_iter().collect(),
+        children: glyph.children.into_iter().map(element).collect(),
+    })
+}
+
+pub fn node_type_to_pb(mut d: NodeDescriptor) -> pb::NodeType {
     let plugin_type = d.plugin_type().map(str::to_owned);
+    let custom_icon = d
+        .config_schema
+        .as_object_mut()
+        .and_then(|schema| schema.remove(wormation_plugin_host::tenant::ICON_SCHEMA_KEY))
+        .and_then(|glyph| glyph_to_pb(&glyph));
     let trigger_input = d.trigger_input().map(|contract| pb::TriggerInputContract {
         item_input: contract.item_input,
         fields: contract
@@ -241,6 +265,7 @@ pub fn node_type_to_pb(d: NodeDescriptor) -> pb::NodeType {
         hint: contract.hint.into(),
     });
     pb::NodeType {
+        custom_icon,
         behavior_version: None,
         insertion_default: false,
         deprecated: false,
@@ -483,5 +508,44 @@ pub fn node_state_to_pb(s: NodeState) -> pb::NodeRunState {
         retry_at: time(s.retry_at),
         usage_json: s.usage.map(|usage| usage.0.to_string()).unwrap_or_default(),
         reused_from: s.reused_from.map(|id| id.to_string()).unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn descriptor(schema: serde_json::Value) -> NodeDescriptor {
+        NodeDescriptor {
+            kind: "tenantpkg.vash.app@1.0.0:abc".into(),
+            display_name: "App".into(),
+            category: "vash".into(),
+            description: "".into(),
+            icon: "package".into(),
+            inputs: vec!["main".into()],
+            outputs: vec!["main".into()],
+            dynamic_outputs: false,
+            trigger: false,
+            config_schema: schema,
+            credentials: &[],
+        }
+    }
+
+    #[test]
+    fn plugin_glyph_moves_from_the_schema_to_the_node_type() {
+        let glyph = json!({"viewBox": "0 0 24 24", "attrs": {"fill": "none"},
+            "children": [{"tag": "g", "children": [{"tag": "circle", "attrs": {"r": "2"}}]}]});
+        let pb = node_type_to_pb(descriptor(json!({"fields": [], "pluginIcon": glyph})));
+        let icon = pb.custom_icon.expect("custom icon");
+        assert_eq!(icon.view_box, "0 0 24 24");
+        assert_eq!(icon.attrs["fill"], "none");
+        assert_eq!(icon.children[0].children[0].tag, "circle");
+        assert_eq!(pb.icon, "package");
+        assert!(!pb.config_schema_json.contains("pluginIcon"));
+
+        let plain = node_type_to_pb(descriptor(json!({"fields": []})));
+        assert!(plain.custom_icon.is_none());
+        assert!(glyph_to_pb(&json!({"children": "nope"})).is_none());
     }
 }

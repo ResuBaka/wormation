@@ -116,6 +116,8 @@ async fn marketplace_serializes_duplicates_and_last_slot(pool: PgPool) {
                 hosts_from_credentials: false,
                 credential: false,
                 component: b"bytes",
+                icon: "",
+                icons: serde_json::json!({}),
             },
         )
     };
@@ -290,6 +292,8 @@ async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
                 hosts_from_credentials: false,
         credential: false,
         component: b"fixture",
+        icon: "",
+        icons: serde_json::json!({}),
     }
     };
     assert!(matches!(
@@ -452,6 +456,8 @@ async fn tenant_hosts_and_credential_supplied_origins(pool: PgPool) {
                     hosts_from_credentials: false,
                     credential: false,
                     component: b"fixture",
+                    icon: "",
+                    icons: serde_json::json!({}),
                 },
             )
             .await
@@ -555,6 +561,8 @@ async fn tenant_hosts_and_credential_supplied_origins(pool: PgPool) {
             hosts_from_credentials: true,
             credential: false,
             component: b"fixture",
+            icon: "",
+            icons: serde_json::json!({}),
         },
     )
     .await
@@ -603,4 +611,40 @@ async fn tenant_hosts_and_credential_supplied_origins(pool: PgPool) {
         .await
         .is_some()
     );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn package_icons_round_trip(pool: PgPool) {
+    let t = DEFAULT_TENANT_ID;
+    let icons = serde_json::json!({
+        "vash": {"viewBox": "0 0 64 64", "children": [{"tag": "circle", "attrs": {"r": "5"}}]}
+    });
+    let installed = plugins::upload(
+        &pool,
+        t,
+        plugins::Upload {
+            recipes: Default::default(),
+            package: "vash",
+            version: "1.0.0",
+            digest: &[2; 32],
+            kinds: &["tenantpkg.vash.app@1.0.0:fixture".into()],
+            hosts: &[],
+            tenant_hosts: false,
+            hosts_from_credentials: false,
+            credential: false,
+            component: b"bytes",
+            icon: "plugin:vash",
+            icons: icons.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let plugins::UploadResult::Installed(row) = installed else {
+        panic!("not installed");
+    };
+    assert_eq!((row.icon.as_str(), &row.icons), ("plugin:vash", &icons));
+    let listed = plugins::list(&pool, t).await.unwrap();
+    assert_eq!(listed[0].icon, "plugin:vash");
+    assert_eq!(listed[0].icons, icons);
 }

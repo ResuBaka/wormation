@@ -175,3 +175,25 @@ it('shows short exports for disabled versions and matches palette metadata by ex
   expect(view.text()).toContain(type)
   view.unmount()
 })
+
+it('shows the package icon of each installed version', async () => {
+  vi.mocked(flowClient.listNodeTypes).mockResolvedValue(create(ListNodeTypesResponseSchema, {}))
+  vi.mocked(pluginClient.listPlugins).mockResolvedValue(create(ListPluginsResponseSchema, {
+    plugins: [
+      create(PluginVersionSchema, {
+        package: 'vash', version: '1.0.0',
+        customIcon: { viewBox: '0 0 64 64', children: [{ tag: 'circle', attrs: { cx: '50', cy: '45', r: '5.5', fill: '#FF4B4B' } }] },
+      }),
+      create(PluginVersionSchema, { package: 'shop', version: '1.0.0', icon: 'server-cog' }),
+      create(PluginVersionSchema, { package: 'plain', version: '1.0.0' }),
+    ],
+  }))
+  const view = mount(PluginsView, { global: { plugins: [createPinia()], stubs: { PluginMarketplace: true } } })
+  await flushPromises()
+  const icons = view.findAll('li h2').map(h2 => h2.element.closest('li')!.querySelector('svg')!)
+  expect(icons[0].getAttribute('viewBox')).toBe('0 0 64 64')
+  expect(icons[0].querySelector('circle')?.getAttribute('fill')).toBe('#FF4B4B')
+  expect(icons[1].classList).toContain('lucide-server-cog')
+  expect(icons[2].classList).toContain('lucide-package')
+  view.unmount()
+})

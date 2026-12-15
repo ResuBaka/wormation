@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Boxes, ChevronRight, Globe, KeyRound, Package, PackageOpen, RefreshCw, ShieldCheck, SlidersHorizontal, Trash2, Upload } from '@lucide/vue'
+import { Boxes, ChevronRight, Globe, KeyRound, PackageOpen, RefreshCw, ShieldCheck, SlidersHorizontal, Trash2, Upload } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, pluginClient } from '@/api/client'
+import NodeIcon from '@/components/NodeIcon.vue'
 import PluginStatus from '@/components/PluginStatus.vue'
 import PluginProgress from '@/components/PluginProgress.vue'
 import { Button } from '@/components/ui/button'
@@ -232,7 +233,11 @@ async function remove(plugin: PluginVersion) {
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div class="flex min-w-0 flex-1 basis-72 items-start gap-3">
             <div class="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-              <Package class="size-5" />
+              <NodeIcon
+                :name="plugin.icon || 'package'"
+                :glyph="plugin.customIcon"
+                class="size-5"
+              />
             </div>
             <div class="min-w-0 space-y-1">
               <div class="flex flex-wrap items-center gap-2">

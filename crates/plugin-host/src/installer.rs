@@ -1,6 +1,6 @@
 use crate::{
     cli::decode_bundle,
-    tenant::{Catalog, Manifest, Prepared},
+    tenant::{Catalog, MAX_MANIFEST, Manifest, Prepared},
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -14,6 +14,8 @@ pub struct Package {
     pub manifest_hash: Vec<u8>,
     component: Arc<[u8]>,
     hosts: Vec<String>,
+    /// Validated glyph trees by icon name.
+    icons: Value,
 }
 
 impl Package {
@@ -23,18 +25,24 @@ impl Package {
         component: Vec<u8>,
     ) -> Result<Self> {
         let canonical = serde_json::to_vec(&manifest)?;
-        ensure!(canonical.len() <= 16 * 1024, "manifest exceeds 16 KiB");
+        ensure!(
+            canonical.len() <= MAX_MANIFEST,
+            "manifest exceeds {} KiB",
+            MAX_MANIFEST / 1024
+        );
         let signed = manifest.signature.is_some();
         let manifest_hash = Sha256::digest(canonical).to_vec();
         let component: Arc<[u8]> = component.into();
         let prepared = catalog.prepare(manifest, component.clone()).await?;
         let hosts = prepared.manifest.hosts.iter().cloned().collect();
+        let icons = serde_json::to_value(prepared.manifest.glyphs()?)?;
         Ok(Self {
             prepared,
             signed,
             manifest_hash,
             component,
             hosts,
+            icons,
         })
     }
 
@@ -58,7 +66,8 @@ impl Package {
             "recipes":self.prepared.manifest.recipes(&self.prepared.digest),
             "credential":self.prepared.manifest.http_credential,
             "tenant_hosts":self.prepared.manifest.tenant_hosts,
-            "hosts_from_credentials":self.prepared.manifest.hosts_from_credentials})
+            "hosts_from_credentials":self.prepared.manifest.hosts_from_credentials,
+            "icon":self.icon(),"icons":self.icons})
     }
 
     pub fn upload(&self) -> plugins::Upload<'_> {
@@ -73,6 +82,12 @@ impl Package {
             hosts_from_credentials: self.prepared.manifest.hosts_from_credentials,
             credential: self.prepared.manifest.http_credential,
             component: &self.component,
+            icon: self.icon(),
+            icons: self.icons.clone(),
         }
+    }
+
+    fn icon(&self) -> &str {
+        self.prepared.manifest.icon.as_deref().unwrap_or_default()
     }
 }

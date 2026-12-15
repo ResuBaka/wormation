@@ -16,7 +16,10 @@ use tokio_util::sync::CancellationToken;
 use wormation_credentials::NoCredentials;
 use wormation_nodes::{NodeContext, NodeResult, PortItems, Registry, RunInfo};
 
-use crate::{Limits, Runtime, read_component, tenant::Manifest};
+use crate::{
+    Limits, Runtime, read_component,
+    tenant::{MAX_MANIFEST, Manifest},
+};
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -68,8 +71,9 @@ pub fn decode_bundle(bytes: &[u8]) -> Result<(Manifest, Vec<u8>)> {
     }
     let bundle: WireBundle = serde_json::from_slice(bytes).context("invalid plugin bundle")?;
     ensure!(
-        bundle.manifest.get().len() <= 16 * 1024,
-        "plugin manifest exceeds 16 KiB"
+        bundle.manifest.get().len() <= MAX_MANIFEST,
+        "plugin manifest exceeds {} KiB",
+        MAX_MANIFEST / 1024
     );
     ensure!(
         bundle.component.len() <= 32 * 1024 * 1024,
@@ -87,13 +91,13 @@ pub fn decode_bundle(bytes: &[u8]) -> Result<(Manifest, Vec<u8>)> {
 fn reject_oversized_raw_manifest_and_pointers() {
     let padded = format!(
         r#"{{"manifest":{{"id":"a","version":"1.0.0","kinds":["a.b"]{}}},"component":"YQ=="}}"#,
-        " ".repeat(16384)
+        " ".repeat(MAX_MANIFEST)
     );
     assert!(
         decode_bundle(padded.as_bytes())
             .unwrap_err()
             .to_string()
-            .contains("16 KiB")
+            .contains("96 KiB")
     );
     assert!(decode_bundle(b"version https://git-lfs.github.com/spec/v1\n").is_err());
 }
@@ -116,18 +120,20 @@ pub async fn run(command: &Command) -> Result<()> {
 }
 
 fn pack(manifest: &Path, component: &Path, output: &Path, key: Option<&Path>) -> Result<()> {
+    let base = manifest.parent().unwrap_or(Path::new("."));
     let text = std::fs::read_to_string(manifest)?;
     let mut manifest: Manifest = if manifest.extension().is_some_and(|ext| ext == "toml") {
         toml::from_str(&text).context("read manifest TOML")?
     } else {
         serde_json::from_str(&text).context("read manifest JSON")?
     };
+    manifest.inline_icons(base)?;
     manifest.validate()?;
     let bytes = read_component(component)?;
-    if !manifest.credential_types.is_empty() {
-        let runtime = Runtime::new(Limits::default(), Default::default(), None)?;
-        manifest.validate_exports(&runtime.compile(&bytes)?.descriptors)?;
-    }
+    // The same export checks as installation: kinds, forms, credential
+    // bindings and `plugin:` icon references.
+    let runtime = Runtime::new(Limits::default(), Default::default(), None)?;
+    manifest.validate_exports(&runtime.compile(&bytes)?.descriptors)?;
     if let Some(key) = key {
         let seed: [u8; 32] = hex::decode(std::fs::read_to_string(key)?.trim())?
             .try_into()
@@ -138,8 +144,9 @@ fn pack(manifest: &Path, component: &Path, output: &Path, key: Option<&Path>) ->
         manifest.signature = Some(hex::encode(signature.to_bytes()));
     }
     ensure!(
-        serde_json::to_vec(&manifest)?.len() <= 16 * 1024,
-        "plugin manifest exceeds 16 KiB"
+        serde_json::to_vec(&manifest)?.len() <= MAX_MANIFEST,
+        "plugin manifest exceeds {} KiB",
+        MAX_MANIFEST / 1024
     );
     let output_bytes = serde_json::to_vec(&Bundle {
         manifest,

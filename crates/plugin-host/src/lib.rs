@@ -25,6 +25,7 @@ use wormation_nodes::{
 mod bindings;
 pub mod cli;
 mod http;
+pub mod icon;
 pub mod installer;
 pub mod tenant;
 

@@ -1866,6 +1866,8 @@ mod tests {
                 hosts_from_credentials: false,
                 credential: false,
                 component: b"fixture",
+                icon: "",
+                icons: serde_json::json!({}),
                 recipes: std::collections::BTreeMap::from([(id.to_owned(), recipe)]),
             },
         )
@@ -1990,6 +1992,8 @@ mod tests {
                 hosts_from_credentials: false,
                 credential: false,
                 component: b"fixture",
+                icon: "",
+                icons: serde_json::json!({}),
                 recipes: std::collections::BTreeMap::from([(id.to_owned(), recipe)]),
             },
         )
@@ -2116,6 +2120,8 @@ mod tests {
                 hosts_from_credentials: true,
                 credential: false,
                 component: b"fixture",
+                icon: "",
+                icons: serde_json::json!({}),
                 recipes: std::collections::BTreeMap::from([(id.to_owned(), recipe)]),
             },
         )

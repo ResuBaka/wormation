@@ -76,7 +76,7 @@ window starts when validation succeeds. Elapsed time is not an estimate of time 
 The *Validation log* timestamps host checks from the end of the download and shows
 compiler waits, memory cache hits and export validation. During long steps the worker
 reports activity every 25 seconds. The log excludes guest output and raw errors.
-The limits are 33 MiB per bundle, 16 KiB per manifest, 24 MiB per component, two concurrent fetches,
+The limits are 33 MiB per bundle, 96 KiB per manifest, 24 MiB per component, two concurrent fetches,
 four staged previews and 16 installed versions per tenant. Manual upload works offline.
 
 == Kinds of plugins
@@ -302,8 +302,9 @@ The descriptor's `icon` is shown in the palette and on the canvas. It can be a
 https://lucide.dev[Lucide] icon name in kebab-case that the Admin UI registers, such as
 `globe`, `code` or `message-square`, or a Wormation brand glyph such as `brand:slack`.
 The registered names are listed in `admin-ui/src/lib/icons.ts`, and the brand glyphs in
-`admin-ui/src/lib/brand-icons/svg/`. Any other name is shown as a box. Plugins cannot
-ship their own image files.
+`admin-ui/src/lib/brand-icons/svg/`. Any other name is shown as a box. A tenant package
+can also ship its own SVG icons and select one with `plugin:<name>`; see <<plugin-icons>>.
+Directory plugins have no manifest, so `plugin:` names show a box there.
 
 [#limits-and-capabilities]
 == Limits and capabilities
@@ -402,6 +403,17 @@ host or `tenant_hosts = true`. Defaults to `false`.
 |Define service-specific credentials and the node kinds that use them.
 See <<plugin-credentials>>. Mutually exclusive with `http_credential = true`.
 
+|`icon`
+|no
+|Package icon on the *Plugins* page: a built-in icon name such as `server-cog`, a brand
+glyph such as `brand:github`, or `plugin:<name>` for one of `icons`. See <<plugin-icons>>.
+
+|`icons`
+|no
+|Up to 8 SVG icons by kebab-case name (at most 32 characters). In `manifest.toml` a value
+is a path relative to the manifest; `plugin pack` validates the file and embeds it.
+See <<plugin-icons>>.
+
 |`signature`
 |no
 |Hex Ed25519 signature over the manifest and component digest, added by
@@ -409,9 +421,56 @@ See <<plugin-credentials>>. Mutually exclusive with `http_credential = true`.
 `WORMATION_PLUGIN_SIGNING_KEY`.
 |===
 
-Limits: the manifest is at most 16 KiB, the component 1 byte to 24 MiB, and a tenant can
+Limits: the manifest is at most 96 KiB including icons, the component 1 byte to 24 MiB, and a tenant can
 store up to 16 plugin versions. Uploading the same package ID and version again is
 rejected.
+
+[#plugin-icons]
+=== Package and node icons
+
+A package can ship up to eight SVG icons. Use one as the package icon and choose an
+icon per node: either one of the package's icons or a built-in icon.
+
+[source,toml]
+----
+id = "vash"
+version = "1.1.0"
+kinds = ["vash.app", "vash.request"]
+icon = "plugin:vash"          # package icon
+
+[icons]
+vash = "assets/vash.svg"      # relative to manifest.toml
+----
+
+In the component's descriptors, set `icon` to `plugin:vash` to use the package icon for a
+node, or to a built-in name such as `globe`. Packing and installation fail if a `plugin:`
+name is not declared under `[icons]`. The editor shows the icon in the palette, on the
+canvas and in the node panel; older clients show a generic package icon instead.
+
+Icons are part of the signed manifest, so a pinned node keeps the icon of its version.
+`plugin pack` reads each file, checks it and embeds a normalized copy in the bundle.
+Bundles always carry the SVG markup, never a path.
+
+Icons must be plain vector drawings. The server parses each icon without DTD support
+and keeps only an allowlist:
+
+* a root `<svg>` element in the SVG namespace with a `viewBox`;
+* the shapes `g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline` and `polygon`;
+* geometry attributes and the presentation attributes `fill`, `stroke`, `stroke-width`,
+  `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `stroke-dasharray`,
+  `stroke-dashoffset`, `fill-rule`, `clip-rule`, `opacity`, `fill-opacity`,
+  `stroke-opacity` and `transform`;
+* colours `none`, `currentColor` or hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`).
+
+`title`, `desc`, `metadata`, IDs, classes, ARIA attributes and editor metadata (for
+example Inkscape namespaces) are removed. Anything else, such as `script`, `style`
+elements or attributes, `image`, `use`, `defs`, gradients, `text`, event handlers or
+`url(…)` values, rejects the package. Each icon may have at most 8 KiB of markup,
+256 elements and eight nested groups.
+
+Brand colours are kept. Use `currentColor` for strokes and fills that should follow the
+light or dark theme like the built-in icons, for example a Lucide-style 24 × 24 glyph with
+`fill="none" stroke="currentColor" stroke-width="2"`.
 
 [#plugin-credentials]
 == Plugin-defined credentials

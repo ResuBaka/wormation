@@ -6,9 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Tenant plugins can ship their own icons. A manifest declares up to eight SVG icons under `[icons]` and a package icon with `icon`; each node chooses `plugin:<name>` or a built-in icon in its descriptor. `plugin pack` embeds the files, and the server keeps only an allowlist of shapes, attributes and colours. The Plugins page, the marketplace preview, the palette, the canvas and the node panel show the icons.
+
 ### Changed
 
 - New **Edit Fields** nodes start with *Keep only edited fields* checked. Existing nodes, and nodes saved without the option, keep extending each item.
+- The plugin manifest limit rises from 16 KiB to 96 KiB to make room for icons.
 
 ## [0.19.0] - 2026-12-15
 

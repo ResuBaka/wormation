@@ -9065,6 +9065,7 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "hex",
  "reqwest",
+ "roxmltree",
  "semver",
  "serde",
  "serde_json",

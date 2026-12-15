@@ -5,6 +5,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { errorMessage, pluginClient } from '@/api/client'
 import CredentialPicker from '@/components/CredentialPicker.vue'
+import NodeIcon from '@/components/NodeIcon.vue'
 import { forgeProviders } from '@/lib/forgeCredentials'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -551,7 +552,12 @@ function install(previewId: string) {
         v-if="review && preview && preview.origin && !phase"
         class="space-y-3 break-all rounded-lg border p-4"
       >
-        <h2 class="text-lg font-semibold">
+        <h2 class="flex items-center gap-2 text-lg font-semibold">
+          <NodeIcon
+            :name="preview.icon || 'package'"
+            :glyph="preview.customIcon"
+            class="size-5 shrink-0 text-primary"
+          />
           {{ preview.package }} {{ preview.version }}
         </h2>
         <p>

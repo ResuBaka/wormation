@@ -1,7 +1,7 @@
 //! Tenant packages are immutable. The editor saves the qualified kind rather
 //! than a floating version, so the worker can resolve it from a run snapshot.
 
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, ensure};
@@ -13,7 +13,7 @@ use wormation_credentials::plugin::{Binding, Definition, Recipe};
 use wormation_db::{PgPool, Uuid, plugins};
 use wormation_nodes::{CredentialField, HTTP_CREDENTIALS, HttpOptions, Node, Registry};
 
-use super::{Compiled, ComponentNode, Limits, Runtime, valid_identifier};
+use super::{Compiled, ComponentNode, Limits, Runtime, icon, valid_identifier};
 
 const PREFIX: &str = "tenantpkg.";
 const MAX_UPLOAD_BYTES: usize = 24 * 1024 * 1024;
@@ -49,9 +49,20 @@ pub struct Manifest {
     pub credential_types: Vec<Definition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credential_bindings: Vec<Binding>,
+    /// Package icon: a built-in icon name or `plugin:<name>` of `icons`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// SVG icons by name. `plugin pack` replaces file paths with markup, so
+    /// bundles always carry markup.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub icons: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
 }
+
+/// Largest manifest, including inline icons, in a bundle or upload.
+pub const MAX_MANIFEST: usize = 96 * 1024;
+const MAX_ICONS: usize = 8;
 
 fn is_false(value: &bool) -> bool {
     !value
@@ -121,6 +132,8 @@ impl Manifest {
             "manifest kinds do not match the component exports"
         );
         for d in descriptors {
+            self.check_icon_reference(&d.icon)
+                .with_context(|| format!("icon of {}", d.kind))?;
             if self
                 .credential_bindings
                 .iter()
@@ -142,6 +155,10 @@ impl Manifest {
             self.id.len() <= 64 && valid_identifier(&self.id),
             "invalid plugin package id"
         );
+        self.glyphs()?;
+        if let Some(icon) = &self.icon {
+            self.check_icon_reference(icon).context("package icon")?;
+        }
         ensure!(self.version.len() <= 64, "plugin version is too long");
         semver::Version::parse(&self.version).context("use a semantic version such as 1.0.0")?;
         ensure!(
@@ -226,6 +243,68 @@ impl Manifest {
         }
     }
 
+    /// Validated icons by name.
+    pub fn glyphs(&self) -> Result<BTreeMap<String, icon::Glyph>> {
+        ensure!(
+            self.icons.len() <= MAX_ICONS,
+            "a plugin may ship up to {MAX_ICONS} icons"
+        );
+        self.icons
+            .iter()
+            .map(|(name, markup)| {
+                ensure!(
+                    icon::valid_name(name),
+                    "icon name {name:?} must be kebab-case with at most 32 characters"
+                );
+                ensure!(
+                    markup.trim_start().starts_with('<'),
+                    "icon {name} must be SVG markup; `plugin pack` inlines icon files"
+                );
+                let glyph = icon::parse(markup).with_context(|| format!("icon {name}"))?;
+                Ok((name.clone(), glyph))
+            })
+            .collect()
+    }
+
+    /// A descriptor or package icon: `plugin:<name>` must name one of
+    /// `icons`. Other values are built-in names that the Admin UI resolves
+    /// (unknown ones show a generic icon), as before.
+    fn check_icon_reference(&self, value: &str) -> Result<()> {
+        ensure!(value.len() <= 64, "icon names are limited to 64 characters");
+        if let Some(name) = value.strip_prefix(icon::PREFIX) {
+            ensure!(
+                self.icons.contains_key(name),
+                "unknown plugin icon {name:?}; declare it under [icons]"
+            );
+        }
+        Ok(())
+    }
+
+    /// Replaces icon file paths, relative to `base`, with validated canonical
+    /// markup. Inline markup is canonicalized as well.
+    pub fn inline_icons(&mut self, base: &std::path::Path) -> Result<()> {
+        for (name, value) in &mut self.icons {
+            let markup = if value.trim_start().starts_with('<') {
+                value.clone()
+            } else {
+                let path = base.join(&*value);
+                let metadata = std::fs::metadata(&path)
+                    .with_context(|| format!("read icon {name} from {}", path.display()))?;
+                ensure!(
+                    metadata.len() <= icon::MAX_MARKUP as u64,
+                    "icon {name} exceeds {} KiB",
+                    icon::MAX_MARKUP / 1024
+                );
+                std::fs::read_to_string(&path)
+                    .with_context(|| format!("read icon {name} from {}", path.display()))?
+            };
+            *value = icon::parse(&markup)
+                .with_context(|| format!("icon {name}"))?
+                .to_svg();
+        }
+        Ok(())
+    }
+
     pub(crate) fn signing_message(&self, digest: Fingerprint) -> Result<Vec<u8>> {
         let mut signed = b"rustmation-plugin-v1\0".to_vec();
         signed.extend_from_slice(&serde_json::to_vec(self)?);
@@ -258,6 +337,112 @@ fn credential_contract_is_bound_to_the_manifest_and_artifact() {
     assert!(m.validate().is_err());
     m.credential_bindings.clear();
     assert!(m.validate().is_err());
+}
+
+#[cfg(test)]
+const ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="4 6 10 17.5 16 6"/></svg>"#;
+
+#[test]
+fn icons_are_validated_referenced_and_signed() {
+    let base = r#"
+id = "vash"
+version = "1.0.0"
+kinds = ["vash.app"]
+"#;
+    let mut m: Manifest = toml::from_str(base).unwrap();
+    m.validate().unwrap();
+    let without = m.signing_message([1; 32]).unwrap();
+    assert!(!String::from_utf8_lossy(&without).contains("icon"));
+
+    m.icon = Some("server-cog".into());
+    m.validate().unwrap();
+    m.icon = Some("plugin:vash".into());
+    assert!(format!("{:#}", m.validate().unwrap_err()).contains("unknown plugin icon"));
+    m.icons.insert("vash".into(), ICON.into());
+    m.validate().unwrap();
+    assert_ne!(without, m.signing_message([1; 32]).unwrap());
+    assert_eq!(m.glyphs().unwrap()["vash"].view_box, "0 0 24 24");
+
+    m.icons.insert("logo".into(), "assets/logo.svg".into());
+    assert!(format!("{:#}", m.validate().unwrap_err()).contains("must be SVG markup"));
+    m.icons.remove("logo");
+    m.icons.insert("Bad_Name".into(), ICON.into());
+    assert!(m.validate().is_err());
+    m.icons.remove("Bad_Name");
+    m.icons.insert(
+        "bad".into(),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script/></svg>"#.into(),
+    );
+    assert!(format!("{:#}", m.validate().unwrap_err()).contains("<script>"));
+    m.icons.remove("bad");
+    for i in 0..MAX_ICONS {
+        m.icons.insert(format!("i{i}"), ICON.into());
+    }
+    assert!(m.validate().is_err(), "more than {MAX_ICONS} icons");
+}
+
+#[test]
+fn descriptor_icons_must_name_package_icons() {
+    let mut m: Manifest =
+        toml::from_str("id = \"vash\"\nversion = \"1.0.0\"\nkinds = [\"vash.app\"]").unwrap();
+    let descriptor = |icon: &'static str| wormation_nodes::NodeDescriptor {
+        kind: "vash.app".into(),
+        display_name: "App".into(),
+        category: "vash".into(),
+        description: String::new().into(),
+        icon: icon.into(),
+        inputs: vec!["main".into()],
+        outputs: vec!["main".into()],
+        dynamic_outputs: false,
+        trigger: false,
+        config_schema: json!({"fields": []}),
+        credentials: &[],
+    };
+    m.validate_exports(&[descriptor("globe")]).unwrap();
+    m.validate_exports(&[descriptor("brand:github")]).unwrap();
+    let error = format!(
+        "{:#}",
+        m.validate_exports(&[descriptor("plugin:vash")])
+            .unwrap_err()
+    );
+    assert!(
+        error.contains("icon of vash.app") && error.contains("unknown plugin icon"),
+        "{error}"
+    );
+    m.icons.insert("vash".into(), ICON.into());
+    m.validate_exports(&[descriptor("plugin:vash")]).unwrap();
+
+    let icons = serde_json::to_value(m.glyphs().unwrap()).unwrap();
+    let mut node = descriptor("plugin:vash");
+    attach_icon(&icons, &mut node);
+    assert_eq!(node.icon, "package");
+    assert_eq!(node.config_schema[ICON_SCHEMA_KEY]["viewBox"], "0 0 24 24");
+    let mut builtin = descriptor("globe");
+    attach_icon(&icons, &mut builtin);
+    assert_eq!(builtin.icon, "globe");
+    assert!(builtin.config_schema.get(ICON_SCHEMA_KEY).is_none());
+}
+
+#[test]
+fn pack_inlines_icon_files_relative_to_the_manifest() {
+    let dir = std::env::temp_dir().join(format!("wormation-icons-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(
+        dir.join("assets/vash.svg"),
+        format!("<?xml version=\"1.0\"?>\n<!-- logo -->\n{ICON}\n"),
+    )
+    .unwrap();
+    let mut m: Manifest = toml::from_str(
+        "id = \"vash\"\nversion = \"1.0.0\"\nkinds = [\"vash.app\"]\nicon = \"plugin:vash\"\n[icons]\nvash = \"assets/vash.svg\"\n",
+    )
+    .unwrap();
+    m.inline_icons(&dir).unwrap();
+    assert!(m.icons["vash"].starts_with("<svg xmlns="));
+    m.validate().unwrap();
+    m.icons
+        .insert("missing".into(), "assets/missing.svg".into());
+    assert!(m.inline_icons(&dir).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -559,6 +744,7 @@ impl Catalog {
                 descriptor.kind = qualify(&version.package, &version.version, &digest, &guest_kind).into();
                 descriptor.display_name = format!("{} · {}", descriptor.display_name, version.version).into();
                 let binding = bind_credential(pool,tenant,&version,&guest_kind,&mut descriptor);
+                attach_icon(&version.icons, &mut descriptor);
                 if version.allow_credential {
                     descriptor.credentials = CREDENTIAL_FIELDS;
                     if let Some(fields) = descriptor.config_schema["fields"].as_array_mut() {
@@ -575,6 +761,22 @@ impl Catalog {
         }
         Ok(registry)
     }
+}
+
+/// Key in a plugin descriptor's config schema that carries the glyph of a
+/// `plugin:<name>` node icon to the API, which moves it to `NodeType`.
+pub const ICON_SCHEMA_KEY: &str = "pluginIcon";
+
+/// Resolves a `plugin:<name>` descriptor icon against the package's stored
+/// glyphs. Clients without glyph support see the generic `package` icon.
+fn attach_icon(icons: &serde_json::Value, descriptor: &mut wormation_nodes::NodeDescriptor) {
+    let Some(name) = descriptor.icon.strip_prefix(icon::PREFIX) else {
+        return;
+    };
+    if let Some(glyph) = icons.get(name) {
+        descriptor.config_schema[ICON_SCHEMA_KEY] = glyph.clone();
+    }
+    descriptor.icon = "package".into();
 }
 
 fn bind_credential(

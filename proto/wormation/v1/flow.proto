@@ -469,7 +469,8 @@ message NodeType {
   string category = 3;
   string description = 4;
   // Lucide icon name (kebab-case), e.g. "globe", or a Wormation brand glyph as
-  // "brand:<name>", e.g. "brand:redis"; see admin-ui/src/lib/icons.ts.
+  // "brand:<name>", e.g. "brand:redis"; see admin-ui/src/lib/icons.ts. For a
+  // plugin node with its own icon this is "package" and custom_icon is set.
   string icon = 5;
   repeated string inputs = 6;
   // Static output ports; see dynamic_outputs.
@@ -484,6 +485,27 @@ message NodeType {
   optional uint32 behavior_version = 13;
   bool insertion_default = 14;
   bool deprecated = 15;
+  // An icon shipped by the node's plugin package; takes precedence over icon.
+  IconGlyph custom_icon = 16;
+}
+
+// A validated SVG icon shipped by a plugin package (plan 179). Only
+// allowlisted shapes, attributes and values reach clients; render it as SVG
+// elements, never as markup.
+message IconGlyph {
+  // Four numbers: min-x, min-y, width, height.
+  string view_box = 1;
+  // Root presentation attributes such as fill or stroke.
+  map<string, string> attrs = 2;
+  repeated IconElement children = 3;
+}
+
+message IconElement {
+  // g, path, circle, ellipse, rect, line, polyline or polygon.
+  string tag = 1;
+  map<string, string> attrs = 2;
+  // Only set for g.
+  repeated IconElement children = 3;
 }
 
 message TriggerInputContract {

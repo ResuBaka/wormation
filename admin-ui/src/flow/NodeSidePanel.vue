@@ -328,6 +328,7 @@ const usage = computed(() => {
         <NodeIcon
           v-else
           :name="nodeType?.icon"
+          :glyph="nodeType?.customIcon"
           class="size-5"
           :style="{ color: nodeType ? categoryStyle(nodeType.category).accent : 'var(--primary)' }"
         />

@@ -21,6 +21,7 @@ const accent = computed(() => categoryStyle(props.type.category).accent)
     <span class="tile">
       <NodeIcon
         :name="type.icon"
+        :glyph="type.customIcon"
         class="size-4"
       />
     </span>

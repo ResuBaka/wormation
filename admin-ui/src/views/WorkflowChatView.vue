@@ -25,6 +25,7 @@ const auth = useAuthStore()
 const confirm = useConfirm()
 const tenant = computed(() => auth.user?.tenantId)
 const conversationId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
+const newConversationRoute = { name: 'workflow-chat', params: { id: null } }
 const history = shallowRef<ListConversationsResponse>()
 const workflows = shallowRef<ListChatWorkflowsResponse>()
 const thread = shallowRef<GetConversationResponse>()
@@ -109,7 +110,8 @@ watch(() => thread.value?.turns, async (turns) => {
 
 let sendRequest: AbortController | undefined
 let attempt: Pick<SendChatMessageRequest, 'target' | 'messageId' | 'message'> | undefined
-watch([tenant, conversationId], ([expectedTenantId, id]) => {
+
+function resetConversation() {
   threadRequest?.abort()
   sendRequest?.abort()
   thread.value = undefined
@@ -118,6 +120,17 @@ watch([tenant, conversationId], ([expectedTenantId, id]) => {
   sending.value = false
   message.value = ''
   attempt = undefined
+  workflowId.value = undefined
+  workflowPage.value = 0
+}
+
+function newConversation() {
+  if (conversationId.value) void router.push(newConversationRoute)
+  else resetConversation()
+}
+
+watch([tenant, conversationId], ([expectedTenantId, id]) => {
+  resetConversation()
   if (expectedTenantId && id) void loadThread(expectedTenantId, id)
 }, { immediate: true })
 
@@ -157,7 +170,7 @@ async function deleteConversation() {
     historyPage.value = 0
     historyRevision.value++
     if (conversationId.value === id) {
-      await router.replace({ name: 'workflow-chat', params: { id: '' } })
+      await router.replace(newConversationRoute)
     }
     toast.success('Conversation deleted')
   } catch (error) {
@@ -227,14 +240,13 @@ function sendFromShortcut(event: KeyboardEvent) {
     <div class="grid min-w-0 gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
       <aside class="min-w-0 space-y-3">
         <Button
-          as-child
           variant="outline"
           class="w-full justify-start"
+          :disabled="sending || !!deleting"
+          @click="newConversation"
         >
-          <RouterLink :to="{ name: 'workflow-chat', params: { id: '' } }">
-            <Plus class="size-4" />
-            New conversation
-          </RouterLink>
+          <Plus class="size-4" />
+          New conversation
         </Button>
         <h2 class="pt-2 text-sm font-medium">
           Your conversations

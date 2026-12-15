@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Installation administrators can preview light and dark color schemes in **Platform appearance** before saving them for everyone.
 - Installation administrators can set a default corner radius. Users can override it and preview both color schemes and corners under **Account menu → Appearance** before saving their browser preferences.
 
+### Fixed
+
+- **New conversation** in Workflow Chat now clears the selected workflow and unsent message even when you're already on the new conversation screen.
+
 ## [0.21.0] - 2026-12-15
 
 ### Added

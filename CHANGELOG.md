@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Administrators can share selected credentials with compatible versions of the same tenant plugin under **Manage capabilities**. Switch a draft node to an approved version without copying its secret. Rotation affects all linked versions; access can be revoked independently.
+- The installed plugin list shows credential usage per version, including shared and unavailable accounts and links to inspect their flows.
+- Each installed plugin version shows its linked node and flow counts. Remove unused versions directly, with a check for package dependencies, unfinished runs and retained history.
+
 ## [0.20.0] - 2026-12-15
 
 ### Added

@@ -81,6 +81,7 @@ pub fn valid_host(host: &str) -> bool {
 }
 
 pub struct Prepared {
+    pub signer: Option<String>,
     pub manifest: Manifest,
     pub digest: Fingerprint,
     pub qualified_kinds: Vec<String>,
@@ -218,11 +219,12 @@ impl Manifest {
         Ok(())
     }
 
-    fn verify(&mut self, digest: Fingerprint) -> Result<()> {
+    fn verify(&mut self, digest: Fingerprint) -> Result<Option<String>> {
         let trusted = std::env::var("WORMATION_PLUGIN_SIGNING_KEY")
             .ok()
             .filter(|key| !key.is_empty());
-        self.verify_with_key(digest, trusted)
+        self.verify_with_key(digest, trusted.clone())?;
+        Ok(trusted.map(|key| key.to_ascii_lowercase()))
     }
 
     fn verify_with_key(&mut self, digest: Fingerprint, trusted: Option<String>) -> Result<()> {
@@ -606,7 +608,7 @@ impl Catalog {
             bytes.len()
         ));
         let digest = Sha256::digest(&bytes).into();
-        manifest.verify(digest)?;
+        let signer = manifest.verify(digest)?;
         self.report("Manifest and signature policy checks passed.");
         let (_, compiled) = self.compile(digest, bytes).await?;
         self.report("Checking node forms and exported kinds against the manifest.");
@@ -618,6 +620,7 @@ impl Catalog {
             .map(|kind| qualify(&manifest.id, &manifest.version, &digest, kind))
             .collect();
         Ok(Prepared {
+            signer,
             manifest,
             digest,
             qualified_kinds,

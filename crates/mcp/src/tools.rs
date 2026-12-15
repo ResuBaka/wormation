@@ -1355,6 +1355,45 @@ impl Mcp {
     }
 
     #[tool(
+        description = "Preview credential reuse for an installed plugin. Admin only. Returns public metadata and review revisions."
+    )]
+    async fn list_plugin_credentials(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<wormation_app::plugin_credentials::Preview>,
+    ) -> Tool {
+        tenant(&parts, Scope::CredentialsRead)?;
+        let tenant = tenant(&parts, Scope::Admin)?;
+        output(json!(
+            wormation_app::plugin_credentials::preview(&self.pool, tenant, input)
+                .await
+                .map_err(app_error)?
+        ))
+    }
+
+    #[tool(
+        description = "Grant or revoke credential links using list_plugin_credentials revisions. Admin only. Requires existing plugin capabilities."
+    )]
+    async fn review_plugin_credentials(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<wormation_app::plugin_credentials::Review>,
+    ) -> Tool {
+        tenant(&parts, Scope::CredentialsRead)?;
+        let tenant = tenant(&parts, Scope::Admin)?;
+        let v = wormation_app::plugin_credentials::apply(
+            &self.pool,
+            tenant,
+            actor(&parts),
+            input,
+            None,
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({"package":v.package,"version":v.version}))
+    }
+
+    #[tool(
         description = "Create a workflow environment in the authenticated tenant. Requires admin scope."
     )]
     async fn create_environment(

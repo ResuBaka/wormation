@@ -308,7 +308,12 @@ async function load() {
       credentialClient.listCredentialTypes({}, { signal: request.signal }),
     ])
     if (request.signal.aborted) return
-    items.value = credentials.credentials
+    items.value = credentials.credentials.map(item => {
+      if (item.type.startsWith('plugin:') && !item.linkedPluginTypes.includes(item.type) && item.linkedPluginTypes[0]) {
+        return { ...item, type: item.linkedPluginTypes[0] }
+      }
+      return item
+    })
     types.value = new Map(descriptors.types.map((type) => [type.type, type]))
   } catch (err) {
     if (!request.signal.aborted) loadError.value = errorMessage(err) || 'Try loading the credentials again.'
@@ -348,7 +353,9 @@ async function check(item: Credential, authorize: boolean, approval?: HostKeyApp
       providerUrl.value = authorizationUrl
       id = jobId
     } else {
-      id = (await credentialClient.testCredential({
+      id = item.type.startsWith('plugin:') ? (await credentialClient.testDraftCredential({
+        type: item.type, credentialId: item.id, fields: item.publicMeta,
+      }, options)).jobId : (await credentialClient.testCredential({
         id: item.id,
         sftpHostKeyApproval: approval,
       }, options)).jobId

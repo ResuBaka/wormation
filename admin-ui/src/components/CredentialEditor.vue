@@ -279,6 +279,10 @@ watch(open, async (visible, _, cleanup) => {
     ])
     if (controller.signal.aborted) return
     types.value = list.types
+    if (props.credential?.type.startsWith('plugin:')) {
+      const links = props.credential.linkedPluginTypes
+      typeId.value = available.value.find(t => links.includes(t.type) && !t.unavailable)?.type ?? props.credential.type
+    }
     presets.value = list.presets
     oauthApps.value = appList.apps
     oauthRedirectUri.value = list.oauthRedirectUri
@@ -429,10 +433,11 @@ async function persistCredential(): Promise<Credential | undefined> {
     const draft = buildDraftPayload()
     const payload = { name: name.value.trim(), ...draft }
     const credential = activeCredential.value
+    const pluginTarget = selected.value.pluginPackage ? selected.value.type : undefined
     const response = credential
       ? await credentialClient.updateCredential(replacingSecrets.value
-        ? { id: credential.id, fields: draft.fields, replaceSecretsAt: credential.updatedAt }
-        : { id: credential.id, ...payload })
+        ? { id: credential.id, pluginTarget, fields: draft.fields, replaceSecretsAt: credential.updatedAt }
+        : { id: credential.id, pluginTarget, ...payload })
       : await credentialClient.createCredential({
         type: selected.value.type,
         presetId: presetId.value,
@@ -720,6 +725,12 @@ async function submit() {
           v-if="selected?.pluginPackage"
           class="rounded-md border bg-muted/40 px-3 py-2 text-sm"
         >
+          <span
+            v-if="activeCredential && activeCredential.linkedPluginTypes.length > 1"
+            class="block font-medium"
+          >
+            Shared across {{ types.filter(t => activeCredential?.linkedPluginTypes.includes(t.type)).map(t => t.pluginVersion).join(', ') }}. Edits affect all these versions.
+          </span>
           <template v-if="selected.pluginOrigin">
             Plugin {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to
             <strong>{{ selected.pluginOrigin }}</strong>.

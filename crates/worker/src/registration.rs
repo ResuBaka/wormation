@@ -14,6 +14,7 @@ pub async fn report(
     mut capabilities: Vec<String>,
 ) {
     capabilities.push(workers::PLUGIN_CREDENTIALS.into());
+    capabilities.push(workers::PLUGIN_REUSE.into());
     capabilities.sort_unstable();
     let version = env!("CARGO_PKG_VERSION");
     let build_commit = option_env!("WORMATION_COMPILED_COMMIT");

@@ -29,7 +29,8 @@ const editing = ref<Credential>()
 const loading = ref(true)
 
 const options = computed(() => {
-  const items = credentials.value.filter(item => props.types.includes(item.type)
+  const items = credentials.value.filter(item => (item.type.startsWith('plugin:')
+    ? item.linkedPluginTypes.some(type => props.types.includes(type)) : props.types.includes(item.type))
     && (!props.fixedBaseUrl || item.publicMeta.baseUrl === props.fixedBaseUrl))
     .map(item => ({ label: item.name, value: item.id }))
   if (props.anonymous) items.unshift({ label: 'Anonymous', value: 'anonymous' })

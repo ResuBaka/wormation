@@ -185,6 +185,18 @@ async fn run_connection_test(
     credential: &Resolved,
 ) -> Result<(), String> {
     if credential.kind.starts_with("plugin:") {
+        if let Some(id) = job.credential_id
+            && !wormation_db::plugin_links::allowed(
+                resolver.pool,
+                resolver.tenant,
+                id,
+                &credential.kind,
+            )
+            .await
+            .map_err(|_| "could not check credential link")?
+        {
+            return Err("plugin credential unavailable".into());
+        }
         let grant =
             wormation_db::plugins::granted_recipe(resolver.pool, resolver.tenant, &credential.kind)
                 .await

@@ -636,9 +636,56 @@ Upgrade all server replicas and workers together before installing a package
 using these keys. Activation checks for a live worker and compatible capability
 reports from every live worker. Do not start older processes against active
 versions. Drain dependent runs and disable the versions before downgrading.
-Approve both the host and the type under *Manage capabilities*. Create new
-credentials and reselect them in drafts on upgrade. Retain the previous
-version for pinned runs. Remove its credentials before uninstalling it.
+
+=== Reuse credentials on upgrade
+
+Under *Installed*, each version shows how many nodes use it and in how many
+flows. These are configuration counts, not executions. The same node ID in
+the draft and published revision of one flow counts once per version. If you
+switch only the draft, both the old and new versions still show usage.
+
+The *Credentials* row shows how many accounts are selected
+in current drafts or published flows for this exact plugin version. Multiple
+nodes in one flow count once per account. The separate available count includes
+approved plugin accounts with no flows. Up to five names appear, most used
+first. Select one to inspect its flows. *Shared* means several enabled versions
+have access. Revoked accounts still selected by flows show as *Unavailable*.
+
+Install the new version and open *Manage capabilities*. Check its digest,
+signing identity, destinations and affected nodes. Approve the host (when
+required) and type, then select individual accounts under *Reuse existing
+credentials*. Confirm trust for unsigned versions. Uploading alone grants
+no access. All live workers must support credential reuse.
+
+Reuse requires the same tenant, package, signing identity, local type ID,
+field names and secrecy, authentication mapping, destination policy and test
+path. Labels, field order and unrelated types may change. Legacy installations
+without a recorded verification key cannot establish a match to a signed
+release. Create a separate credential if the contracts do not match.
+
+Reload the editor. On a credential-bound node choose *Switch draft to*
+for the target release. Review and test before publishing. Retain the previous
+version for pinned runs. A reinstall needs fresh links.
+
+Uncheck an account and save capabilities to revoke its link. A disabled
+version cannot use links, but disabling alone does not remove them.
+For automation, MCP `list_plugin_credentials` returns up to 50 candidates
+and a cursor. Pass the installation ID and reviewed revisions to
+`review_plugin_credentials` (up to 100 changes). Both require admin and
+credential read scopes. MCP cannot expand the target's capabilities.
+
+=== Remove an unused version
+
+When *No linked nodes* appears, choose the trash icon on that version.
+Wormation checks drafts, published flows, package releases and unfinished
+runs before removal. Move dependent credentials to another approved version
+by sharing them, or remove them first. An unused version can be removed
+directly, even if enabled. A failed check leaves its current grants intact.
+
+If historical revisions or finished runs still refer to the version,
+review the warning before confirming. Their snapshots remain. Restoring
+or retrying them requires reinstalling the same version and component
+digest and approving access again.
 
 [#install-a-plugin-for-one-tenant]
 == Install a plugin for one tenant

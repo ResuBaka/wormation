@@ -3,7 +3,7 @@ import type { GuideArticle } from '../topics'
 export default {
   intro: 'Store connection details a workflow can use without putting passwords or tokens into its definition.',
   sections: [
-    { title: 'Create a plugin credential', steps: ['Choose the service marked with its plugin package and version. Check the HTTPS destination before entering the requested fields. A public field such as a username is visible to users who can read the credential.', 'Choose Test connection if the plugin offers a test endpoint. Save the credential and select it on a matching node. To rotate a secret, edit the credential; blank secrets keep their current values.', 'If the type is unavailable, ask an administrator to enable that version and approve its host and credential type. A different plugin version requires a new credential.'] },
+    { title: 'Create a plugin credential', steps: ['Choose the service marked with its plugin package and version. Check the HTTPS destination before entering the requested fields. A public field such as a username is visible to users who can read the credential.', 'Choose Test connection if the plugin offers a test endpoint. Save the credential and select it on a matching node. To rotate a secret, edit the credential; blank secrets keep their current values.', 'If the type is unavailable, ask an administrator to enable that version and approve its host and credential type. Compatible versions can use the same account through Plugins → Manage capabilities → Reuse existing credentials. Rotation affects every linked version.'] },
     {
       title: 'Connect GitHub, GitLab or Forgejo',
       steps: [

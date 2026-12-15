@@ -10,7 +10,7 @@ import PluginProgress from '@/components/PluginProgress.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useConfirm } from '@/composables/useConfirm'
-import type { PluginVersion } from '@/gen/wormation/v1/plugin_pb'
+import type { PluginCredentialCandidate, PluginVersion } from '@/gen/wormation/v1/plugin_pb'
 import { useFlowStore } from '@/stores/flows'
 import PluginMarketplace from '@/components/PluginMarketplace.vue'
 
@@ -29,6 +29,47 @@ const editOpen = ref(false)
 const hosts = ref<string[]>([])
 const credential = ref(false)
 const approvedTypes = ref<string[]>([])
+const candidates = ref<PluginCredentialCandidate[]>([])
+const selectedIds = ref<string[]>([])
+const installation = ref('')
+const signer = ref('')
+const acknowledged = ref(false)
+const cursor = ref('')
+const loadingLinks = ref(false)
+const linkError = ref('')
+let review = 0
+const changes = computed(() => candidates.value.flatMap(candidate => {
+  const grant = selectedIds.value.includes(candidate.id)
+  return grant === candidate.linked ? [] : [{
+    id: candidate.id, revision: candidate.revision, targetType: candidate.targetType, grant,
+  }]
+}))
+function eligible(candidate: PluginCredentialCandidate) {
+  return !candidate.reason && approvedTypes.value.includes(candidate.targetType)
+    && (approvedOrigin(candidate.origin) || (editing.value?.hostsFromCredentials
+      && editing.value.credentialRequests.some(r => r.id === candidate.targetType && !r.origin)))
+}
+async function loadLinks(plugin: PluginVersion) {
+  const current = review
+  loadingLinks.value = true
+  linkError.value = ''
+  try {
+    const page = await pluginClient.listPluginCredentials({
+      package: plugin.package, version: plugin.version, after: cursor.value,
+    })
+    if (review !== current) return
+    if (installation.value && installation.value !== page.installation) throw new Error('Installation changed. Reopen capabilities.')
+    installation.value = page.installation
+    signer.value = page.signer
+    cursor.value = page.next
+    candidates.value.push(...page.candidates)
+    selectedIds.value.push(...page.candidates.filter(c => c.linked).map(c => c.id))
+  } catch (err) {
+    if (review === current) linkError.value = errorMessage(err)
+  } finally {
+    if (review === current) loadingLinks.value = false
+  }
+}
 const newHost = ref('')
 function approvedOrigin(origin: string) {
   // An empty origin means each credential supplies one on an approved host.
@@ -124,6 +165,12 @@ function promptActivation(plugin: PluginVersion | undefined) {
 }
 
 function open(plugin: PluginVersion, afterInstall = false) {
+  review++
+  candidates.value = []
+  selectedIds.value = []
+  installation.value = signer.value = cursor.value = linkError.value = ''
+  acknowledged.value = loadingLinks.value = false
+  if (plugin.credentialRequests.length) void loadLinks(plugin)
   justInstalled.value = afterInstall
   editing.value = plugin
   hosts.value = [...plugin.approvedHosts]
@@ -139,6 +186,9 @@ async function activate(enabled: boolean) {
   await perform(async () => {
     await pluginClient.setPluginActivation({
       package: plugin.package, version: plugin.version, enabled,
+      ...(changes.value.length && enabled ? {
+        changes: changes.value, installation: installation.value, acknowledgeUnsigned: acknowledged.value,
+      } : {}),
       hosts: enabled ? hosts.value : [], allowCredential: enabled && credential.value,
       approvedTypes: enabled ? plugin.credentialRequests
         .filter(request => approvedTypes.value.includes(request.id) && approvedOrigin(request.origin))
@@ -150,13 +200,42 @@ async function activate(enabled: boolean) {
 }
 
 async function remove(plugin: PluginVersion) {
-  const ok = await confirm({
-    title: 'Remove plugin version',
-    message: `Remove ${plugin.package} ${plugin.version}? Drafts and run snapshots retain their pinned version.`,
-    confirmLabel: 'Remove',
-    destructive: true,
-  })
-  if (ok) await perform(() => pluginClient.deletePlugin({ package: plugin.package, version: plugin.version }))
+  const identity = { package: plugin.package, version: plugin.version }
+  const name = `${plugin.package} ${plugin.version}`
+  busy.value = true
+  error.value = ''
+  try {
+    const check = await pluginClient.inspectPluginRemoval({ ...identity, digest: plugin.digest })
+    const blockers = [
+      check.draftNodes && `${check.draftNodes} draft nodes`,
+      check.publishedNodes && `${check.publishedNodes} published nodes`,
+      check.packageNodes && `${check.packageNodes} package nodes`,
+      check.pendingNodes && `${check.pendingNodes} nodes in unfinished runs`,
+      check.dependentCredentials && `${check.dependentCredentials} dependent credentials. Share them with another enabled version or remove them first`,
+    ].filter(Boolean)
+    if (blockers.length) {
+      error.value = `Cannot remove ${name}: ${blockers.join(', ')}.`
+      return
+    }
+    const history = check.historicalNodes > 0n
+    const ok = await confirm({
+      title: 'Remove plugin version',
+      message: `Remove ${name} and its grants? No current nodes use this version.`
+        + (history ? ` ${check.historicalNodes} historical node references will remain. Restoring those revisions or retrying those runs requires reinstalling the exact package.` : ''),
+      confirmLabel: 'Remove',
+      destructive: true,
+    })
+    if (ok) {
+      await pluginClient.deletePlugin({ ...identity, installation: check.installation, acknowledgeHistory: history })
+      flowStore.descriptors = []
+      await load()
+      toast.success(`Removed ${name}`)
+    }
+  } catch (failure) {
+    error.value = errorMessage(failure)
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
@@ -246,6 +325,13 @@ async function remove(plugin: PluginVersion) {
                 </h2>
                 <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">v{{ plugin.version }}</span>
                 <PluginStatus :state="plugin.enabled ? 'Enabled' : 'Disabled'" />
+                <span
+                  v-if="plugin.nodeCount !== undefined && plugin.flowCount !== undefined"
+                  class="text-xs text-muted-foreground"
+                  title="Current drafts and published flows. A node in both counts once."
+                >
+                  {{ plugin.nodeCount === 0n ? 'No linked nodes' : `${plugin.nodeCount} ${plugin.nodeCount === 1n ? 'node' : 'nodes'} in ${plugin.flowCount} ${plugin.flowCount === 1n ? 'flow' : 'flows'}` }}
+                </span>
               </div>
               <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">
                 <span v-if="plugin.origin?.instanceName">{{ plugin.origin.instanceName }} · </span>
@@ -274,13 +360,12 @@ async function remove(plugin: PluginVersion) {
               <RefreshCw />
             </Button>
             <Button
-              v-if="!plugin.enabled"
               size="icon-sm"
               variant="ghost"
-              title="Remove version"
+              :title="plugin.nodeCount ? 'Switch or remove linked nodes first' : 'Remove version'"
               :aria-label="`Remove ${plugin.package} ${plugin.version}`"
               class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              :disabled="busy"
+              :disabled="busy || Boolean(plugin.nodeCount)"
               @click="remove(plugin)"
             >
               <Trash2 />
@@ -336,6 +421,46 @@ async function remove(plugin: PluginVersion) {
             v-if="plugin.origin?.signed"
             class="inline-flex items-center gap-1.5"
           ><ShieldCheck class="size-4" />Verified signature</span>
+        </div>
+        <div
+          v-if="plugin.credentialUsage"
+          class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-2 text-xs sm:ml-[3.25rem]"
+        >
+          <span class="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
+            <KeyRound class="size-4" /> Credentials
+          </span>
+          <div class="min-w-0 flex-1 basis-52 space-y-1.5">
+            <p class="text-muted-foreground">
+              {{ plugin.credentialUsage.used.toString() }} used in saved flows
+              <template v-if="!plugin.requestsCredential">
+                · {{ plugin.credentialUsage.available.toString() }} available
+              </template>
+            </p>
+            <ul
+              v-if="plugin.credentialUsage.accounts.length"
+              class="flex flex-wrap gap-1.5"
+              aria-label="Plugin credentials"
+            >
+              <li
+                v-for="account in plugin.credentialUsage.accounts"
+                :key="account.id"
+                class="min-w-0"
+              >
+                <a
+                  class="inline-flex flex-wrap items-baseline gap-x-1.5 rounded-md border px-2 py-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  :href="`/credentials?credential=${encodeURIComponent(account.id)}`"
+                >
+                  <span class="font-medium [overflow-wrap:anywhere]">{{ account.name }}</span>
+                  <span class="text-muted-foreground">{{ account.flowCount === 1n ? '1 flow' : `${account.flowCount} flows` }}</span>
+                  <span v-if="account.shared">Shared</span>
+                  <span
+                    v-if="plugin.requestsCredential ? !plugin.enabled || !plugin.allowCredential : !account.available"
+                    class="text-destructive"
+                  >Unavailable</span>
+                </a>
+              </li>
+            </ul>
+          </div>
         </div>
         <details class="group mt-3 text-xs sm:ml-[3.25rem]">
           <summary class="flex w-fit cursor-pointer list-none items-center gap-1 rounded font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -460,7 +585,7 @@ async function remove(plugin: PluginVersion) {
           <legend class="font-semibold">
             Plugin credentials
           </legend>
-          <p>{{ editing.hostsFromCredentials ? 'Each credential sets its own Service URL.' : 'Approve the host first.' }} Each version needs its own credentials.</p>
+          <p>{{ editing.hostsFromCredentials ? 'Each credential sets its own Service URL.' : 'Approve the host first.' }} Approve each type for this version.</p>
           <label
             v-for="request in editing.credentialRequests"
             :key="request.id"
@@ -482,6 +607,75 @@ async function remove(plugin: PluginVersion) {
               {{ request.testPath ? `Test: GET ${request.testPath}` : 'No connection test' }}
             </span>
           </label>
+          <section
+            v-if="candidates.length"
+            class="space-y-2"
+          >
+            <h4 class="font-semibold">
+              Reuse existing credentials
+            </h4>
+            <p class="break-all text-xs">
+              SHA-256: {{ editing.digest }} · {{ signer ? `Signing key: ${signer}` : 'Unsigned plugin' }}
+            </p>
+            <p>Edits affect all linked versions. Uncheck a credential to revoke this version’s access when saving. Dependent runs may fail.</p>
+            <label
+              v-for="candidate in candidates"
+              :key="candidate.id"
+              class="flex items-start gap-2 rounded-md border p-3"
+            >
+              <input
+                v-model="selectedIds"
+                type="checkbox"
+                :value="candidate.id"
+                :disabled="!candidate.linked && !eligible(candidate)"
+              >
+              <span class="min-w-0 break-words">
+                {{ candidate.name }} · {{ candidate.sourceVersion }}<br>
+                {{ candidate.origin }}
+                <a
+                  v-if="candidate.linked"
+                  class="block underline"
+                  :href="`/credentials?credential=${encodeURIComponent(candidate.id)}`"
+                  target="_blank"
+                  rel="noopener"
+                >Review flows using this credential</a>
+                <span
+                  v-if="!eligible(candidate)"
+                  class="block text-muted-foreground"
+                >{{ candidate.reason || 'Approve the matching type and destination to allow access.' }}</span>
+              </span>
+            </label>
+            <label
+              v-if="!signer && changes.some(change => change.grant)"
+              class="flex gap-2"
+            >
+              <input
+                v-model="acknowledged"
+                type="checkbox"
+              >
+              I trust this unsigned version to use the selected credentials.
+            </label>
+            <p v-if="changes.length > 100">
+              Save up to 100 credential changes at a time.
+            </p>
+          </section>
+          <p v-if="loadingLinks">
+            Checking saved credentials…
+          </p>
+          <p
+            v-if="linkError"
+            role="alert"
+          >
+            {{ linkError }}
+          </p>
+          <Button
+            v-if="cursor || linkError"
+            variant="outline"
+            :disabled="loadingLinks"
+            @click="loadLinks(editing)"
+          >
+            {{ linkError ? 'Retry' : 'Load more credentials' }}
+          </Button>
         </fieldset>
         <p
           v-if="error"
@@ -508,7 +702,7 @@ async function remove(plugin: PluginVersion) {
             Disable
           </Button>
           <Button
-            :disabled="busy"
+            :disabled="busy || loadingLinks || changes.length > 100 || (!signer && !acknowledged && changes.some(change => change.grant))"
             @click="activate(true)"
           >
             {{ editing.enabled ? 'Save capabilities' : 'Enable' }}

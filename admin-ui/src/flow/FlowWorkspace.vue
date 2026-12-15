@@ -14,7 +14,7 @@ import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import IconPicker from '@/components/IconPicker.vue'
 import RetentionPolicy from '@/components/RetentionPolicy.vue'
 import JsonTextarea from '@/components/JsonTextarea.vue'
-import { assistantClient, errorMessage, flowClient, loadFlowIconChoices, packageClient, runClient, versionClient } from '@/api/client'
+import { assistantClient, credentialClient, errorMessage, flowClient, loadFlowIconChoices, packageClient, runClient, versionClient } from '@/api/client'
 import { notifyError } from '@/lib/errorNotifications'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -1277,24 +1277,58 @@ function updateConfig(config: Config) {
     && (e.target !== id || !inputs || inputs.includes(port(e.targetHandle))))
 }
 
-async function upgradeBehavior() {
+function pluginPackage(schemaJson?: string) {
+  if (!schemaJson) return
+  try {
+    const schema: unknown = JSON.parse(schemaJson)
+    if (!schema || typeof schema !== 'object' || !('pluginCredential' in schema)) return
+    const binding = schema.pluginCredential
+    if (binding && typeof binding === 'object' && 'package' in binding && typeof binding.package === 'string') return binding.package
+  } catch {
+    return
+  }
+}
+
+const pluginVersions = computed(() => {
+  const data = selected.value?.data
+  if (!data?.type.startsWith('tenantpkg.')) return []
+  const source = pluginPackage(store.resolve(data)?.configSchemaJson)
+  if (!source) return []
+  const prefix = data.type.split('@')[0] + '@'
+  return store.nodeTypes.flatMap(target => {
+    if (!target.type.startsWith(prefix) || target.type === data.type || pluginPackage(target.configSchemaJson) !== source) return []
+    return [{ type: target.type, version: target.type.slice(prefix.length).split(':')[0] ?? '' }]
+  })
+})
+
+async function upgradeBehavior(pluginType?: string) {
   const node = selected.value
   const data = node?.data
   if (!node || !data || readonly.value || paused.value || runBusy.value) return
-  const target = store.typeMap.get(data.type)
+  const release = pluginVersions.value.find(v => v.type === pluginType)
+  const target = store.typeMap.get(release?.type ?? data.type)
   const version = target?.behaviorVersion
-  if (!target || !version || !store.resolve(data)?.deprecated) return
+  if (!target || (!release && (!version || !store.resolve(data)?.deprecated))) return
   const migrateLog = data.type === 'core.log' && version === 2
   const config = migrateLog ? { ...data.config, includeItems: true } : data.config
   const accepted = await confirm({
-    title: `Upgrade ${target.displayName} to v${version}?`,
+    title: release ? `Switch ${target.displayName} to v${release.version}?` : `Upgrade ${target.displayName} to v${version}?`,
     message: (migrateLog ? 'Set Include item contents to on to preserve debug logging.' : 'Keep the current configuration.')
       + ' This changes only the draft. Test it before publishing or use Undo to revert.',
     confirmLabel: 'Upgrade draft',
   })
   if (!accepted || selected.value?.data !== data || readonly.value || runBusy.value) return
   try {
-    const ports = await flowClient.inspectNodePorts({ type: data.type, behaviorVersion: version, configJson: JSON.stringify(config) })
+    if (release && config.credential) {
+      const { credentials } = await credentialClient.listCredentials({})
+      const credential = credentials.find(c => c.id === config.credential)
+      const types = target.credentials.find(c => c.field === 'credential')?.types
+      if (!credential?.linkedPluginTypes.some(t => types?.includes(t))) {
+        notifyError('Approve reuse in Manage capabilities or select a compatible credential before switching')
+        return
+      }
+    }
+    const ports = await flowClient.inspectNodePorts({ type: target.type, behaviorVersion: version, configJson: JSON.stringify(config) })
     if (selected.value?.data !== data || readonly.value || runBusy.value) return
     const outputs = outputPorts(target, config, data.settings, ports.outputs)
     if (edges.value.some((edge) => (edge.source === node.id && !outputs.includes(port(edge.sourceHandle)))
@@ -1303,7 +1337,7 @@ async function upgradeBehavior() {
       return
     }
     nodes.value = nodes.value.map((n) => n.id === node.id
-      ? { ...n, data: { ...data, behaviorVersion: version, config, runtimePorts: undefined } } : n)
+      ? { ...n, data: { ...data, type: target.type, behaviorVersion: version, config, runtimePorts: undefined } } : n)
   } catch (error) {
     notifyError('Could not validate the upgrade', { error })
   }
@@ -2725,6 +2759,7 @@ registerQuickActions('Flow editor actions', [
       :warning="nodeWarnings.get(selected.id)"
       :node-type="store.resolve(selected.data)"
       :latest-version="store.typeMap.get(selected.data.type)?.behaviorVersion"
+      :plugin-versions="pluginVersions"
       :config="selected.data.config"
       :max-width="maxNodePanelWidth"
       :settings="selected.data.settings"
@@ -2735,7 +2770,6 @@ registerQuickActions('Flow editor actions', [
       :run-data-discarded="runStatus?.dataDiscarded"
       :node-state="run.nodes.get(selected.id)"
       :run-error="runFailure?.node?.id === selected.id || (partialRun?.id === run.runId && partialRun?.nodeId === selected.id && partialRun.action === 'test') ? runFailure?.message : undefined"
-      @upgrade="upgradeBehavior"
       :name="selected.data.name"
       :pinned="!!selected.data.pinData"
       :busy="runBusy"
@@ -2755,6 +2789,7 @@ registerQuickActions('Flow editor actions', [
       :recorded-run-id="selectedRecorded?.runId"
       :recorded-wiring-matches="recordedWiringMatches"
       :paused="paused?.nodeId === selected.id"
+      @upgrade="upgradeBehavior"
       @update:config="updateConfig"
       @flush-note="flushNote"
       @update:settings="updateNodeSettings"

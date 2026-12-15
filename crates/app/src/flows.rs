@@ -98,7 +98,7 @@ pub async fn save_or_import(
             ));
         }
         imported = flow.definition.clone();
-        let metadata = wormation_db::credentials::list(pool, tenant).await?;
+        let metadata = wormation_db::credentials::kinds(pool, tenant, None).await?;
         let prepared = crate::bundles::prepare_single(
             registry,
             name,

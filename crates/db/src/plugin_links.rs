@@ -1,0 +1,220 @@
+//! Metadata-only lookups. Secrets never enter the compatibility check.
+use crate::{PgPool, Result, Uuid, plugins::Version};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::{PgConnection, types::Json};
+use wormation_credentials::plugin::Definition;
+
+#[derive(Deserialize)]
+struct Contract {
+    definition: Definition,
+    tenant_hosts: bool,
+    hosts_from_credentials: bool,
+    signer: Option<String>,
+}
+
+fn fingerprint(d: &Definition, tenant_hosts: bool, from_credentials: bool) -> [u8; 32] {
+    let mut fields: Vec<_> = d.fields.iter().map(|f| (&f.name, f.secret)).collect();
+    fields.sort_unstable();
+    let bytes = serde_json::to_vec(&(
+        "plugin-contract-v1",
+        &d.id,
+        fields,
+        &d.auth,
+        &d.origin,
+        tenant_hosts,
+        from_credentials,
+        &d.test_path,
+    ))
+    .expect("serializable plugin definition");
+    Sha256::digest(bytes).into()
+}
+
+#[derive(sqlx::FromRow)]
+struct Source {
+    id: Uuid,
+    name: String,
+    origin: String,
+    source_version: String,
+    contract: Json<Contract>,
+    linked: bool,
+    revision: String,
+}
+
+#[derive(Serialize)]
+pub struct Candidate {
+    pub id: Uuid,
+    pub name: String,
+    pub origin: String,
+    pub source_version: String,
+    pub target_type: String,
+    pub linked: bool,
+    pub reason: String,
+    pub revision: String,
+}
+
+impl Source {
+    fn compare(self, version: &Version) -> Candidate {
+        let c = self.contract.0;
+        let d = &c.definition;
+        let target = version
+            .credential_recipes
+            .iter()
+            .find(|(_, r)| r.definition.id == d.id);
+        let reason = match target {
+            None => "Credential type removed or renamed",
+            Some(_) if c.signer != version.signer => "Different signing identity",
+            Some((_, r))
+                if fingerprint(d, c.tenant_hosts, c.hosts_from_credentials)
+                    != fingerprint(
+                        &r.definition,
+                        version.tenant_hosts,
+                        version.hosts_from_credentials,
+                    ) =>
+            {
+                "Fields, authentication, destination policy or test path changed"
+            }
+            _ => "",
+        };
+        Candidate {
+            id: self.id,
+            name: self.name,
+            origin: d.origin.clone().unwrap_or(self.origin),
+            source_version: self.source_version,
+            target_type: target.map(|(id, _)| id.clone()).unwrap_or_default(),
+            linked: self.linked,
+            reason: reason.into(),
+            revision: self.revision,
+        }
+    }
+}
+
+pub async fn candidates(
+    db: &mut PgConnection,
+    tenant: Uuid,
+    v: &Version,
+    after: Option<Uuid>,
+    only: Option<Uuid>,
+) -> Result<Vec<Candidate>> {
+    // A confirmation locks its credential until activation commits. A preview
+    // is a single statement, bounded by the page size plus one cursor row.
+    let rows = sqlx::query_as::<_,Source>(
+        "SELECT c.id,c.name,coalesce(c.public_meta->>'origin','') origin,
+            c.plugin_contract->>'version' source_version,c.plugin_contract contract,
+            l.recipe IS NOT NULL AND l.revoked_at IS NULL linked,
+            concat(extract(epoch from c.updated_at),':',extract(epoch from l.granted_at),':',extract(epoch from l.revoked_at)) revision
+         FROM credentials c LEFT JOIN plugin_credential_links l
+           ON l.tenant_id=c.tenant_id AND l.credential_id=c.id AND l.installation=$2
+         WHERE c.tenant_id=$1 AND c.plugin_contract->>'package'=$3
+           AND c.plugin_contract->>'installation'<>$2::uuid::text
+           AND ($4::uuid IS NULL OR c.id>$4) AND ($5::uuid IS NULL OR c.id=$5)
+         ORDER BY c.id LIMIT 51 FOR SHARE OF c")
+        .bind(tenant).bind(v.installation).bind(&v.package).bind(after).bind(only)
+        .fetch_all(db).await?;
+    Ok(rows.into_iter().map(|row| row.compare(v)).collect())
+}
+
+pub async fn allowed(pool: &PgPool, tenant: Uuid, id: Uuid, recipe: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM active_plugin_credentials
+        WHERE tenant_id=$1 AND id=$2 AND recipe=$3)",
+    )
+    .bind(tenant)
+    .bind(id)
+    .bind(recipe)
+    .fetch_one(pool)
+    .await?)
+}
+
+pub async fn active(
+    pool: &PgPool,
+    tenant: Uuid,
+    ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, Vec<String>>> {
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    Ok(sqlx::query_as(
+        "SELECT id,array_agg(DISTINCT recipe ORDER BY recipe) FROM active_plugin_credentials
+        WHERE tenant_id=$1 AND id=ANY($2) GROUP BY id",
+    )
+    .bind(tenant)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Usage {
+    pub installation: Uuid,
+    pub id: Uuid,
+    pub name: String,
+    pub flow_count: i64,
+    pub available: bool,
+    pub shared: bool,
+    pub used_count: i64,
+    pub available_count: i64,
+}
+
+/// Count a flow once even when its draft and publication both use an account.
+/// Inspect only current revisions with indexed credential references; never
+/// return flow definitions, run history, or credential values to the list.
+pub async fn usage(pool: &PgPool, tenant: Uuid) -> Result<Vec<Usage>> {
+    Ok(sqlx::query_as(
+        "WITH active AS (
+           SELECT DISTINCT installation,id FROM active_plugin_credentials WHERE tenant_id=$1
+         ), used AS (
+           SELECT p.installation,ref.credential_id AS id,count(DISTINCT ref.flow_id) AS flow_count
+           FROM flow_credentials ref
+           JOIN flows f ON f.tenant_id=ref.tenant_id AND f.id=ref.flow_id
+           JOIN flow_versions v ON v.tenant_id=f.tenant_id AND v.flow_id=f.id
+             AND v.version IN (f.draft_version,f.published_version)
+           CROSS JOIN LATERAL jsonb_array_elements(v.definition->'nodes') node
+           JOIN plugin_versions p ON p.tenant_id=ref.tenant_id AND node->>'type'=ANY(p.kinds)
+           WHERE ref.tenant_id=$1 AND node->'config'->>'credential'=ref.credential_id::text
+           GROUP BY p.installation,ref.credential_id
+         ), accounts AS (
+           SELECT installation,id,u.flow_count,a.id IS NOT NULL available
+           FROM active a FULL JOIN used u USING (installation,id)
+         ), ranked AS (
+           SELECT installation,c.id,c.name,coalesce(flow_count,0) flow_count,available,
+             count(*) FILTER(WHERE available) OVER (PARTITION BY c.id)>1 AS shared,
+             count(flow_count) OVER (PARTITION BY installation) used_count,
+             count(*) FILTER(WHERE available) OVER (PARTITION BY installation) available_count,
+             row_number() OVER (PARTITION BY installation ORDER BY flow_count DESC NULLS LAST,lower(c.name),c.id) AS rank
+           FROM accounts
+           JOIN credentials c ON c.tenant_id=$1 AND c.id=accounts.id
+         ) SELECT * FROM ranked WHERE rank<=5 ORDER BY installation,rank"
+    ).bind(tenant).fetch_all(pool).await?)
+}
+
+#[test]
+fn contract_ignores_presentation_but_pins_authentication_and_destination() {
+    let mut d: Definition = serde_json::from_value(serde_json::json!({
+        "id":"account","label":"Account","origin":"https://shop.example",
+        "fields":[{"name":"user","label":"User","secret":false},{"name":"key","label":"Token","secret":true}],
+        "auth":{"kind":"basic","username":"user","password":"key"}
+    })).unwrap();
+    let original = fingerprint(&d, false, false);
+    d.fields.reverse();
+    d.fields[0].label = "Password".into();
+    d.label = "Shop".into();
+    assert_eq!(fingerprint(&d, false, false), original);
+    assert_ne!(fingerprint(&d, true, false), original);
+    assert_ne!(fingerprint(&d, false, true), original);
+    let mut changed = d.clone();
+    changed.fields[0].secret = false;
+    assert_ne!(fingerprint(&changed, false, false), original);
+    changed = d.clone();
+    changed.origin = Some("https://other.example".into());
+    assert_ne!(fingerprint(&changed, false, false), original);
+    changed = d.clone();
+    changed.test_path = Some("/account".into());
+    assert_ne!(fingerprint(&changed, false, false), original);
+    d.auth = wormation_credentials::plugin::Auth::Bearer {
+        token: "key".into(),
+    };
+    assert_ne!(fingerprint(&d, false, false), original);
+}

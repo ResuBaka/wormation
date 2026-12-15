@@ -4,14 +4,74 @@ import { createPinia } from 'pinia'
 import { expect, it, vi } from 'vitest'
 import { flowClient, pluginClient } from '@/api/client'
 import { ListNodeTypesResponseSchema } from '@/gen/wormation/v1/flow_pb'
-import { ListPluginsResponseSchema, PluginVersionSchema } from '@/gen/wormation/v1/plugin_pb'
+import { InspectPluginRemovalResponseSchema, ListPluginCredentialsResponseSchema, ListPluginsResponseSchema, PluginVersionSchema } from '@/gen/wormation/v1/plugin_pb'
 import PluginsView from './PluginsView.vue'
 
 vi.mock('@/api/client', () => ({
   flowClient: { listNodeTypes: vi.fn() },
-  pluginClient: { listPlugins: vi.fn(), setPluginActivation: vi.fn() },
+  pluginClient: { listPlugins: vi.fn(), setPluginActivation: vi.fn(), listPluginCredentials: vi.fn(async () => ({ candidates: [] })), inspectPluginRemoval: vi.fn(), deletePlugin: vi.fn() },
 }))
-vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => vi.fn() }))
+const confirmRemoval = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => confirmRemoval }))
+
+it('checks pending work and requires confirmation for an unused version with history', async () => {
+  const plugin = create(PluginVersionSchema, {
+    package: 'shop', version: '1.0.0', enabled: true, digest: 'abc', nodeCount: 0n, flowCount: 0n,
+  })
+  vi.mocked(flowClient.listNodeTypes).mockResolvedValue(create(ListNodeTypesResponseSchema))
+  vi.mocked(pluginClient.listPlugins).mockResolvedValue(create(ListPluginsResponseSchema, { plugins: [plugin] }))
+  vi.mocked(pluginClient.inspectPluginRemoval)
+    .mockResolvedValueOnce(create(InspectPluginRemovalResponseSchema, { pendingNodes: 1n }))
+    .mockResolvedValueOnce(create(InspectPluginRemovalResponseSchema, { installation: 'instance', historicalNodes: 2n }))
+  const view = mount(PluginsView, {
+    global: { plugins: [createPinia()], stubs: { PluginMarketplace: true } },
+  })
+  try {
+    await flushPromises()
+    expect(view.text()).toContain('No linked nodes')
+    const remove = view.get('button[aria-label="Remove shop 1.0.0"]')
+    await remove.trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('unfinished runs')
+    expect(confirmRemoval).not.toHaveBeenCalled()
+    expect(pluginClient.deletePlugin).not.toHaveBeenCalled()
+    confirmRemoval.mockResolvedValueOnce(true)
+    await remove.trigger('click')
+    await flushPromises()
+    expect(confirmRemoval).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('reinstalling the exact package') }))
+    expect(pluginClient.deletePlugin).toHaveBeenCalledWith({
+      package: 'shop', version: '1.0.0', installation: 'instance', acknowledgeHistory: true,
+    })
+  } finally {
+    view.unmount()
+  }
+})
+
+it('distinguishes accounts selected in flows from available plugin credentials', async () => {
+  const plugin = create(PluginVersionSchema, {
+    package: 'shop', version: '2.0.0', nodeCount: 3n, flowCount: 2n, credentialUsage: {
+      used: 1n, available: 2n,
+      accounts: [{ id: 'prod', name: 'Production', flowCount: 2n, available: true, shared: true },
+        { id: 'stage', name: 'Staging', available: true }],
+    },
+  })
+  vi.mocked(pluginClient.listPlugins).mockResolvedValue(create(ListPluginsResponseSchema, { plugins: [plugin] }))
+  const view = mount(PluginsView, {
+    global: { plugins: [createPinia()], stubs: { PluginMarketplace: true } },
+  })
+  try {
+    await flushPromises()
+    expect(view.text()).toContain('3 nodes in 2 flows')
+    expect(view.get('button[aria-label="Remove shop 2.0.0"]').attributes('disabled')).toBeDefined()
+    expect(view.text().replace(/\s+/g, ' ')).toContain('1 used in saved flows · 2 available')
+    const accounts = view.findAll('[aria-label="Plugin credentials"] a')
+    expect(accounts[0]?.attributes('href')).toBe('/credentials?credential=prod')
+    expect(accounts[0]?.text()).toMatch(/Production.*2 flows.*Shared/)
+    expect(accounts[1]?.text()).toMatch(/Staging.*0 flows/)
+  } finally {
+    view.unmount()
+  }
+})
 
 it('offers activation for the installed version without automatically granting permissions', async () => {
   const plugin = create(PluginVersionSchema, {
@@ -49,6 +109,12 @@ it('offers activation for the installed version without automatically granting p
 })
 
 it('requires both the exact host and an explicit credential approval', async () => {
+  vi.mocked(pluginClient.listPluginCredentials).mockResolvedValueOnce(create(ListPluginCredentialsResponseSchema, {
+    installation: 'instance', signer: 'verified', candidates: [{
+      name: 'Production', id: 'existing', origin: 'https://example.org', sourceVersion: '2.0.0',
+      targetType: 'plugin:demo', revision: 'r1',
+    }],
+  }))
   const plugin = create(PluginVersionSchema, {
     package: 'demo', version: '2.1.0', requestedHosts: ['example.org'],
     credentialRequests: [{ id: 'plugin:demo', label: 'Demo API', origin: 'https://example.org', strategy: 'Bearer', bindings: ['example.orders (required)'] }],
@@ -62,7 +128,8 @@ it('requires both the exact host and an explicit credential approval', async () 
     await flushPromises()
     view.getComponent({ name: 'PluginMarketplace' }).vm.$emit('installed', plugin)
     await flushPromises()
-    const [host, type] = document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')
+    const [host, type, reuse] = document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')
+    expect(reuse?.disabled).toBe(true)
     expect(type?.disabled).toBe(true)
     host?.click()
     await flushPromises()
@@ -70,10 +137,15 @@ it('requires both the exact host and an explicit credential approval', async () 
     expect(type?.checked).toBe(false)
     type?.click()
     await flushPromises()
+    expect(reuse?.checked).toBe(false)
+    reuse?.click()
+    await flushPromises()
     Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent.trim() === 'Enable')?.click()
     await flushPromises()
     expect(pluginClient.setPluginActivation).toHaveBeenCalledWith({
       package: 'demo', version: '2.1.0', enabled: true, hosts: ['example.org'], allowCredential: false, approvedTypes: ['plugin:demo'],
+      installation: 'instance', acknowledgeUnsigned: false,
+      changes: [{ id: 'existing', targetType: 'plugin:demo', revision: 'r1', grant: true }],
     })
   } finally {
     view.unmount()

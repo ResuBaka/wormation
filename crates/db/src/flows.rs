@@ -223,8 +223,16 @@ pub(crate) async fn lock_credentials(
     let mut credential_ids = BTreeSet::new();
     for credential in references {
         let allowed: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM credentials WHERE tenant_id = $1 AND id = $2 AND type = ANY($3) FOR KEY SHARE",
-        ).bind(tenant).bind(credential.id).bind(&credential.allowed_types).fetch_optional(&mut **tx).await?;
+            "SELECT id FROM credentials WHERE tenant_id = $1 AND id = $2 AND
+             CASE WHEN type LIKE 'plugin:%' THEN EXISTS(SELECT FROM active_plugin_credentials
+               WHERE tenant_id=$1 AND id=$2 AND recipe=ANY($3))
+             ELSE type = ANY($3) END FOR KEY SHARE",
+        )
+        .bind(tenant)
+        .bind(credential.id)
+        .bind(&credential.allowed_types)
+        .fetch_optional(&mut **tx)
+        .await?;
         if allowed.is_none() {
             return Err(crate::DbError::InvalidCredentialReference);
         }

@@ -28,11 +28,11 @@ pub async fn credentials_for_nodes<'a>(
         }
     }
     let ids = references.iter().map(|(_, r)| r.id).collect::<Vec<_>>();
-    let kinds = credentials::kinds(pool, tenant, &ids).await?;
+    let kinds = credentials::kinds(pool, tenant, Some(&ids)).await?;
     for (node, reference) in references {
         if !kinds
             .get(&reference.id)
-            .is_some_and(|kind| reference.allowed_types.contains(kind))
+            .is_some_and(|types| types.iter().any(|t| reference.allowed_types.contains(t)))
         {
             warnings.entry(node.id.clone()).or_insert_with(|| {
                 format!(

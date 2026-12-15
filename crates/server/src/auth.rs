@@ -224,7 +224,11 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.PluginService/FetchPlugin"
         | "/wormation.v1.PluginService/GetPluginFetch"
         | "/wormation.v1.PluginService/InstallPlugin" => session && scoped(Scope::Admin),
+        "/wormation.v1.PluginService/ListPluginCredentials" => {
+            scoped(Scope::Admin) && scoped(Scope::CredentialsRead)
+        }
         "/wormation.v1.PluginService/ListPlugins"
+        | "/wormation.v1.PluginService/InspectPluginRemoval"
         | "/wormation.v1.PluginService/UploadPlugin"
         | "/wormation.v1.PluginService/SetPluginActivation"
         | "/wormation.v1.PluginService/DeletePlugin" => scoped(Scope::Admin),

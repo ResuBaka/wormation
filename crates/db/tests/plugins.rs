@@ -2,6 +2,113 @@ use wormation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, plugins};
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn retirement_rechecks_exact_pins_and_preserves_history(pool: PgPool) {
+    use wormation_db::flows;
+    let tenant = DEFAULT_TENANT_ID;
+    let kind = "tenantpkg.demo.demo.node@1.0.0:fixture";
+    plugins::upload(
+        &pool,
+        tenant,
+        plugins::Upload {
+            package: "demo",
+            version: "1.0.0",
+            digest: &[1; 32],
+            kinds: &[kind.into()],
+            hosts: &[],
+            recipes: Default::default(),
+            tenant_hosts: false,
+            hosts_from_credentials: false,
+            credential: false,
+            component: b"demo",
+            icon: "",
+            icons: serde_json::json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    let v = plugins::activate(
+        &pool,
+        tenant,
+        plugins::Activation {
+            package: "demo",
+            version: "1.0.0",
+            enabled: true,
+            hosts: &[],
+            credential: false,
+            approved_types: &[],
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let pinned = serde_json::from_value(serde_json::json!({"nodes":[
+        {"id":"a","type":kind},{"id":"b","type":kind}
+    ]}))
+    .unwrap();
+    let empty = serde_json::from_value(serde_json::json!({"nodes":[]})).unwrap();
+    let save = async |id, definition: &wormation_engine::FlowDefinition, enabled| {
+        flows::save(
+            &pool,
+            tenant,
+            flows::Save {
+                id,
+                name: "Plugin usage",
+                definition,
+                enabled,
+                settings: None,
+                credentials: &[],
+                registrations: &[],
+            },
+        )
+        .await
+    };
+    let remove = |id, ack| plugins::remove(&pool, tenant, "demo", "1.0.0", Some(id), ack);
+    let row = save(None, &pinned, true).await.unwrap().unwrap();
+    assert_eq!(
+        plugins::usage(&pool, tenant).await.unwrap()[&v.installation],
+        (2, 1)
+    );
+    save(Some(row.id), &empty, false).await.unwrap().unwrap();
+    assert_eq!(
+        plugins::usage(&pool, tenant).await.unwrap()[&v.installation],
+        (2, 1)
+    );
+    assert!(
+        !remove(v.installation, true).await.unwrap(),
+        "published nodes still pin it"
+    );
+    sqlx::query("UPDATE flows SET published_version=draft_version WHERE tenant_id=$1 AND id=$2")
+        .bind(tenant)
+        .bind(row.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(plugins::usage(&pool, tenant).await.unwrap().is_empty());
+    assert!(
+        !remove(v.installation, false).await.unwrap(),
+        "history requires review"
+    );
+    assert!(!remove(Uuid::new_v4(), true).await.unwrap(), "stale review");
+    assert!(remove(v.installation, true).await.unwrap());
+    assert!(
+        save(Some(row.id), &pinned, false).await.is_err(),
+        "restore requires reinstall"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM flow_versions WHERE tenant_id=$1 AND flow_id=$2"
+        )
+        .bind(tenant)
+        .bind(row.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        2
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn plugin_activation_requires_compatible_live_workers(pool: PgPool) {
     use wormation_db::workers;
     assert!(!workers::supports_plugin_credentials(&pool).await.unwrap());

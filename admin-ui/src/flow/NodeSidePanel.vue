@@ -34,6 +34,7 @@ const props = defineProps<{
   warning?: string
   nodeType?: NodeType
   latestVersion?: number
+  pluginVersions?: { type: string; version: string }[]
   config: Config
   maxWidth: number
   settings?: NodeSettings
@@ -65,7 +66,7 @@ const props = defineProps<{
   paused?: boolean
 }>()
 const emit = defineEmits<{
-  upgrade: []
+  upgrade: [type?: string]
   'flush-note': []
   'update:config': [Config]; 'update:settings': [NodeSettings]; 'update:name': [string]
   run: [action: 'input' | 'test']; pin: [port: string, items: unknown[]]; unpin: []
@@ -345,7 +346,22 @@ const usage = computed(() => {
             class="self-start px-0"
             :disabled="busy"
             @click="emit('upgrade')"
-          >Preview upgrade to v{{ latestVersion }}</Button>
+          >
+            Preview upgrade to v{{ latestVersion }}
+          </Button>
+          <template v-if="!readonly">
+            <Button
+              v-for="target in pluginVersions"
+              :key="target.type"
+              variant="link"
+              size="sm"
+              class="self-start px-0"
+              :disabled="busy"
+              @click="emit('upgrade', target.type)"
+            >
+              Switch draft to {{ target.version }}
+            </Button>
+          </template>
         </div>
         <StatusBadge
           v-if="!note && nodeState"

@@ -327,6 +327,14 @@ impl CredentialService for CredentialApi {
         let rows = credentials::list(&self.state.pool, tenant)
             .await
             .map_err(db_err)?;
+        let plugin_ids: Vec<_> = rows
+            .iter()
+            .filter(|r| r.kind.starts_with("plugin:"))
+            .map(|r| r.id)
+            .collect();
+        let mut active = wormation_db::plugin_links::active(&self.state.pool, tenant, &plugin_ids)
+            .await
+            .map_err(db_err)?;
         let counts = credential_inventory::flow_counts(
             &self.state.pool,
             tenant,
@@ -344,6 +352,7 @@ impl CredentialService for CredentialApi {
                         .as_ref()
                         .map(|counts| counts.get(&row.id).copied().unwrap_or_default() as u64);
                     pb::Credential {
+                        linked_plugin_types: active.remove(&row.id).unwrap_or_default(),
                         flow_count,
                         ..to_pb(row, key_id.as_deref())
                     }
@@ -489,7 +498,9 @@ impl CredentialService for CredentialApi {
         )
         .await;
         Ok(Response::new(pb::CreateCredentialResponse {
-            credential: Some(to_pb(credential, Some(&key_id))),
+            credential: Some(
+                saved_credential(&self.state.pool, address, credential, &key_id).await?,
+            ),
         }))
     }
 
@@ -508,7 +519,26 @@ impl CredentialService for CredentialApi {
             .await
             .map_err(db_err)?
             .ok_or_else(|| Status::not_found("credential not found"))?;
-        let kind = Kind::lookup(pool, address.tenant, &current.kind).await?;
+        let target = if req.plugin_target.is_empty() {
+            &current.kind
+        } else {
+            &req.plugin_target
+        };
+        if (target != &current.kind || current.kind.starts_with("plugin:"))
+            && !wormation_db::plugin_links::allowed(
+                pool,
+                address.tenant,
+                address.credential,
+                target,
+            )
+            .await
+            .map_err(db_err)?
+        {
+            return Err(Status::failed_precondition(
+                "plugin credential link is unavailable",
+            ));
+        }
+        let kind = Kind::lookup(pool, address.tenant, target).await?;
         let name = validate_name(&req.name)?;
         let key = self.key()?;
         let key_id = key.id();
@@ -573,7 +603,7 @@ impl CredentialService for CredentialApi {
             )
             .await;
             return Ok(Response::new(pb::UpdateCredentialResponse {
-                credential: Some(to_pb(updated, Some(&key_id))),
+                credential: Some(saved_credential(pool, address, updated, &key_id).await?),
             }));
         }
         let verifier = inbound_verifier(&kind, &secrets, &public_meta).await?;
@@ -612,7 +642,7 @@ impl CredentialService for CredentialApi {
         )
         .await;
         Ok(Response::new(pb::UpdateCredentialResponse {
-            credential: Some(to_pb(updated, Some(&key_id))),
+            credential: Some(saved_credential(pool, address, updated, &key_id).await?),
         }))
     }
 
@@ -730,7 +760,16 @@ impl CredentialService for CredentialApi {
                     .await
                     .map_err(db_err)?
                     .ok_or_else(|| Status::not_found("credential not found"))?;
-                if existing.kind != kind.id {
+                if (existing.kind != kind.id || existing.kind.starts_with("plugin:"))
+                    && !wormation_db::plugin_links::allowed(
+                        pool,
+                        tenant,
+                        address.credential,
+                        kind.id,
+                    )
+                    .await
+                    .map_err(db_err)?
+                {
                     return Err(Status::invalid_argument(
                         "credential type cannot be changed",
                     ));
@@ -1478,6 +1517,24 @@ fn require_flow_usage(principal: &auth::Principal) -> Result<(), Status> {
     }
 }
 
+async fn saved_credential(
+    pool: &wormation_db::PgPool,
+    address: Address,
+    row: credentials::Metadata,
+    key_id: &str,
+) -> Result<pb::Credential, Status> {
+    let mut credential = to_pb(row, Some(key_id));
+    if credential.r#type.starts_with("plugin:") {
+        credential.linked_plugin_types =
+            wormation_db::plugin_links::active(pool, address.tenant, &[address.credential])
+                .await
+                .map_err(db_err)?
+                .remove(&address.credential)
+                .unwrap_or_default();
+    }
+    Ok(credential)
+}
+
 fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
     use credential_inventory::{OAuthStatus, SecretStorage};
     let storage = SecretStorage::from_sources(
@@ -1490,6 +1547,7 @@ fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
         row.has_oauth_refresh_token,
     );
     pb::Credential {
+        linked_plugin_types: Vec::new(),
         id: row.id.to_string(),
         name: row.name,
         r#type: row.kind,
@@ -1957,6 +2015,409 @@ mod tests {
             !plugins::delete(&pool, tenant, "demo", "1.0.0")
                 .await
                 .unwrap()
+        );
+        use wormation_app::plugin_credentials::{self as links, Change, Preview, Review};
+        use wormation_db::{plugin_links, workers};
+        let target = "plugin:upgrade";
+        let mut recipe =
+            plugins::list(&pool, tenant).await.unwrap()[0].credential_recipes[id].clone();
+        recipe.definition.label = "New label".into();
+        plugins::upload(
+            &pool,
+            tenant,
+            plugins::Upload {
+                package: "demo",
+                version: "1.1.0",
+                digest: &[2; 32],
+                kinds: &["tenantpkg.demo.example.demo@1.1.0:fixture".into()],
+                hosts: &hosts,
+                tenant_hosts: false,
+                hosts_from_credentials: false,
+                credential: false,
+                component: b"upgrade",
+                icon: "",
+                icons: serde_json::json!({}),
+                recipes: std::collections::BTreeMap::from([(target.into(), recipe)]),
+            },
+        )
+        .await
+        .unwrap();
+        let preview = || {
+            links::preview(
+                &pool,
+                tenant,
+                Preview {
+                    package: "demo".into(),
+                    version: "1.1.0".into(),
+                    after: None,
+                },
+            )
+        };
+        let page = preview().await.unwrap();
+        assert_eq!(page.candidates.len(), 1);
+        assert!(page.candidates[0].reason.is_empty());
+        assert!(!page.candidates[0].linked);
+        let review = |page: &links::Page, grant| Review {
+            installation: page.installation.to_string(),
+            acknowledge_unsigned: true,
+            changes: vec![Change {
+                id: saved.id.clone(),
+                target_type: target.into(),
+                grant,
+                revision: page.candidates[0].revision.clone(),
+            }],
+        };
+        let types = [target.to_string()];
+        let upgrade = |enabled| plugins::Activation {
+            package: "demo",
+            version: "1.1.0",
+            enabled,
+            hosts: &hosts,
+            credential: false,
+            approved_types: &types,
+        };
+        let share = || {
+            links::apply(
+                &pool,
+                tenant,
+                p.user_id,
+                review(&page, true),
+                Some(upgrade(true)),
+            )
+        };
+        assert!(share().await.is_err());
+        let worker = Uuid::new_v4();
+        workers::heartbeat(&pool, worker, "upgrade", "test", None, "", None)
+            .await
+            .unwrap();
+        workers::report_capabilities(
+            &pool,
+            worker,
+            &[
+                workers::PLUGIN_REUSE.into(),
+                workers::PLUGIN_CREDENTIALS.into(),
+            ],
+        )
+        .await
+        .unwrap();
+        let allowed = || plugin_links::allowed(&pool, tenant, address.credential, target);
+        assert!(!allowed().await.unwrap());
+        let mut unconfirmed = review(&page, true);
+        unconfirmed.acknowledge_unsigned = false;
+        assert!(
+            links::apply(&pool, tenant, p.user_id, unconfirmed, Some(upgrade(true)))
+                .await
+                .is_err()
+        );
+        assert!(
+            plugins::granted_recipe(&pool, tenant, target)
+                .await
+                .unwrap()
+                .is_none(),
+            "failed review rolls back activation"
+        );
+        share().await.unwrap();
+        assert!(allowed().await.unwrap());
+        assert!(
+            !plugin_links::allowed(&pool, Uuid::new_v4(), address.credential, target)
+                .await
+                .unwrap()
+        );
+        let draft_test = || {
+            req(
+                pb::TestDraftCredentialRequest {
+                    r#type: target.into(),
+                    credential_id: Some(saved.id.clone()),
+                    ..Default::default()
+                },
+                &p,
+            )
+        };
+        api.test_draft_credential(draft_test()).await.unwrap();
+        plugins::activate(&pool, tenant, activation(true))
+            .await
+            .unwrap();
+        assert_eq!(
+            plugin_links::active(&pool, tenant, &[address.credential])
+                .await
+                .unwrap()[&address.credential]
+                .len(),
+            2
+        );
+        let linked = preview().await.unwrap();
+        let definition=serde_json::from_value(serde_json::json!({"nodes":[
+            {"id":"one","type":"tenantpkg.demo.example.demo@1.1.0:fixture","config":{"credential":saved.id}},
+            {"id":"two","type":"tenantpkg.demo.example.demo@1.1.0:fixture","config":{"credential":saved.id}}
+        ]})).unwrap();
+        let flow = wormation_db::flows::save(
+            &pool,
+            tenant,
+            wormation_db::flows::Save {
+                id: None,
+                name: "Shop orders",
+                definition: &definition,
+                enabled: true,
+                settings: None,
+                credentials: &[wormation_credentials::Reference {
+                    id: address.credential,
+                    allowed_types: types.to_vec(),
+                }],
+                registrations: &[],
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let usage = plugin_links::usage(&pool, tenant).await.unwrap();
+        assert_eq!(usage.len(), 2);
+        assert!(usage.iter().all(|u| u.shared && u.available));
+        for row in usage {
+            assert_eq!(
+                row.flow_count,
+                i64::from(row.installation == linked.installation)
+            );
+        }
+        links::apply(&pool, tenant, p.user_id, review(&linked, false), None)
+            .await
+            .unwrap();
+        assert!(!allowed().await.unwrap());
+        let revoked = plugin_links::usage(&pool, tenant)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|row| row.installation == linked.installation)
+            .unwrap();
+        assert!(!revoked.available && !revoked.shared);
+        assert_eq!(revoked.flow_count, 1);
+        wormation_db::flows::delete(&pool, tenant, flow.id)
+            .await
+            .unwrap();
+        assert!(api.test_draft_credential(draft_test()).await.is_err());
+        assert!(
+            plugin_links::allowed(&pool, tenant, address.credential, id)
+                .await
+                .unwrap()
+        );
+        assert!(
+            share().await.is_err(),
+            "a stale review must not undo revocation"
+        );
+        links::apply(
+            &pool,
+            tenant,
+            p.user_id,
+            review(&preview().await.unwrap(), true),
+            None,
+        )
+        .await
+        .unwrap();
+        plugins::activate(&pool, tenant, activation(false))
+            .await
+            .unwrap();
+        assert!(
+            plugins::delete(&pool, tenant, "demo", "1.0.0")
+                .await
+                .unwrap()
+        );
+        api.update_credential(req(
+            pb::UpdateCredentialRequest {
+                id: saved.id.clone(),
+                plugin_target: target.into(),
+                name: "Survivor".into(),
+                fields: HashMap::from([("key".into(), "after retirement".into())]),
+                ..Default::default()
+            },
+            &p,
+        ))
+        .await
+        .unwrap();
+        let encrypted = credentials::sealed(&pool, address).await.unwrap().unwrap();
+        assert_eq!(encrypted.metadata.kind, id);
+        assert_eq!(
+            key.open_fields(address, &encrypted.sealed_fields.0)
+                .unwrap()
+                .get("key"),
+            Some("after retirement")
+        );
+        assert!(allowed().await.unwrap());
+        let after = preview().await.unwrap();
+        assert!(after.candidates[0].linked);
+        assert_eq!(after.candidates[0].source_version, "1.0.0");
+        plugins::activate(&pool, tenant, upgrade(false))
+            .await
+            .unwrap();
+        assert!(
+            !plugins::delete(&pool, tenant, "demo", "1.1.0")
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres (just test-db)"]
+    async fn plugin_credential_external_reference_and_reinstall(pool: PgPool) {
+        use wormation_app::plugin_credentials::{self as links, Change, Preview, Review};
+        use wormation_db::{plugin_links, plugins, workers};
+        let (api, p, _) = draft_api(&pool).await;
+        let tenant = p.tenant_id;
+        let worker = Uuid::new_v4();
+        workers::heartbeat(&pool, worker, "reuse", "test", None, "", None)
+            .await
+            .unwrap();
+        workers::report_capabilities(
+            &pool,
+            worker,
+            &[
+                workers::PLUGIN_REUSE.into(),
+                workers::PLUGIN_CREDENTIALS.into(),
+            ],
+        )
+        .await
+        .unwrap();
+        let install = async |version: &str, signer: &str| {
+            let recipe=serde_json::from_value(serde_json::json!({
+                "definition":{"id":"account","label":"Shop","fields":[{"name":"key","label":"Key","secret":true}],
+                    "auth":{"kind":"bearer","token":"key"}},
+                "bindings":[{"type":"account","kinds":["shop.orders"]}]
+            })).unwrap();
+            let mut tx = pool.begin().await.unwrap();
+            plugins::install(
+                &mut tx,
+                tenant,
+                plugins::Upload {
+                    package: "shop",
+                    version,
+                    digest: &[4; 32],
+                    kinds: &["shop.orders".into()],
+                    hosts: &[],
+                    tenant_hosts: true,
+                    hosts_from_credentials: false,
+                    credential: false,
+                    component: b"fixture",
+                    icon: "",
+                    icons: serde_json::json!({}),
+                    recipes: std::collections::BTreeMap::from([(
+                        format!("plugin:{version}"),
+                        recipe,
+                    )]),
+                },
+                &[1; 32],
+                None,
+                Some(signer),
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        };
+        let activate = async |version: &str, enabled: bool, host: &str| {
+            plugins::activate(
+                &pool,
+                tenant,
+                plugins::Activation {
+                    package: "shop",
+                    version,
+                    enabled,
+                    hosts: &[host.into()],
+                    credential: false,
+                    approved_types: &[format!("plugin:{version}")],
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        };
+        install("1.0.0", "publisher").await;
+        activate("1.0.0", true, "shop.example").await;
+        let mut req = Request::new(pb::CreateCredentialRequest {
+            r#type: "plugin:1.0.0".into(),
+            name: "Production".into(),
+            fields: HashMap::from([("origin".into(), "https://shop.example".into())]),
+            external_fields: HashMap::from([("key".into(), "shop-key".into())]),
+            ..Default::default()
+        });
+        req.extensions_mut().insert(p.clone());
+        let saved = api
+            .create_credential(req)
+            .await
+            .unwrap()
+            .into_inner()
+            .credential
+            .unwrap();
+        let id = saved.id.parse().unwrap();
+        let preview = async |version: &str| {
+            links::preview(
+                &pool,
+                tenant,
+                Preview {
+                    package: "shop".into(),
+                    version: version.into(),
+                    after: None,
+                },
+            )
+            .await
+            .unwrap()
+        };
+        let grant = async |page: &links::Page| {
+            let c = &page.candidates[0];
+            links::apply(
+                &pool,
+                tenant,
+                p.user_id,
+                Review {
+                    installation: page.installation.to_string(),
+                    acknowledge_unsigned: false,
+                    changes: vec![Change {
+                        id: saved.id.clone(),
+                        target_type: c.target_type.clone(),
+                        grant: true,
+                        revision: c.revision.clone(),
+                    }],
+                },
+                None,
+            )
+            .await
+        };
+        install("1.1.0", "publisher").await;
+        activate("1.1.0", true, "different.example").await;
+        let first = preview("1.1.0").await;
+        assert!(grant(&first).await.is_err());
+        activate("1.1.0", true, "shop.example").await;
+        grant(&preview("1.1.0").await).await.unwrap();
+        activate("1.0.0", false, "shop.example").await;
+        assert!(
+            plugins::delete(&pool, tenant, "shop", "1.0.0")
+                .await
+                .unwrap()
+        );
+        install("1.2.0", "other").await;
+        activate("1.2.0", true, "shop.example").await;
+        assert!(grant(&preview("1.2.0").await).await.is_err());
+        install("1.3.0", "publisher").await;
+        activate("1.3.0", true, "shop.example").await;
+        grant(&preview("1.3.0").await).await.unwrap();
+        activate("1.1.0", false, "shop.example").await;
+        assert!(
+            plugins::delete(&pool, tenant, "shop", "1.1.0")
+                .await
+                .unwrap()
+        );
+        install("1.1.0", "publisher").await;
+        activate("1.1.0", true, "shop.example").await;
+        assert!(grant(&first).await.is_err());
+        assert!(
+            !plugin_links::allowed(&pool, tenant, id, "plugin:1.1.0")
+                .await
+                .unwrap()
+        );
+        let rows = credentials::list(&pool, tenant).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].has_sealed_fields);
+        assert_eq!(rows[0].external_fields.0["key"], "shop-key");
+        assert_eq!(
+            credentials::kinds(&pool, tenant, Some(&[id]))
+                .await
+                .unwrap()[&id],
+            ["plugin:1.3.0"]
         );
     }
 

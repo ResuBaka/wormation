@@ -469,7 +469,18 @@ impl Node for ComponentNode {
                         .await
                         .map_err(|error| NodeError::Execution(error.to_string()))?;
                     if let Some(binding) = &self.binding {
-                        if resolved.kind != binding.id {
+                        if !resolved.kind.starts_with("plugin:")
+                            || !wormation_db::plugin_links::allowed(
+                                &binding.pool,
+                                binding.tenant,
+                                id,
+                                &binding.id,
+                            )
+                            .await
+                            .map_err(|_| {
+                                NodeError::Execution("could not check credential link".into())
+                            })?
+                        {
                             return Err(NodeError::Config("incompatible plugin credential".into()));
                         }
                         let grant = wormation_db::plugins::granted_recipe(

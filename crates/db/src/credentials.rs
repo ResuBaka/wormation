@@ -44,12 +44,22 @@ macro_rules! meta_columns {
     };
 }
 
-pub async fn kinds(pool: &PgPool, tenant: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>> {
-    if ids.is_empty() {
+/// Usable types only, including exact-version grants for tenant plugins.
+/// Draft import needs the directory; run diagnostics pass only referenced IDs.
+pub async fn kinds(
+    pool: &PgPool,
+    tenant: Uuid,
+    ids: Option<&[Uuid]>,
+) -> Result<HashMap<Uuid, Vec<String>>> {
+    if ids.is_some_and(<[Uuid]>::is_empty) {
         return Ok(HashMap::new());
     }
-    Ok(sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT id, type FROM credentials WHERE tenant_id=$1 AND id=ANY($2)",
+    Ok(sqlx::query_as(
+        "SELECT id, ARRAY[type] FROM credentials
+          WHERE tenant_id=$1 AND ($2::uuid[] IS NULL OR id=ANY($2)) AND type NOT LIKE 'plugin:%'
+         UNION ALL
+         SELECT id,array_agg(DISTINCT recipe ORDER BY recipe) FROM active_plugin_credentials
+          WHERE tenant_id=$1 AND ($2::uuid[] IS NULL OR id=ANY($2)) GROUP BY id",
     )
     .bind(tenant)
     .bind(ids)

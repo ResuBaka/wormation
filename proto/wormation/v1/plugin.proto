@@ -5,6 +5,7 @@ package wormation.v1;
 import "wormation/v1/flow.proto";
 
 service PluginService {
+  rpc ListPluginCredentials(ListPluginCredentialsRequest) returns (ListPluginCredentialsResponse);
   rpc SaveMarketplaceInstance(SaveMarketplaceInstanceRequest) returns (SaveMarketplaceInstanceResponse);
   rpc RemoveMarketplaceInstance(RemoveMarketplaceInstanceRequest) returns (RemoveMarketplaceInstanceResponse);
   rpc SearchPlugins(SearchPluginsRequest) returns (SearchPluginsResponse);
@@ -18,6 +19,7 @@ service PluginService {
   rpc UploadPlugin(UploadPluginRequest) returns (UploadPluginResponse);
   rpc SetPluginActivation(SetPluginActivationRequest) returns (SetPluginActivationResponse);
   rpc DeletePlugin(DeletePluginRequest) returns (DeletePluginResponse);
+  rpc InspectPluginRemoval(InspectPluginRemovalRequest) returns (InspectPluginRemovalResponse);
 }
 
 message PluginVersion {
@@ -41,6 +43,26 @@ message PluginVersion {
   string icon = 15;
   // The package's own icon when the manifest's icon is "plugin:<name>".
   IconGlyph custom_icon = 16;
+  // Only present on the installed list for callers allowed to inspect usage.
+  PluginCredentialUsage credential_usage = 17;
+  // Distinct placements in current drafts and publications, not run counts.
+  optional uint64 node_count = 18;
+  optional uint64 flow_count = 19;
+}
+
+message PluginCredentialUsage {
+  uint64 used = 1;
+  uint64 available = 2;
+  // Up to five names, in-use accounts first.
+  repeated PluginCredentialAccount accounts = 3;
+}
+
+message PluginCredentialAccount {
+  string id = 1;
+  string name = 2;
+  uint64 flow_count = 3;
+  bool available = 4;
+  bool shared = 5;
 }
 
 message PluginCredentialRequest {
@@ -183,6 +205,37 @@ message UploadPluginResponse {
   PluginVersion plugin = 1;
 }
 
+message ListPluginCredentialsRequest {
+  string package = 1;
+  string version = 2;
+  string after = 3;
+}
+
+message ListPluginCredentialsResponse {
+  repeated PluginCredentialCandidate candidates = 1;
+  string next = 2;
+  string installation = 3;
+  string signer = 4;
+}
+
+message PluginCredentialCandidate {
+  string id = 1;
+  string name = 2;
+  string origin = 3;
+  string source_version = 4;
+  string target_type = 5;
+  bool linked = 6;
+  string reason = 7;
+  string revision = 8;
+}
+
+message PluginCredentialChange {
+  string id = 1;
+  string target_type = 2;
+  string revision = 3;
+  bool grant = 4;
+}
+
 message SetPluginActivationRequest {
   string package = 1;
   string version = 2;
@@ -190,6 +243,9 @@ message SetPluginActivationRequest {
   repeated string hosts = 4;
   bool allow_credential = 5;
   repeated string approved_types = 6;
+  repeated PluginCredentialChange changes = 7;
+  string installation = 8;
+  bool acknowledge_unsigned = 9;
 }
 
 message SetPluginActivationResponse {
@@ -199,6 +255,25 @@ message SetPluginActivationResponse {
 message DeletePluginRequest {
   string package = 1;
   string version = 2;
+  // Required to remove an enabled or history-only installation.
+  string installation = 3;
+  bool acknowledge_history = 4;
 }
 
 message DeletePluginResponse {}
+
+message InspectPluginRemovalRequest {
+  string package = 1;
+  string version = 2;
+  string digest = 3;
+}
+
+message InspectPluginRemovalResponse {
+  string installation = 1;
+  uint64 draft_nodes = 2;
+  uint64 published_nodes = 3;
+  uint64 package_nodes = 4;
+  uint64 pending_nodes = 5;
+  uint64 historical_nodes = 6;
+  uint64 dependent_credentials = 7;
+}

@@ -16,6 +16,7 @@ pub mod marketplace;
 pub mod mcp_workflows;
 pub mod node_diagnostics;
 pub mod packages;
+pub mod plugin_credentials;
 pub mod published_fleet;
 pub mod run_trace;
 pub mod runs;

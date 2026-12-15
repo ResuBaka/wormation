@@ -196,7 +196,14 @@ impl Resolver<'_> {
                     .await
                     .map_err(|_| ResolveError::Load)?
                     .ok_or(ResolveError::NotFound)?;
-                if encrypted.metadata.kind != kind {
+                let compatible = if encrypted.metadata.kind.starts_with("plugin:") {
+                    wormation_db::plugin_links::allowed(self.pool, self.tenant, id, &kind)
+                        .await
+                        .map_err(|_| ResolveError::Load)?
+                } else {
+                    encrypted.metadata.kind == kind
+                };
+                if !compatible {
                     return Err(ResolveError::Invalid);
                 }
                 let mut secrets = SecretFields::default();
@@ -250,7 +257,7 @@ impl Resolver<'_> {
                         .await?;
                 }
                 Resolved {
-                    kind: encrypted.metadata.kind,
+                    kind,
                     public,
                     secrets,
                 }

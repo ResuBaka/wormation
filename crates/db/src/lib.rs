@@ -28,6 +28,7 @@ pub mod oauth_apps;
 pub mod oidc;
 pub mod oidc_settings;
 pub mod packages;
+pub mod plugin_links;
 pub mod plugins;
 pub mod published_fleet;
 pub mod queue;

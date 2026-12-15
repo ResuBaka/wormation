@@ -422,14 +422,14 @@ pub(crate) fn prepare_single(
     name: &str,
     definition: &mut FlowDefinition,
     settings: Option<&FlowSettings>,
-    credentials: &[credentials::Metadata],
+    credentials: &std::collections::HashMap<Uuid, Vec<String>>,
 ) -> Result<flows::Prepared> {
     let mut missing = BTreeMap::new();
     let mut check = |value: &mut Value, types: &[&str]| {
         let id = value.as_str().and_then(|s| s.parse::<Uuid>().ok());
-        if credentials
-            .iter()
-            .any(|c| Some(c.id) == id && types.contains(&c.kind.as_str()))
+        if id
+            .and_then(|id| credentials.get(&id))
+            .is_some_and(|kinds| kinds.iter().any(|kind| types.contains(&kind.as_str())))
         {
             return;
         }
@@ -790,10 +790,26 @@ mod tests {
         let node = &mut definition.nodes[0];
         node.kind = wormation_triggers::WEBHOOK.into();
         node.config = json!({"auth":"credential","path":"orders"});
-        let prepared = prepare_single(&registry, "test", &mut definition, None, &[]).unwrap();
+        let prepared = prepare_single(
+            &registry,
+            "test",
+            &mut definition,
+            None,
+            &Default::default(),
+        )
+        .unwrap();
         assert!(prepared.credentials.is_empty());
         assert!(flows::prepare(&registry, "test", &definition, None).is_err());
         definition.nodes[0].config["path"] = json!("");
-        assert!(prepare_single(&registry, "test", &mut definition, None, &[]).is_err());
+        assert!(
+            prepare_single(
+                &registry,
+                "test",
+                &mut definition,
+                None,
+                &Default::default()
+            )
+            .is_err()
+        );
     }
 }

@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
 use wormation_app::marketplace::{self, Listing, Release, Task};
+use wormation_app::plugin_credentials::{self, Change, Preview, Review};
 use wormation_auth::Scope;
 use wormation_db::{Uuid, marketplace as jobs, plugins, team};
 use wormation_plugin_host::installer::Package;
@@ -79,6 +80,9 @@ fn package_icon(icon: &str, icons: &Value) -> (String, Option<pb::IconGlyph>) {
 fn to_pb(version: plugins::Version) -> pb::PluginVersion {
     let (icon, custom_icon) = package_icon(&version.icon, &version.icons);
     pb::PluginVersion {
+        credential_usage: None,
+        node_count: None,
+        flow_count: None,
         icon,
         custom_icon,
         credential_requests: requests(version.credential_recipes),
@@ -742,6 +746,7 @@ impl PluginService for PluginApi {
             package.upload(),
             &package.manifest_hash,
             Some(&data),
+            package.prepared.signer.as_deref(),
         )
         .await
         .map_err(db_err)?;
@@ -785,10 +790,59 @@ impl PluginService for PluginApi {
         &self,
         req: Request<pb::ListPluginsRequest>,
     ) -> Result<Response<pb::ListPluginsResponse>, Status> {
-        let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
+        let principal = auth::require_scope(&req, Scope::Admin)?;
+        let tenant = principal.tenant_id;
         let plugins = plugins::list(&self.0.pool, tenant).await.map_err(db_err)?;
+        let counts = if !plugins.is_empty()
+            && principal.allows(Scope::FlowsRead)
+            && principal.allows(Scope::FlowsWrite)
+        {
+            Some(plugins::usage(&self.0.pool, tenant).await.map_err(db_err)?)
+        } else {
+            None
+        };
+        let inspect = principal.allows(Scope::CredentialsRead)
+            && principal.allows(Scope::FlowsRead)
+            && principal.allows(Scope::FlowsWrite)
+            && plugins
+                .iter()
+                .any(|v| v.requests_credential || !v.credential_recipes.is_empty());
+        let mut usage = std::collections::HashMap::<Uuid, pb::PluginCredentialUsage>::new();
+        if inspect {
+            for row in wormation_db::plugin_links::usage(&self.0.pool, tenant)
+                .await
+                .map_err(db_err)?
+            {
+                let summary = usage.entry(row.installation).or_default();
+                summary.used = row.used_count as u64;
+                summary.available = row.available_count as u64;
+                summary.accounts.push(pb::PluginCredentialAccount {
+                    id: row.id.to_string(),
+                    name: row.name,
+                    flow_count: row.flow_count as u64,
+                    available: row.available,
+                    shared: row.shared,
+                });
+            }
+        }
         Ok(Response::new(pb::ListPluginsResponse {
-            plugins: plugins.into_iter().map(to_pb).collect(),
+            plugins: plugins
+                .into_iter()
+                .map(|version| {
+                    let totals = counts
+                        .as_ref()
+                        .map(|rows| rows.get(&version.installation).copied().unwrap_or_default());
+                    let credential_usage = (inspect
+                        && (version.requests_credential || !version.credential_recipes.is_empty()))
+                    .then(|| usage.remove(&version.installation).unwrap_or_default());
+                    pb::PluginVersion {
+                        credential_usage,
+                        node_count: totals.map(|(nodes, _)| nodes as u64),
+                        flow_count: totals.map(|(_, flows)| flows as u64),
+                        ..to_pb(version)
+                    }
+                })
+                .collect(),
         }))
     }
 
@@ -817,6 +871,7 @@ impl PluginService for PluginApi {
             package.upload(),
             &package.manifest_hash,
             None,
+            package.prepared.signer.as_deref(),
         )
         .await
         .map_err(db_err)?;
@@ -826,11 +881,54 @@ impl PluginService for PluginApi {
         }))
     }
 
+    async fn list_plugin_credentials(
+        &self,
+        req: Request<pb::ListPluginCredentialsRequest>,
+    ) -> Result<Response<pb::ListPluginCredentialsResponse>, Status> {
+        auth::require_scope(&req, Scope::CredentialsRead)?;
+        let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
+        let r = req.into_inner();
+        let page = plugin_credentials::preview(
+            &self.0.pool,
+            tenant,
+            Preview {
+                package: r.package,
+                version: r.version,
+                after: (!r.after.is_empty()).then_some(r.after),
+            },
+        )
+        .await
+        .map_err(super::app_err)?;
+        Ok(Response::new(pb::ListPluginCredentialsResponse {
+            installation: page.installation.to_string(),
+            signer: page.signer.unwrap_or_default(),
+            next: page.next.map(|id| id.to_string()).unwrap_or_default(),
+            candidates: page
+                .candidates
+                .into_iter()
+                .map(|c| pb::PluginCredentialCandidate {
+                    id: c.id.to_string(),
+                    name: c.name,
+                    origin: c.origin,
+                    source_version: c.source_version,
+                    target_type: c.target_type,
+                    linked: c.linked,
+                    reason: c.reason,
+                    revision: c.revision,
+                })
+                .collect(),
+        }))
+    }
+
     async fn set_plugin_activation(
         &self,
         req: Request<pb::SetPluginActivationRequest>,
     ) -> Result<Response<pb::SetPluginActivationResponse>, Status> {
-        let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
+        let principal = auth::require_scope(&req, Scope::Admin)?;
+        let (tenant, actor) = (principal.tenant_id, principal.user_id);
+        if !req.get_ref().changes.is_empty() {
+            auth::require_scope(&req, Scope::CredentialsRead)?;
+        }
         let mut req = req.into_inner();
         for host in &mut req.hosts {
             *host = host.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -863,25 +961,64 @@ impl PluginService for PluginApi {
                 "start a worker and upgrade all live workers to support plugin credentials before enabling this version",
             ));
         }
-        let plugin = plugins::activate(
+        let plugin = plugin_credentials::apply(
             &self.0.pool,
             tenant,
-            plugins::Activation {
+            actor,
+            Review {
+                installation: req.installation,
+                acknowledge_unsigned: req.acknowledge_unsigned,
+                changes: req
+                    .changes
+                    .into_iter()
+                    .map(|c| Change {
+                        id: c.id,
+                        target_type: c.target_type,
+                        grant: c.grant,
+                        revision: c.revision,
+                    })
+                    .collect(),
+            },
+            Some(plugins::Activation {
                 approved_types: &req.approved_types,
                 package: &req.package,
                 version: &req.version,
                 enabled: req.enabled,
                 hosts: &req.hosts,
                 credential: req.allow_credential,
-            },
+            }),
         )
         .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            Status::failed_precondition("plugin not installed or capability not requested")
-        })?;
+        .map_err(super::app_err)?;
         Ok(Response::new(pb::SetPluginActivationResponse {
             plugin: Some(to_pb(plugin)),
+        }))
+    }
+
+    async fn inspect_plugin_removal(
+        &self,
+        req: Request<pb::InspectPluginRemovalRequest>,
+    ) -> Result<Response<pb::InspectPluginRemovalResponse>, Status> {
+        let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
+        let req = req.into_inner();
+        let reuse =
+            wormation_db::workers::supports(&self.0.pool, wormation_db::workers::PLUGIN_REUSE)
+                .await
+                .map_err(db_err)?;
+        let mut db = self.0.pool.acquire().await.map_err(super::database_error)?;
+        let check = plugins::inspect_removal(&mut db, tenant, &req.package, &req.version, reuse)
+            .await
+            .map_err(db_err)?
+            .filter(|c| hex::encode(&c.digest) == req.digest)
+            .ok_or_else(|| Status::failed_precondition("installation changed; reload plugins"))?;
+        Ok(Response::new(pb::InspectPluginRemovalResponse {
+            installation: check.installation.to_string(),
+            draft_nodes: check.draft_nodes as u64,
+            published_nodes: check.published_nodes as u64,
+            package_nodes: check.package_nodes as u64,
+            pending_nodes: check.pending_nodes as u64,
+            historical_nodes: check.historical_nodes as u64,
+            dependent_credentials: check.dependent_credentials as u64,
         }))
     }
 
@@ -891,12 +1028,22 @@ impl PluginService for PluginApi {
     ) -> Result<Response<pb::DeletePluginResponse>, Status> {
         let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
         let req = req.into_inner();
-        if !plugins::delete(&self.0.pool, tenant, &req.package, &req.version)
-            .await
-            .map_err(db_err)?
+        let installation = (!req.installation.is_empty())
+            .then(|| parse_id(&req.installation))
+            .transpose()?;
+        if !plugins::remove(
+            &self.0.pool,
+            tenant,
+            &req.package,
+            &req.version,
+            installation,
+            req.acknowledge_history,
+        )
+        .await
+        .map_err(db_err)?
         {
             return Err(Status::failed_precondition(
-                "disable the plugin, remove its credentials and retire referencing drafts, revisions, packages and run snapshots before removal",
+                "version still in use or installation changed; reload plugins and check removal again",
             ));
         }
         Ok(Response::new(pb::DeletePluginResponse {}))

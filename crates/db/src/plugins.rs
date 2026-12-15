@@ -6,6 +6,8 @@ const MAX_PACKAGES: i64 = 16;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Version {
+    pub installation: Uuid,
+    pub signer: Option<String>,
     #[sqlx(json)]
     pub credential_recipes: Recipes,
     pub approved_types: Vec<String>,
@@ -31,7 +33,7 @@ pub struct Version {
 
 macro_rules! columns {
     () => {
-        "package, version, digest, kinds, requested_hosts, approved_hosts,
+        "installation, signer, package, version, digest, kinds, requested_hosts, approved_hosts,
          requests_credential, allow_credential, enabled, provenance, credential_recipes, approved_types,
          tenant_hosts, hosts_from_credentials, icon, icons"
     };
@@ -62,6 +64,55 @@ pub async fn list(pool: &PgPool, tenant: Uuid) -> Result<Vec<Version>> {
     ))
     .bind(tenant)
     .fetch_all(pool)
+    .await?)
+}
+
+/// Count a placement once when the same node is in the draft and publication.
+/// A draft switching versions still counts for its new and old pins separately.
+pub async fn usage(
+    pool: &PgPool,
+    tenant: Uuid,
+) -> Result<std::collections::HashMap<Uuid, (i64, i64)>> {
+    let rows = sqlx::query_as::<_, (Uuid, i64, i64)>(
+        "WITH current_flows AS (
+           SELECT id,definition FROM flows WHERE tenant_id=$1
+           UNION ALL
+           SELECT f.id,v.definition FROM flows f JOIN flow_versions v
+             ON v.tenant_id=f.tenant_id AND v.flow_id=f.id AND v.version=f.published_version
+           WHERE f.tenant_id=$1 AND f.published_version<>f.draft_version
+         ), placements AS (
+           SELECT DISTINCT f.id,node->>'id' AS node_id,node->>'type' AS kind
+           FROM current_flows f
+           CROSS JOIN LATERAL jsonb_array_elements(f.definition->'nodes') node
+           WHERE node->>'type' LIKE 'tenantpkg.%'
+         )
+         SELECT p.installation,count(*),count(DISTINCT n.id)
+         FROM placements n JOIN plugin_versions p ON p.tenant_id=$1 AND n.kind=ANY(p.kinds)
+         GROUP BY p.installation",
+    )
+    .bind(tenant)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, nodes, flows)| (id, (nodes, flows)))
+        .collect())
+}
+
+pub async fn lock(
+    db: &mut sqlx::PgConnection,
+    tenant: Uuid,
+    installation: &str,
+) -> Result<Option<Version>> {
+    Ok(sqlx::query_as(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM plugin_versions
+        WHERE tenant_id=$1 AND installation::text=$2 FOR UPDATE"
+    ))
+    .bind(tenant)
+    .bind(installation)
+    .fetch_optional(db)
     .await?)
 }
 
@@ -118,11 +169,13 @@ pub async fn install(
     manifest: Upload<'_>,
     hash: &[u8],
     provenance: Option<&serde_json::Value>,
+    signer: Option<&str>,
 ) -> Result<UploadResult> {
     let mut result = upload_in(db, tenant, manifest).await?;
     if let UploadResult::Installed(row) = &mut result {
-        sqlx::query("UPDATE plugin_versions SET provenance=$4,manifest_hash=$5 WHERE tenant_id=$1 AND package=$2 AND version=$3")
-            .bind(tenant).bind(&row.package).bind(&row.version).bind(provenance).bind(hash).execute(db).await?;
+        sqlx::query("UPDATE plugin_versions SET provenance=$4,manifest_hash=$5,signer=$6 WHERE tenant_id=$1 AND package=$2 AND version=$3")
+            .bind(tenant).bind(&row.package).bind(&row.version).bind(provenance).bind(hash).bind(signer).execute(db).await?;
+        row.signer = signer.map(str::to_owned);
         row.provenance = provenance.cloned();
     }
     Ok(result)
@@ -190,6 +243,14 @@ pub async fn activate(
     tenant: Uuid,
     update: Activation<'_>,
 ) -> Result<Option<Version>> {
+    activate_in(pool, tenant, update).await
+}
+
+pub async fn activate_in<'e>(
+    db: impl sqlx::PgExecutor<'e>,
+    tenant: Uuid,
+    update: Activation<'_>,
+) -> Result<Option<Version>> {
     Ok(sqlx::query_as(concat!(
         "UPDATE plugin_versions SET enabled = $4, approved_hosts = $5, allow_credential = $6, approved_types = $7
          WHERE tenant_id = $1 AND package = $2 AND version = $3
@@ -208,18 +269,110 @@ pub async fn activate(
     .bind(update.hosts)
     .bind(update.credential)
     .bind(update.approved_types)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?)
 }
 
-/// Remove inactive installations only. Snapshots include the component digest
-/// in each qualified kind, so a reinstall cannot replace a pinned implementation.
+#[derive(sqlx::FromRow)]
+pub struct Removal {
+    pub installation: Uuid,
+    pub enabled: bool,
+    pub digest: Vec<u8>,
+    pub draft_nodes: i64,
+    pub published_nodes: i64,
+    pub package_nodes: i64,
+    pub pending_nodes: i64,
+    pub historical_nodes: i64,
+    pub dependent_credentials: i64,
+}
+
+impl Removal {
+    pub fn blocked(&self) -> bool {
+        self.draft_nodes
+            + self.published_nodes
+            + self.package_nodes
+            + self.pending_nodes
+            + self.dependent_credentials
+            > 0
+    }
+}
+
+/// On demand only: historical snapshots can be large. Keep the same pin
+/// inventory as the administrative CLI. Only terminal runs are history.
+pub async fn inspect_removal(
+    db: &mut sqlx::PgConnection,
+    tenant: Uuid,
+    package: &str,
+    version: &str,
+    reuse: bool,
+) -> Result<Option<Removal>> {
+    Ok(sqlx::query_as(
+        "SELECT p.installation,p.enabled,p.digest,refs.*,
+          (SELECT count(*) FROM credentials c WHERE c.tenant_id = $1 AND
+           (p.credential_recipes ? c.type OR
+             (c.plugin_contract->>'package'=$2 AND EXISTS (
+               SELECT FROM plugin_credential_links l WHERE l.tenant_id=$1
+                 AND l.credential_id=c.id AND l.installation=p.installation)
+               AND NOT EXISTS (
+               SELECT FROM plugin_versions original WHERE original.tenant_id=$1 AND
+               original.installation::text=c.plugin_contract->>'installation')))
+           AND NOT ($4 AND EXISTS (SELECT FROM active_plugin_credentials a
+              WHERE a.tenant_id=$1 AND a.id=c.id AND a.installation<>p.installation))) AS dependent_credentials
+         FROM plugin_versions p
+         CROSS JOIN LATERAL (
+           SELECT coalesce(sum(uses) FILTER (WHERE source='draft'),0)::bigint draft_nodes,
+                  coalesce(sum(uses) FILTER (WHERE source='published'),0)::bigint published_nodes,
+                  coalesce(sum(uses) FILTER (WHERE source='package'),0)::bigint package_nodes,
+                  coalesce(sum(uses) FILTER (WHERE source LIKE 'run:%'
+                    AND source NOT IN ('run:succeeded','run:failed','run:cancelled','run:skipped')),0)::bigint pending_nodes,
+                  coalesce(sum(uses) FILTER (WHERE source IN
+                    ('history','run:succeeded','run:failed','run:cancelled','run:skipped')),0)::bigint historical_nodes
+           FROM node_behavior_references($1) ref WHERE ref.kind=ANY(p.kinds)
+         ) refs
+         WHERE p.tenant_id=$1 AND p.package=$2 AND p.version=$3"
+    ).bind(tenant).bind(package).bind(version).bind(reuse).fetch_optional(db).await?)
+}
+
+/// Legacy callers may only remove disabled releases without retained pins.
 pub async fn delete(pool: &PgPool, tenant: Uuid, package: &str, version: &str) -> Result<bool> {
-    let result = sqlx::query(
-        "DELETE FROM plugin_versions WHERE tenant_id = $1 AND package = $2 AND version = $3 AND NOT enabled
-         AND NOT EXISTS (SELECT FROM credentials c WHERE c.tenant_id = $1 AND plugin_versions.credential_recipes ? c.type)
-         AND NOT EXISTS (SELECT FROM node_behavior_references($1) ref WHERE ref.kind = ANY(plugin_versions.kinds))",
-    ).bind(tenant).bind(package).bind(version).execute(pool).await?;
+    remove(pool, tenant, package, version, None, false).await
+}
+
+pub async fn remove(
+    pool: &PgPool,
+    tenant: Uuid,
+    package: &str,
+    version: &str,
+    installation: Option<Uuid>,
+    acknowledge_history: bool,
+) -> Result<bool> {
+    let reuse = crate::workers::supports(pool, crate::workers::PLUGIN_REUSE).await?;
+    let mut tx = pool.begin().await?;
+    // Serialize retirement with other grants and retirements for this package.
+    sqlx::query(
+        "SELECT installation FROM plugin_versions WHERE tenant_id=$1 AND package=$2
+        ORDER BY installation FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(package)
+    .fetch_all(&mut *tx)
+    .await?;
+    let Some(check) = inspect_removal(&mut tx, tenant, package, version, reuse).await? else {
+        return Ok(false);
+    };
+    if check.blocked()
+        || installation.is_some_and(|id| id != check.installation)
+        || (installation.is_none() && check.enabled)
+        || (check.historical_nodes > 0 && (installation.is_none() || !acknowledge_history))
+    {
+        return Ok(false);
+    }
+    let result = sqlx::query("DELETE FROM plugin_versions WHERE tenant_id=$1 AND installation=$2")
+        .bind(tenant)
+        .bind(check.installation)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(result.rows_affected() != 0)
 }
 

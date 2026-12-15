@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-15
+
 ### Added
 
 - HTTP Request supports sequential and bounded parallel batches, ordered responses and optional pauses between batches.
@@ -15,6 +17,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - Load input inside a loop now previews the first batch without executing the selected step or the rest of the loop.
+- Plugin approval actions stay visible on small screens while administrators scroll through credential types.
 
 ## [0.23.0] - 2026-12-15
 
@@ -489,7 +492,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.23.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.24.0...main
+[0.24.0]: https://github.com/wormation/wormation/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/wormation/wormation/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/wormation/wormation/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/wormation/wormation/compare/v0.20.0...v0.21.0

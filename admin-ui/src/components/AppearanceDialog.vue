@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { onScopeDispose, ref, useId, watch, watchEffect } from 'vue'
 
-import { modePreference } from '@/appearance/preferences'
+import { modePreference, type Preferences } from '@/appearance/preferences'
 import { darkSchemes, lightSchemes } from '@/appearance/schemes'
+import CornerRadiusSelect from '@/components/CornerRadiusSelect.vue'
 import SchemeSelect from '@/components/SchemeSelect.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
@@ -19,20 +20,35 @@ const modeOptions = [
   { value: 'dark', label: 'Dark' },
 ]
 
-const lightScheme = computed({
-  get: () => appearance.preferences.lightScheme,
-  set: (value: string | undefined) => appearance.setPreferences({
-    ...appearance.preferences,
-    lightScheme: lightSchemes.find(({ id }) => id === value)?.id,
-  }),
+const draft = ref<Preferences>({ mode: 'system' })
+const previewMode = ref<'light' | 'dark'>()
+
+watch(open, (visible) => {
+  if (visible) {
+    draft.value = { ...appearance.preferences }
+    previewMode.value = undefined
+  }
+}, { immediate: true })
+
+watchEffect(() => {
+  appearance.personalPreview = open.value
+    ? { ...draft.value, mode: previewMode.value ?? draft.value.mode }
+    : undefined
 })
-const darkScheme = computed({
-  get: () => appearance.preferences.darkScheme,
-  set: (value: string | undefined) => appearance.setPreferences({
-    ...appearance.preferences,
-    darkScheme: darkSchemes.find(({ id }) => id === value)?.id,
-  }),
+onScopeDispose(() => {
+  appearance.personalPreview = undefined
 })
+
+function selectScheme(mode: 'light' | 'dark', value?: string) {
+  if (mode === 'light') draft.value.lightScheme = lightSchemes.find(({ id }) => id === value)?.id
+  else draft.value.darkScheme = darkSchemes.find(({ id }) => id === value)?.id
+  previewMode.value = mode
+}
+
+function save() {
+  appearance.setPreferences({ ...draft.value })
+  open.value = false
+}
 </script>
 
 <template>
@@ -43,7 +59,7 @@ const darkScheme = computed({
     >
       <DialogHeader>
         <DialogTitle>Appearance</DialogTitle>
-        <DialogDescription>Changes apply immediately and are saved in this browser.</DialogDescription>
+        <DialogDescription>Preview changes in this tab. Save to use them in this browser.</DialogDescription>
       </DialogHeader>
       <div class="grid gap-4">
         <div class="grid gap-1.5">
@@ -53,33 +69,59 @@ const darkScheme = computed({
           >Mode</label>
           <SimpleSelect
             :id="modeId"
-            :model-value="appearance.preferences.mode"
+            :model-value="draft.mode"
             :options="modeOptions"
-            @update:model-value="appearance.setPreferences({ ...appearance.preferences, mode: modePreference($event) })"
+            @update:model-value="draft.mode = modePreference($event); previewMode = undefined"
           />
           <p class="text-xs text-muted-foreground">
             System follows your device’s light or dark setting.
           </p>
         </div>
         <SchemeSelect
-          v-model="lightScheme"
+          :model-value="draft.lightScheme"
           label="Light scheme"
           :schemes="lightSchemes"
           :platform-default="appearance.defaults.light"
+          @update:model-value="selectScheme('light', $event)"
         />
         <SchemeSelect
-          v-model="darkScheme"
+          :model-value="draft.darkScheme"
           label="Dark scheme"
           :schemes="darkSchemes"
           :platform-default="appearance.defaults.dark"
+          @update:model-value="selectScheme('dark', $event)"
         />
+        <CornerRadiusSelect
+          v-model="draft.radius"
+          label="Corner radius"
+          :platform-default="appearance.defaults.radius"
+        />
+        <p
+          class="text-sm text-muted-foreground"
+          role="status"
+        >
+          Previewing {{ appearance.resolved.scheme.label }} ({{ appearance.resolved.mode }}).
+          <template v-if="previewMode && previewMode !== draft.mode">
+            Saving keeps {{ draft.mode === 'system' ? 'System' : draft.mode }} mode.
+          </template>
+        </p>
       </div>
       <DialogFooter>
         <Button
-          variant="outline"
-          @click="appearance.setPreferences({ mode: 'system' })"
+          variant="ghost"
+          class="sm:mr-auto"
+          @click="draft = { mode: 'system' }; previewMode = undefined"
         >
           Reset to defaults
+        </Button>
+        <Button
+          variant="outline"
+          @click="open = false"
+        >
+          Cancel
+        </Button>
+        <Button @click="save">
+          Save changes
         </Button>
       </DialogFooter>
     </DialogContent>

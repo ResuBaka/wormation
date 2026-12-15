@@ -522,7 +522,7 @@ function folderActions(folder: InternalTableFolder): RowAction[] {
           </DialogDescription>
         </DialogHeader>
         <form
-          class="space-y-4"
+          class="flex flex-col gap-4"
           @submit.prevent="saveDialog"
         >
           <template v-if="dialog?.kind === 'table'">

@@ -190,23 +190,25 @@ onUnmounted(() => controller.abort())
         >
           No dedicated entry exists for this version. Showing earlier releases.
         </p>
-        <Input
-          v-model="query"
-          type="search"
-          aria-label="Search changelog"
-          placeholder="Search versions, categories and changes"
-        />
-        <div class="flex flex-wrap gap-2">
-          <Button
-            v-for="name in ['', ...categories]"
-            :key="name"
-            size="sm"
-            :variant="category === name ? 'default' : 'outline'"
-            :aria-pressed="category === name"
-            @click="category = name"
-          >
-            {{ name || 'All' }}
-          </Button>
+        <div class="flex flex-col gap-3">
+          <Input
+            v-model="query"
+            type="search"
+            aria-label="Search changelog"
+            placeholder="Search versions, categories and changes"
+          />
+          <div class="flex flex-wrap gap-2">
+            <Button
+              v-for="name in ['', ...categories]"
+              :key="name"
+              size="sm"
+              :variant="category === name ? 'default' : 'outline'"
+              :aria-pressed="category === name"
+              @click="category = name"
+            >
+              {{ name || 'All' }}
+            </Button>
+          </div>
         </div>
         <p
           v-if="!releases.length"

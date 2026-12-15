@@ -128,7 +128,7 @@ async function copy() {
 }
 </script>
 <template>
-  <div class="max-w-3xl space-y-6 text-sm">
+  <div class="box-content max-w-3xl space-y-6 p-5 text-sm">
     <header class="flex items-start justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold">

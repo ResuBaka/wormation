@@ -64,16 +64,23 @@ Review the highlighted text to determine whether your deployment is affected.
 
 Open the account menu and choose *Appearance*. Choose *System* to follow your device,
 or select *Light* or *Dark* to keep that mode. Choose a separate color scheme for each
-mode. For example, you can pair Modern Pulse Light with Catppuccin Mocha. Preferences
-apply immediately and are saved in the current browser.
+mode. For example, you can pair Modern Pulse Light with Catppuccin Mocha. Selecting
+a scheme temporarily previews its mode, even when your device uses the other one.
+Choose *Corner radius* to preview square or rounded controls in both modes.
+Select *Save changes* to keep the choices in this browser and return to the selected
+mode. *Cancel* or close the dialog to discard the preview.
 
-Choose *Platform default* for either mode to use the installation's preset for that mode.
-*Reset to defaults* restores System mode and follows both platform defaults again.
+Choose *Platform default* for either scheme or the radius to follow that installation setting.
+*Reset to defaults* selects System mode and follows the installation for all three settings.
+Select *Save changes* to confirm the reset.
 
 Installation administrators can change the presets under *Admin settings* → *Platform appearance*.
-The installation starts with Wormation's original Default schemes. Changes apply across
+The base corner radius starts at `0.375rem`. Presets range from square (`0rem`) to `0.5rem`.
+Selecting a scheme or radius previews it in the current tab without changing browser preferences.
+Select *Discard changes* or leave the page to cancel the preview. Select *Save platform defaults*
+to save both schemes and the radius. The installation starts with Wormation's original Default schemes. Saved changes apply across
 all tenants and are picked up when users next load the app, including the sign-in and
-invitation pages. Explicit browser choices still take precedence for their mode.
+invitation pages. Explicit browser choices still take precedence.
 
 Under *Instance logos*, choose a light logo, a dark logo, or both. Each input must
 be a PNG, JPEG, or WebP file up to 20 MiB. Wormation automatically resizes the

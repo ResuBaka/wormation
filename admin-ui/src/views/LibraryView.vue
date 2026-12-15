@@ -320,7 +320,7 @@ async function createDraft() {
             novalidate
             @submit.prevent="createDraft"
           >
-            <div class="space-y-1 text-sm">
+            <div class="grid gap-1.5 text-sm">
               <label for="create-package-name">Package name</label>
               <Input
                 id="create-package-name"
@@ -345,7 +345,7 @@ async function createDraft() {
                 Format: namespace/name
               </p>
             </div>
-            <div class="space-y-1 text-sm">
+            <div class="grid gap-1.5 text-sm">
               <label for="create-package-title">Display title</label>
               <Input
                 id="create-package-title"
@@ -404,7 +404,7 @@ async function createDraft() {
             <DialogDescription>Preview a package file before installing its release.</DialogDescription>
           </DialogHeader>
           <div class="flex flex-wrap items-end gap-3">
-            <div class="min-w-0 flex-1 space-y-1 text-sm">
+            <div class="grid min-w-0 flex-1 gap-1.5 text-sm">
               <label for="package-import-file">Package JSON file</label>
               <Input
                 id="package-import-file"

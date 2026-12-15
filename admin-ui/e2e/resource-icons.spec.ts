@@ -50,14 +50,14 @@ test('browse the lazy topic catalog and change a standalone flow icon', async ({
     await page.getByRole('button', { name: `Actions for flow ${name}`, exact: true }).click()
     await page.getByRole('menuitem', { name: 'Edit icon', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Edit icon' })
-    await expect(dialog.getByRole('combobox', { name: 'Icon topic' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Icon topic' })).toBeVisible()
     return dialog
   }
   let dialog = await open()
   expect(requests.some((path) => /\/assets\/catalog-/.test(path))).toBe(true)
   await expect(dialog.getByRole('radio')).toHaveCount(24)
   for (const topic of ['Communication', 'Connectivity']) {
-    await dialog.getByRole('combobox', { name: 'Icon topic' }).click()
+    await dialog.getByRole('button', { name: 'Icon topic' }).click()
     await page.getByRole('option', { name: topic, exact: true }).click()
     await expect(dialog.getByRole('radio', { name: 'Antenna', exact: true })).toHaveCount(1)
   }
@@ -139,7 +139,7 @@ test('browse the lazy topic catalog and change a standalone flow icon', async ({
     await page.getByRole('button', { name: 'Flow settings', exact: true }).click()
     const settings = page.getByRole('dialog', { name: 'Flow settings' })
     await settings.getByRole('button', { name: 'Edit icon', exact: true }).click()
-    await expect(settings.getByRole('combobox', { name: 'Icon topic' })).toBeVisible()
+    await expect(settings.getByRole('button', { name: 'Icon topic' })).toBeVisible()
     return settings
   }
   let settings = await openSettings()

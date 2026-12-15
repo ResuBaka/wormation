@@ -29,7 +29,7 @@ const emit = defineEmits<{ save: [] }>()
         <DialogDescription>Choose a name and a parent folder.</DialogDescription>
       </DialogHeader>
       <form
-        class="space-y-4"
+        class="flex flex-col gap-4"
         @submit.prevent="emit('save')"
       >
         <Input

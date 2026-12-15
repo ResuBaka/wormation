@@ -25,7 +25,7 @@ export default {
       title: 'Choose a flow icon',
       steps: [
         'If you can edit flows, open a standalone flow’s row actions and choose Edit icon.',
-        'Browse Icons by topic, switch to Emoji, or search for a symbol. Choose Default flow icon to reset it.',
+        'Choose Icons or Emoji, then open All topics and type to find a topic. You can also search for a symbol directly. Choose Default flow icon to reset it.',
         'Choose Save. The icon appears in Flows and in the editor header immediately; you do not need to publish the flow.',
       ],
     },

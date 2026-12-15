@@ -140,6 +140,8 @@ enum DarkColorScheme {
 message AppearanceDefaults {
   LightColorScheme light_scheme = 1;
   DarkColorScheme dark_scheme = 2;
+  // Base radius at 16px per rem: 0, 2, 4, 6 (default) or 8. Omit on write to preserve it.
+  optional int32 corner_radius_px = 3;
 }
 
 message GetAppearanceDefaultsRequest {}

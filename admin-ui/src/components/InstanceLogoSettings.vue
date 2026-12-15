@@ -6,12 +6,15 @@ import { computed, ref, shallowReactive, useTemplateRef } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, systemClient } from '@/api/client'
+import type { PlatformSchemes } from '@/appearance/schemes'
 import AppLogo from '@/components/AppLogo.vue'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import { prepareInstanceLogo } from '@/lib/logoImage'
 import { Button } from '@/components/ui/button'
 import { InstanceLogoVariant, type SetInstanceLogoRequest } from '@/gen/wormation/v1/system_pb'
 import { useAppearanceStore } from '@/stores/appearance'
+
+defineProps<{ schemes?: PlatformSchemes }>()
 
 const modes = ['light', 'dark'] as const
 type Mode = typeof modes[number]
@@ -133,7 +136,7 @@ async function save(reset?: Mode | 'all') {
           {{ mode === 'light' ? 'Light' : 'Dark' }} mode logo
         </legend>
         <div
-          :data-scheme="appearance.defaults[mode].id"
+          :data-scheme="(schemes ?? appearance.defaults)[mode].id"
           class="flex min-h-20 items-center justify-center rounded-md border bg-background p-3"
         >
           <AppLogo

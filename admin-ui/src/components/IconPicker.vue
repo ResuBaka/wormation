@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 
+import IconTopicSelect from '@/components/IconTopicSelect.vue'
 import ItemPager from '@/components/ItemPager.vue'
 import ResourceIcon from '@/components/ResourceIcon.vue'
 import SegmentedControl from '@/components/SegmentedControl.vue'
-import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { IconChoice } from '@/lib/resource-icons/catalog'
@@ -82,7 +82,7 @@ watch(page, async () => {
 
 <template>
   <fieldset
-    class="min-w-0 space-y-2"
+    class="flex min-w-0 flex-col gap-2"
     :disabled="disabled"
   >
     <legend class="mb-1 text-sm font-medium">
@@ -103,12 +103,10 @@ watch(page, async () => {
         :options="tabs"
         aria-label="Icon type"
       />
-      <SimpleSelect
+      <IconTopicSelect
         v-model="topic"
-        :options="topics"
+        :topics="topics"
         :disabled="disabled"
-        aria-label="Icon topic"
-        class="w-auto min-w-32 flex-1"
       />
     </div>
     <p

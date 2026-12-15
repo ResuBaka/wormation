@@ -32,8 +32,9 @@ optional `folder_id`. Reading requires `tables:read`; organizing requires
 == Manage tables and rows
 
 . Choose *New table* and optionally pick an icon. Use *Edit table* to change
-  the name or icon. Browse Lucide icons by topic, switch to *Emoji*, or search
-  by name or keyword. Select *Default table icon* to clear it. The icon
+  the name or icon. Choose *Icons* or *Emoji*, then open *All topics* and type
+  to find a topic. You can also search all icons by name or keyword.
+  Select *Default table icon* to clear it. The icon
   appears in the table list, the table header, and the Internal Table node picker.
   Use the *+* at the end of the headers to add a column.
   The type picker groups related types and shows an example of each. New columns default to

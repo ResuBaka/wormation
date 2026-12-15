@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, CircleArrowUp, LogOut, Menu, Palette, ShieldAlert, User } from '@lucide/vue'
-import { useMediaQuery } from '@vueuse/core'
+import { useMediaQuery, useResizeObserver } from '@vueuse/core'
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -35,6 +35,19 @@ const router = useRouter()
 const wide = useMediaQuery('(min-width: 64rem)')
 const visible = computed(() => navigation.filter((entry) => entry.visible(auth)))
 const primary = computed(() => visible.value.filter(({ group }) => group === 'primary'))
+const primaryNav = useTemplateRef('primaryNav')
+const underline = ref<{ transform: string; width: string }>()
+
+function positionUnderline() {
+  const link = primaryNav.value?.querySelector<HTMLElement>('a[aria-current="page"]')
+  underline.value = link?.offsetWidth
+    ? { transform: `translateX(${link.offsetLeft}px)`, width: `${link.offsetWidth}px` }
+    : undefined
+}
+
+watch([() => router.currentRoute.value.path, primary], positionUnderline, { flush: 'post' })
+useResizeObserver(primaryNav, positionUnderline)
+
 const account = computed(() => visible.value.filter(({ group }) => group === 'account'))
 const displayName = computed(() => auth.user?.displayName.trim() || auth.user?.email)
 const initials = computed(() => auth.user?.displayName.trim().split(/\s+/).slice(0, 2)
@@ -144,7 +157,8 @@ async function logout() {
     </RouterLink>
 
     <nav
-      class="hidden h-full min-w-0 flex-1 items-stretch gap-4 text-sm whitespace-nowrap lg:flex"
+      ref="primaryNav"
+      class="relative hidden h-full min-w-0 flex-1 items-stretch gap-4 text-sm font-medium whitespace-nowrap lg:flex"
       aria-label="Main navigation"
     >
       <RouterLink
@@ -157,11 +171,17 @@ async function logout() {
         <a
           :href="href"
           :aria-current="isActive ? 'page' : undefined"
-          :class="isActive ? 'router-link-active font-medium text-foreground' : 'text-muted-foreground'"
-          class="relative flex items-center hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&.router-link-active]:after:absolute [&.router-link-active]:after:inset-x-0 [&.router-link-active]:after:-bottom-px [&.router-link-active]:after:h-0.5 [&.router-link-active]:after:bg-primary-text [&.router-link-active]:after:bg-[image:var(--nav-indicator,none)]"
+          :class="isActive ? 'text-foreground' : 'text-muted-foreground'"
+          class="flex items-center hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-safe:transition-colors"
           @click="navigate"
         >{{ entry.label }}</a>
       </RouterLink>
+      <span
+        v-if="underline"
+        aria-hidden="true"
+        class="pointer-events-none absolute -bottom-px left-0 h-0.5 bg-primary-text bg-[image:var(--nav-indicator,none)] motion-safe:transition-[transform,width] motion-safe:duration-200 motion-safe:ease-out"
+        :style="underline"
+      />
     </nav>
 
     <div

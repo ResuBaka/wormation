@@ -11,7 +11,8 @@ several node types. A node declares its editor fields, input and output ports, a
 whether output ports depend on config. Execution receives JSON items by port and
 can return output items or suspend the run until an RFC 3339 timestamp.
 
-Existing binaries built against `rustmation:node@0.2.0` still run on the new host.
+Wormation v0.17.1 and later support both this namespace and existing binaries
+built against `rustmation:node@0.2.0`.
 Upgrade servers, workers and local packaging tools before deploying new components.
 When rebuilding, regenerate bindings from the new WIT and update namespace references
 in Rust (`guest::wormation` and `guest::exports::wormation`), Python

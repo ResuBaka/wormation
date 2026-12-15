@@ -558,224 +558,225 @@ async function remove(plugin: PluginVersion) {
     <Dialog v-model:open="editOpen">
       <DialogContent
         v-if="editing"
-        class="max-h-[90vh] overflow-y-auto"
+        class="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
       >
-        <DialogHeader>
-          <DialogTitle>
+        <DialogHeader class="shrink-0 border-b py-4 pr-12 pl-4 text-left sm:pl-6">
+          <DialogTitle class="line-clamp-2 [overflow-wrap:anywhere]">
             {{ justInstalled && !editing.credentialProvider ? `Enable ${editing.package} ${editing.version}?` : `${editing.package} ${editing.version}` }}
           </DialogTitle>
+        </DialogHeader>
+        <div class="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 [overflow-wrap:anywhere] sm:px-6 [&_input[type=checkbox]]:size-4 [&_input[type=checkbox]]:shrink-0 [&_input[type=checkbox]]:accent-primary">
           <DialogDescription v-if="editing.credentialProvider">
-            Approve types to create accounts under Credentials. This provider has no nodes.
-            Grant each consumer access separately. Removing approval suspends linked accounts until you restore it.
+            Approve types to create accounts under Credentials. Grant each plugin access separately.
+            Removing approval suspends linked accounts until you restore it.
           </DialogDescription>
           <DialogDescription v-else-if="justInstalled">
-            Installation complete. Enable this version to show its nodes in the palette, or choose Not now and enable it later under Manage capabilities.
+            Enable this version to show its nodes in the palette. You can change permissions later under Manage capabilities.
           </DialogDescription>
           <DialogDescription v-else>
             Approve only the capabilities this version needs.
           </DialogDescription>
-        </DialogHeader>
-        <p
-          v-if="justInstalled && (editing.requestedHosts.length || editing.tenantHosts || editing.requestsCredential)"
-          class="text-sm text-muted-foreground"
-        >
-          Permissions are optional. Select only the access you want to grant.
-        </p>
-        <fieldset
-          v-if="editing.requestedHosts.length || editing.tenantHosts"
-          class="space-y-2"
-        >
-          <legend class="text-sm font-semibold">
-            HTTP hosts
-          </legend>
-          <p
-            v-if="editing.tenantHosts"
-            class="text-sm text-muted-foreground"
+          <fieldset
+            v-if="editing.requestedHosts.length || editing.tenantHosts"
+            class="min-w-0 space-y-2"
           >
-            This plugin works with your own services. Add the exact host names it may call, such as
-            <code>shop.example.com</code>. Private networks stay blocked.
-          </p>
+            <legend class="text-sm font-semibold">
+              HTTP hosts
+            </legend>
+            <p
+              v-if="editing.tenantHosts"
+              class="text-sm text-muted-foreground"
+            >
+              This plugin works with your own services. Add the exact host names it may call, such as
+              <code>shop.example.com</code>. Private networks stay blocked.
+            </p>
+            <label
+              v-for="host in hostChoices"
+              :key="host"
+              class="flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm hover:bg-muted/50 has-checked:border-primary/50 has-checked:bg-primary/5"
+            >
+              <input
+                v-model="hosts"
+                type="checkbox"
+                :value="host"
+              >
+              {{ host }}
+              <span
+                v-if="!editing.requestedHosts.includes(host)"
+                class="text-xs text-muted-foreground"
+              >added by you</span>
+            </label>
+            <form
+              v-if="editing.tenantHosts"
+              class="flex gap-2"
+              @submit.prevent="addHost"
+            >
+              <input
+                v-model="newHost"
+                aria-label="Host name to approve"
+                placeholder="shop.example.com"
+                class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+              >
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                :disabled="!newHost.trim() || hostChoices.length >= 32"
+              >
+                Add host
+              </Button>
+            </form>
+          </fieldset>
           <label
-            v-for="host in hostChoices"
-            :key="host"
+            v-if="editing.requestsCredential"
             class="flex items-center gap-2 text-sm"
           >
             <input
-              v-model="hosts"
+              v-model="credential"
               type="checkbox"
-              :value="host"
             >
-            {{ host }}
-            <span
-              v-if="!editing.requestedHosts.includes(host)"
-              class="text-xs text-muted-foreground"
-            >added by you</span>
+            Allow a configured HTTP credential on its exact origin
           </label>
-          <form
-            v-if="editing.tenantHosts"
-            class="flex gap-2"
-            @submit.prevent="addHost"
+          <fieldset
+            v-if="editing.credentialRequests.length"
+            class="min-w-0 space-y-2 text-sm"
           >
-            <input
-              v-model="newHost"
-              aria-label="Host name to approve"
-              placeholder="shop.example.com"
-              class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
-            >
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              :disabled="!newHost.trim() || hostChoices.length >= 32"
-            >
-              Add host
-            </Button>
-          </form>
-        </fieldset>
-        <label
-          v-if="editing.requestsCredential"
-          class="flex items-center gap-2 text-sm"
-        >
-          <input
-            v-model="credential"
-            type="checkbox"
-          >
-          Allow a configured HTTP credential on its exact origin
-        </label>
-        <fieldset
-          v-if="editing.credentialRequests.length"
-          class="space-y-3 text-sm"
-        >
-          <legend class="font-semibold">
-            Plugin credentials
-          </legend>
-          <p>{{ editing.hostsFromCredentials ? 'Each credential sets its own Service URL.' : 'Approve the host first.' }} Approve each type for this version.</p>
-          <label
-            v-for="request in editing.credentialRequests"
-            :key="request.id"
-            class="flex items-start gap-2 rounded-md border p-3"
-          >
-            <input
-              v-model="approvedTypes"
-              type="checkbox"
-              :value="request.id"
-              :disabled="!destinationsApproved(request)"
-            >
-            <span class="min-w-0 break-words">
-              <strong>{{ request.label }}</strong> · {{ request.strategy }}<br>
-              <span
-                v-if="request.tokenHost && !hosts.includes(request.tokenHost)"
-                class="block font-medium"
-              >Approve {{ request.tokenHost }} above to allow OAuth token requests.</span>
-              {{ request.origin || (editing.hostsFromCredentials
-                ? 'Service URL entered per credential: any public HTTPS URL, which the plugin may call when that credential is selected'
-                : 'Service URL entered per credential, on an approved host') }}<br>
-              {{ request.fields.join(', ') }}<br>
-              <template v-if="request.bindings.length">{{ request.bindings.join('; ') }}<br></template>
-              {{ request.testPath ? `Test: GET ${request.testPath}` : 'No connection test' }}
-            </span>
-          </label>
-          <section
-            v-if="candidates.length"
-            class="space-y-2"
-          >
-            <h4 class="font-semibold">
-              Reuse existing credentials
-            </h4>
-            <p class="break-all text-xs">
-              SHA-256: {{ editing.digest }} · {{ signer ? `Signing key: ${signer}` : 'Unsigned plugin' }}
+            <legend class="font-semibold">
+              Credential types
+            </legend>
+            <p class="text-muted-foreground">
+              {{ editing.hostsFromCredentials ? 'Each credential can use any public HTTPS service URL.' : 'Approve the destination host before selecting a type.' }}
             </p>
-            <p>Edits affect all linked versions. Uncheck a credential to revoke this version’s access when saving. Dependent runs may fail.</p>
             <label
-              v-for="candidate in candidates"
-              :key="candidate.id"
-              class="flex items-start gap-2 rounded-md border p-3"
+              v-for="request in editing.credentialRequests"
+              :key="request.id"
+              class="flex cursor-pointer items-start gap-3 rounded-md border p-3 hover:bg-muted/50 has-checked:border-primary/50 has-checked:bg-primary/5 has-disabled:cursor-default"
             >
               <input
-                v-model="selectedIds"
+                v-model="approvedTypes"
+                class="mt-0.5"
                 type="checkbox"
-                :value="candidate.id"
-                :disabled="!candidate.linked && !eligible(candidate)"
+                :value="request.id"
+                :disabled="!destinationsApproved(request)"
               >
-              <span class="min-w-0 break-words">
-                {{ candidate.name }} · {{ candidate.sourcePackage }} {{ candidate.sourceVersion }}<br>
-                {{ candidate.origin }}
-                <a
-                  v-if="candidate.linked"
-                  class="block underline"
-                  :href="`/credentials?credential=${encodeURIComponent(candidate.id)}`"
-                  target="_blank"
-                  rel="noopener"
-                >Review flows using this credential</a>
+              <span class="grid min-w-0 gap-1 text-xs leading-relaxed text-muted-foreground">
+                <strong class="text-sm font-medium text-foreground">{{ request.label }}</strong>
+                <span>{{ request.strategy }}</span>
                 <span
-                  v-if="!eligible(candidate)"
-                  class="block text-muted-foreground"
-                >{{ candidate.reason || 'Approve the matching type and destination to allow access.' }}</span>
+                  v-if="request.tokenHost && !hosts.includes(request.tokenHost)"
+                  class="font-medium text-foreground"
+                >Approve {{ request.tokenHost }} above to allow OAuth token requests.</span>
+                <span v-if="request.origin">Destination: {{ request.origin }}</span>
+                <span v-else-if="!editing.hostsFromCredentials">Service URL per account on an approved host</span>
+                <span>Fields: {{ request.fields.join(', ') }}</span>
+                <span v-if="request.bindings.length">Nodes: {{ request.bindings.join('; ') }}</span>
+                <span>{{ request.testPath ? `Test: GET ${request.testPath}` : 'No connection test' }}</span>
               </span>
             </label>
-            <label
-              v-if="!signer && changes.some(change => change.grant)"
-              class="flex gap-2"
+            <section
+              v-if="candidates.length"
+              class="space-y-2"
             >
-              <input
-                v-model="acknowledged"
-                type="checkbox"
+              <h4 class="font-semibold">
+                Reuse existing credentials
+              </h4>
+              <p class="break-all text-xs">
+                SHA-256: {{ editing.digest }} · {{ signer ? `Signing key: ${signer}` : 'Unsigned plugin' }}
+              </p>
+              <p>Edits affect all linked versions. Uncheck a credential to revoke this version’s access when saving. Dependent runs may fail.</p>
+              <label
+                v-for="candidate in candidates"
+                :key="candidate.id"
+                class="flex items-start gap-2 rounded-md border p-3"
               >
-              I trust this unsigned version to use the selected credentials.
-            </label>
-            <p v-if="changes.length > 100">
-              Save up to 100 credential changes at a time.
+                <input
+                  v-model="selectedIds"
+                  type="checkbox"
+                  :value="candidate.id"
+                  :disabled="!candidate.linked && !eligible(candidate)"
+                >
+                <span class="min-w-0 break-words">
+                  {{ candidate.name }} · {{ candidate.sourcePackage }} {{ candidate.sourceVersion }}<br>
+                  {{ candidate.origin }}
+                  <a
+                    v-if="candidate.linked"
+                    class="block underline"
+                    :href="`/credentials?credential=${encodeURIComponent(candidate.id)}`"
+                    target="_blank"
+                    rel="noopener"
+                  >Review flows using this credential</a>
+                  <span
+                    v-if="!eligible(candidate)"
+                    class="block text-muted-foreground"
+                  >{{ candidate.reason || 'Approve the matching type and destination to allow access.' }}</span>
+                </span>
+              </label>
+              <label
+                v-if="!signer && changes.some(change => change.grant)"
+                class="flex gap-2"
+              >
+                <input
+                  v-model="acknowledged"
+                  type="checkbox"
+                >
+                I trust this unsigned version to use the selected credentials.
+              </label>
+              <p v-if="changes.length > 100">
+                Save up to 100 credential changes at a time.
+              </p>
+            </section>
+            <p v-if="loadingLinks">
+              Checking saved credentials…
             </p>
-          </section>
-          <p v-if="loadingLinks">
-            Checking saved credentials…
-          </p>
+            <p
+              v-if="linkError"
+              role="alert"
+            >
+              {{ linkError }}
+            </p>
+            <Button
+              v-if="cursor || linkError"
+              variant="outline"
+              :disabled="loadingLinks"
+              @click="loadLinks(editing)"
+            >
+              {{ linkError ? 'Retry' : 'Load more credentials' }}
+            </Button>
+          </fieldset>
+        </div>
+        <div class="shrink-0 border-t bg-muted/30 px-4 py-3 sm:px-6">
           <p
-            v-if="linkError"
+            v-if="error"
             role="alert"
+            class="mb-2 max-h-[15dvh] overflow-y-auto text-sm text-destructive [overflow-wrap:anywhere]"
           >
-            {{ linkError }}
+            {{ error }}
           </p>
-          <Button
-            v-if="cursor || linkError"
-            variant="outline"
-            :disabled="loadingLinks"
-            @click="loadLinks(editing)"
-          >
-            {{ linkError ? 'Retry' : 'Load more credentials' }}
-          </Button>
-        </fieldset>
-        <p
-          v-if="error"
-          role="alert"
-          class="text-sm text-destructive"
-        >
-          {{ error }}
-        </p>
-        <DialogFooter>
-          <Button
-            v-if="justInstalled"
-            variant="outline"
-            :disabled="busy"
-            @click="editOpen = false"
-          >
-            Not now
-          </Button>
-          <Button
-            v-if="editing.enabled"
-            variant="outline"
-            :disabled="busy"
-            @click="activate(false)"
-          >
-            Disable
-          </Button>
-          <Button
-            :disabled="busy || loadingLinks || changes.length > 100 || (!signer && !acknowledged && changes.some(change => change.grant))"
-            @click="activate(true)"
-          >
-            {{ editing.credentialProvider ? 'Save approvals' : editing.enabled ? 'Save capabilities' : 'Enable' }}
-          </Button>
-        </DialogFooter>
+          <DialogFooter class="flex-row flex-wrap justify-end">
+            <Button
+              v-if="justInstalled"
+              variant="outline"
+              :disabled="busy"
+              @click="editOpen = false"
+            >
+              Not now
+            </Button>
+            <Button
+              v-if="editing.enabled"
+              variant="outline"
+              :disabled="busy"
+              @click="activate(false)"
+            >
+              Disable
+            </Button>
+            <Button
+              :disabled="busy || loadingLinks || changes.length > 100 || (!signer && !acknowledged && changes.some(change => change.grant))"
+              @click="activate(true)"
+            >
+              {{ editing.credentialProvider ? 'Save approvals' : editing.enabled ? 'Save capabilities' : 'Enable' }}
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   </section>

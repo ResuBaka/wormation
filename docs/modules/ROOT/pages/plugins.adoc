@@ -546,6 +546,9 @@ For a working example, follow xref:plugin-credentials.adoc[Add authentication to
 |Service-specific form, required selection or access for only some kinds
 |Declare `credential_types` and `credential_bindings` and request the host.
 Leave `http_credential` false or omit it.
+|Independent plugins that use one saved account
+|Define the types and destinations in a <<shared-provider,shared provider>>.
+Each consumer declares `requires_provider` and its own `credential_bindings`.
 |===
 
 Starting with v0.17.0, a tenant package can request one credential selection per
@@ -828,9 +831,30 @@ and a cursor. Pass the installation ID and reviewed revisions to
 `review_plugin_credentials` (up to 100 changes). Both require admin and
 credential read scopes. MCP cannot expand the target's capabilities.
 
+[#shared-provider]
 === Share credentials between independent packages
 
 Use Wormation v0.23.0 or later for the packer, servers, workers and Admin UI.
+See xref:credentials.adoc#embedded-and-shared[Embedded or shared?] to compare
+account ownership, rotation and the effect of revoking individual grants.
+
+The provider pin answers *which credential definitions does this plugin use?*
+The tenant grant answers *which saved accounts may this installation use?*
+Matching the pin is necessary but does not grant access.
+
+.What the packer includes and what the administrator grants
+[mermaid]
+----
+flowchart TD
+  P["Provider manifest: fields, authentication, destinations"] --> Pack["plugin pack"]
+  C["Consumer manifest: provider pin and node bindings"] --> Pack
+  Wasm["Consumer component"] --> Pack
+  Pack --> Bundle["Consumer bundle with pinned definitions"]
+  Bundle --> Install["Install alongside the matching provider"]
+  Install --> Review{"Grant access to this account?"}
+  Review -->|No| Blocked["Account unavailable to this installation"]
+  Review -->|Yes| Linked["Account selectable on approved nodes"]
+----
 
 A data-only provider declares `credential_provider = true`, `kinds = []`,
 one or more `credential_types` entries and their destination policy.

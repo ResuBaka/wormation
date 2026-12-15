@@ -1167,21 +1167,43 @@ mod tests {
     #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
     #[ignore = "needs Postgres (just test-db)"]
     async fn plugin_oauth_credentials_exchange_only_while_granted(pool: PgPool) {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
         use wormation_db::plugins;
+        // Keep both refreshes in flight until both workers have read the
+        // same stored version. Each response deliberately has a unique token.
+        let requests = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        let count = requests.clone();
         let router = Router::new().route(
             "/token",
-            post(|body: String| async move {
-                if body.contains("client_id=cid")
-                    && body.contains("client_secret=plugin-secret")
-                    && body.contains("grant_type=client_credentials")
-                    && body.contains("scope=commerce")
-                {
-                    (
-                        StatusCode::OK,
-                        Json(json!({"access_token":"plugin-token","token_type":"Bearer","expires_in":1})),
-                    )
-                } else {
-                    (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad_client"})))
+            post(move |body: String| {
+                let attempt = count.fetch_add(1, Ordering::SeqCst);
+                let barrier = barrier.clone();
+                async move {
+                    if attempt == 0 {
+                        let error = json!({"error": "plugin-secret plugin-token"});
+                        return (StatusCode::BAD_REQUEST, Json(error));
+                    }
+                    if !body.contains("client_id=cid")
+                        || !body.contains("client_secret=plugin-secret")
+                        || !body.contains("grant_type=client_credentials")
+                        || !body.contains("scope=commerce")
+                    {
+                        let error = json!({"error": "bad_client"});
+                        return (StatusCode::UNAUTHORIZED, Json(error));
+                    }
+                    if matches!(attempt, 2 | 3) {
+                        barrier.wait().await;
+                    }
+                    let token = json!({
+                        "access_token": format!("plugin-token-{attempt}"),
+                        "token_type": "Bearer",
+                        "expires_in": 20,
+                    });
+                    (StatusCode::OK, Json(token))
                 }
             }),
         );
@@ -1296,14 +1318,48 @@ mod tests {
             key: Some(&key),
             services: &services,
         };
+        let failure = resolver
+            .resolve(address.credential)
+            .await
+            .err()
+            .expect("provider rejection");
+        let message = failure.to_string();
+        assert!(message.contains("400"));
+        assert!(!message.contains("plugin-secret") && !message.contains("plugin-token"));
         let resolved = resolver.resolve(address.credential).await.unwrap();
-        assert_eq!(resolved.secrets.get("accessToken"), Some("plugin-token"));
+        assert_eq!(resolved.secrets.get("accessToken"), Some("plugin-token-1"));
+
+        // The token is still valid, but within the 30-second refresh window.
+        let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(
+                resolver.resolve(address.credential),
+                resolver.resolve(address.credential)
+            )
+        })
+        .await
+        .expect("both workers should finish refreshing");
+        let first = first.unwrap();
+        let second = second.unwrap();
+        let winner = first.secrets.get("accessToken");
+        assert!(matches!(winner, Some("plugin-token-2" | "plugin-token-3")));
+        assert_eq!(winner, second.secrets.get("accessToken"));
+        let grant = plugins::granted_recipe(&pool, tenant, &id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            grant
+                .recipe
+                .definition
+                .projection(&first, "https://shop.example"),
+            json!({"type":"connection","origin":"https://shop.example","url":"https://shop.example","fields":{"client_id":"cid"}})
+        );
         let stored = credentials::sealed(&pool, address).await.unwrap().unwrap();
         assert_eq!(
             key.open_fields(address, &stored.sealed_fields.0)
                 .unwrap()
                 .get("accessToken"),
-            Some("plugin-token"),
+            winner,
             "token persisted"
         );
 
@@ -1313,6 +1369,7 @@ mod tests {
             resolver.resolve(address.credential).await,
             Err(wormation_credentials::ResolveError::PluginNotGranted)
         ));
+        assert_eq!(requests.load(Ordering::SeqCst), 4);
         server.abort();
     }
 }

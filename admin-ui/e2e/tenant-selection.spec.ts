@@ -115,7 +115,8 @@ test('a removed member retains a session but cannot enter a workspace', async ({
   const tables = page.getByRole('link', { name: 'Tables', exact: true })
   await expect(tables).toBeVisible()
   await team.setMember({ userId: user.id }, caller)
-  if (await tables.isVisible()) await tables.click()
+  // A background request may already have redirected the member and removed the link.
+  await page.goto('/tables')
   await expect(page.getByText(/No tenant assigned/)).toBeVisible()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await login(page, member)

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Palette } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -57,21 +56,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section
-    aria-labelledby="platform-appearance-title"
-    class="overflow-hidden rounded-lg border"
-  >
-    <div class="border-b bg-muted/40 p-4">
-      <h1
-        id="platform-appearance-title"
-        class="flex items-center gap-2 font-semibold"
-      >
-        <Palette class="size-4 text-primary-text" /> Platform appearance
-      </h1>
-      <p class="mt-1 text-sm text-muted-foreground">
-        Set the color schemes and logos for this installation.
-      </p>
-    </div>
+  <div class="overflow-hidden rounded-lg border">
     <div
       v-if="loading"
       class="p-4 text-sm text-muted-foreground"
@@ -99,12 +84,21 @@ onMounted(load)
     </div>
     <form
       v-else
+      aria-labelledby="color-schemes-title"
       class="grid gap-4 p-4"
       @submit.prevent="save"
     >
-      <p class="text-sm text-muted-foreground">
-        These color schemes are used at sign-in and by browsers that follow platform defaults.
-      </p>
+      <div>
+        <h2
+          id="color-schemes-title"
+          class="font-semibold"
+        >
+          Color schemes
+        </h2>
+        <p class="mt-1 text-sm text-muted-foreground">
+          These color schemes are used at sign-in and by browsers that follow platform defaults.
+        </p>
+      </div>
       <div class="grid gap-4 sm:grid-cols-2">
         <SchemeSelect
           v-model="light"
@@ -136,5 +130,5 @@ onMounted(load)
       </div>
     </form>
     <InstanceLogoSettings v-if="!loading && !loadError" />
-  </section>
+  </div>
 </template>

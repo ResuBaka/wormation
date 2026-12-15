@@ -629,7 +629,7 @@ async function submit() {
       </DialogHeader>
       <form
         ref="formRef"
-        class="grid max-h-[65vh] gap-3 overflow-y-auto pe-1"
+        class="-mx-2 grid max-h-[65vh] gap-3 overflow-y-auto px-2 py-1"
         @submit.prevent="submit"
       >
         <Alert
@@ -894,7 +894,7 @@ async function submit() {
         <div
           v-for="field in primaryFields"
           :key="field.name"
-          class="grid gap-1 text-sm font-medium"
+          class="grid min-w-0 gap-1 text-sm font-medium"
         >
           <label :for="`credential-${field.name}`">{{ field.label }}</label>
           <SimpleSelect

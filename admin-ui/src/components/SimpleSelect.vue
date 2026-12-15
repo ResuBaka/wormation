@@ -21,7 +21,7 @@ const selected = computed(() => props.options.find(({ value }) => value === mode
       v-bind="$attrs"
       :id="id"
       :size="size ?? 'sm'"
-      class="w-full"
+      class="w-full min-w-0"
     >
       <SelectValue
         v-if="$slots.selected && selected"
@@ -34,6 +34,7 @@ const selected = computed(() => props.options.find(({ value }) => value === mode
       </SelectValue>
       <SelectValue
         v-else
+        class="min-w-0 truncate"
         :placeholder="placeholder ?? 'Select…'"
       />
     </SelectTrigger>

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file wormation/v1/system.proto.
  */
 export const file_wormation_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Chl3b3JtYXRpb24vdjEvc3lzdGVtLnByb3RvEgx3b3JtYXRpb24udjEiFQoTR2V0Q2hhbmdlbG9nUmVxdWVzdCIYChZHZXRVcGRhdGVTdGF0dXNSZXF1ZXN0IhgKFkNoZWNrRm9yVXBkYXRlc1JlcXVlc3QilAEKE1NlY3VyaXR5Q2hhbmdlTWF0Y2gSFQoNc2VjdGlvbl90aXRsZRgBIAEoCRIRCglpdGVtX3RleHQYAiABKAkSLQoEa2luZBgDIAEoDjIfLndvcm1hdGlvbi52MS5TZWN1cml0eU1hdGNoS2luZBIWCglpbmRpY2F0b3IYBCABKAlIAIgBAUIMCgpfaW5kaWNhdG9yIqUCCg1VcGRhdGVSZWxlYXNlEg8KB3ZlcnNpb24YASABKAkSGQoMcmVsZWFzZV9kYXRlGAIgASgJSACIAQESFAoHc3VtbWFyeRgDIAEoCUgBiAEBEhgKC2NvbXBhcmVfdXJsGAQgASgJSAKIAQESMAoIc2VjdGlvbnMYBSADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nU2VjdGlvbhIcChRoYXNfc2VjdXJpdHlfY2hhbmdlcxgGIAEoCBI7ChBzZWN1cml0eV9tYXRjaGVzGAcgAygLMiEud29ybWF0aW9uLnYxLlNlY3VyaXR5Q2hhbmdlTWF0Y2hCDwoNX3JlbGVhc2VfZGF0ZUIKCghfc3VtbWFyeUIOCgxfY29tcGFyZV91cmwi2wQKF0dldFVwZGF0ZVN0YXR1c1Jlc3BvbnNlEhkKEWluc3RhbGxlZF92ZXJzaW9uGAEgASgJEhkKDGJ1aWxkX2NvbW1pdBgCIAEoCUgAiAEBEi0KBXN0YXRlGAMgASgOMh4ud29ybWF0aW9uLnYxLlVwZGF0ZUNoZWNrU3RhdGUSFwoPcmVsZWFzZXNfYmVoaW5kGAQgASgNEiAKGHNlY3VyaXR5X3JlbGVhc2VzX2JlaGluZBgFIAEoDRIcChRoYXNfc2VjdXJpdHlfdXBkYXRlcxgGIAEoCBIgChhpbnN0YWxsZWRfdmVyc2lvbl95YW5rZWQYByABKAgSGwoObGF0ZXN0X3ZlcnNpb24YCCABKAlIAYgBARIgChNsYXRlc3RfcmVsZWFzZV9kYXRlGAkgASgJSAKIAQESEgoKc291cmNlX3VybBgKIAEoCRIXCgpjaGVja2VkX2F0GAsgASgJSAOIAQESGQoMc3VjY2VlZGVkX2F0GAwgASgJSASIAQESFwoKbGFzdF9lcnJvchgNIAEoCUgFiAEBEjMKDm5ld2VyX3JlbGVhc2VzGA4gAygLMhsud29ybWF0aW9uLnYxLlVwZGF0ZVJlbGVhc2USIAoYbmV3ZXJfcmVsZWFzZXNfdHJ1bmNhdGVkGA8gASgIQg8KDV9idWlsZF9jb21taXRCEQoPX2xhdGVzdF92ZXJzaW9uQhYKFF9sYXRlc3RfcmVsZWFzZV9kYXRlQg0KC19jaGVja2VkX2F0Qg8KDV9zdWNjZWVkZWRfYXRCDQoLX2xhc3RfZXJyb3IiygEKFEdldENoYW5nZWxvZ1Jlc3BvbnNlEhkKEWluc3RhbGxlZF92ZXJzaW9uGAEgASgJEhkKDGJ1aWxkX2NvbW1pdBgCIAEoCUgAiAEBEjkKDGF2YWlsYWJpbGl0eRgDIAEoDjIjLndvcm1hdGlvbi52MS5DaGFuZ2Vsb2dBdmFpbGFiaWxpdHkSMAoIcmVsZWFzZXMYBCADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nUmVsZWFzZUIPCg1fYnVpbGRfY29tbWl0IvEBChBDaGFuZ2Vsb2dSZWxlYXNlEg8KB3ZlcnNpb24YASABKAkSGQoMcmVsZWFzZV9kYXRlGAIgASgJSACIAQESEgoKaXNfY3VycmVudBgDIAEoCBIOCgZ5YW5rZWQYBCABKAgSFAoHc3VtbWFyeRgFIAEoCUgBiAEBEhgKC2NvbXBhcmVfdXJsGAYgASgJSAKIAQESMAoIc2VjdGlvbnMYByADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nU2VjdGlvbkIPCg1fcmVsZWFzZV9kYXRlQgoKCF9zdW1tYXJ5Qg4KDF9jb21wYXJlX3VybCIwChBDaGFuZ2Vsb2dTZWN0aW9uEg0KBXRpdGxlGAEgASgJEg0KBWl0ZW1zGAIgAygJIrIBChJBcHBlYXJhbmNlRGVmYXVsdHMSNAoMbGlnaHRfc2NoZW1lGAEgASgOMh4ud29ybWF0aW9uLnYxLkxpZ2h0Q29sb3JTY2hlbWUSMgoLZGFya19zY2hlbWUYAiABKA4yHS53b3JtYXRpb24udjEuRGFya0NvbG9yU2NoZW1lEh0KEGNvcm5lcl9yYWRpdXNfcHgYAyABKAVIAIgBAUITChFfY29ybmVyX3JhZGl1c19weCIeChxHZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXF1ZXN0IqwBCh1HZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXNwb25zZRIyCghkZWZhdWx0cxgBIAEoCzIgLndvcm1hdGlvbi52MS5BcHBlYXJhbmNlRGVmYXVsdHMSKAoEbG9nbxgCIAEoCzIaLndvcm1hdGlvbi52MS5JbnN0YW5jZUxvZ28SLQoJZGFya19sb2dvGAMgASgLMhoud29ybWF0aW9uLnYxLkluc3RhbmNlTG9nbyJSChxTZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXF1ZXN0EjIKCGRlZmF1bHRzGAEgASgLMiAud29ybWF0aW9uLnYxLkFwcGVhcmFuY2VEZWZhdWx0cyJTCh1TZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXNwb25zZRIyCghkZWZhdWx0cxgBIAEoCzIgLndvcm1hdGlvbi52MS5BcHBlYXJhbmNlRGVmYXVsdHMiLwoMSW5zdGFuY2VMb2dvEhEKCW1pbWVfdHlwZRgBIAEoCRIMCgRkYXRhGAIgASgMIpEBChZTZXRJbnN0YW5jZUxvZ29SZXF1ZXN0EhAKBnVwbG9hZBgBIAEoDEgAEicKBXJlc2V0GAIgASgLMhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5SAASMgoHdmFyaWFudBgDIAEoDjIhLndvcm1hdGlvbi52MS5JbnN0YW5jZUxvZ29WYXJpYW50QggKBmNoYW5nZSJyChdTZXRJbnN0YW5jZUxvZ29SZXNwb25zZRIoCgRsb2dvGAEgASgLMhoud29ybWF0aW9uLnYxLkluc3RhbmNlTG9nbxItCglkYXJrX2xvZ28YAiABKAsyGi53b3JtYXRpb24udjEuSW5zdGFuY2VMb2dvIhgKFkdldFN5c3RlbVN0YXR1c1JlcXVlc3QinQIKF0dldFN5c3RlbVN0YXR1c1Jlc3BvbnNlEjEKBnNlcnZlchgBIAEoCzIhLndvcm1hdGlvbi52MS5TZXJ2ZXJQcm9jZXNzU3RhdHVzEi4KCGRhdGFiYXNlGAIgASgLMhwud29ybWF0aW9uLnYxLkRhdGFiYXNlU3RhdHVzEi4KBHBvb2wYAyABKAsyIC53b3JtYXRpb24udjEuRGF0YWJhc2VQb29sU3RhdHVzEj4KDWNvbmZpZ3VyYXRpb24YBCABKAsyJy53b3JtYXRpb24udjEuU3lzdGVtQ29uZmlndXJhdGlvblN0YXR1cxIvCgVxdWV1ZRgFIAEoCzIgLndvcm1hdGlvbi52MS5RdWV1ZUJhY2tlbmRTdGF0dXMi5QEKElF1ZXVlQmFja2VuZFN0YXR1cxIVCg1xdWV1ZV9iYWNrZW5kGAEgASgJEhEKCWV2ZW50X2J1cxgCIAEoCRIXCg9leGVjdXRpb25fc3RvcmUYAyABKAkSDwoHaGVhbHRoeRgEIAEoCBIZCgxoZWFsdGhfZXJyb3IYBSABKAlIAIgBARITCgtxdWV1ZV9kZXB0aBgGIAEoAxIWCg5vdXRib3hfcGVuZGluZxgHIAEoAxIiChp3b3JrZXJzX21pc21hdGNoZWRfYmFja2VuZBgIIAEoA0IPCg1faGVhbHRoX2Vycm9yIt8BChlTeXN0ZW1Db25maWd1cmF0aW9uU3RhdHVzEigKIHNlcnZlcl9jcmVkZW50aWFsX2tleV9jb25maWd1cmVkGAEgASgIEhYKDm9ubGluZV93b3JrZXJzGAIgASgDEiYKHndvcmtlcnNfbWlzc2luZ19jcmVkZW50aWFsX2tleRgDIAEoAxIpCiF3b3JrZXJzX21pc21hdGNoZWRfY3JlZGVudGlhbF9rZXkYBCABKAMSLQold29ya2Vyc193aXRob3V0X2NyZWRlbnRpYWxfa2V5X3JlcG9ydBgFIAEoAyJqChNTZXJ2ZXJQcm9jZXNzU3RhdHVzEh4KEWNwdV91c2FnZV9wZXJjZW50GAEgASgCSACIAQESHQoVcmVzaWRlbnRfbWVtb3J5X2J5dGVzGAIgASgEQhQKEl9jcHVfdXNhZ2VfcGVyY2VudCKJAgoORGF0YWJhc2VTdGF0dXMSDAoEbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgDEhMKC2Nvbm5lY3Rpb25zGAQgASgFEh4KFmNvbW1pdHRlZF90cmFuc2FjdGlvbnMYBSABKAMSIAoYcm9sbGVkX2JhY2tfdHJhbnNhY3Rpb25zGAYgASgDEh8KEmJ1ZmZlcl9oaXRfcGVyY2VudBgHIAEoAUgAiAEBEhsKDnN0YXRzX3Jlc2V0X2F0GAggASgJSAGIAQFCFQoTX2J1ZmZlcl9oaXRfcGVyY2VudEIRCg9fc3RhdHNfcmVzZXRfYXQiYQoSRGF0YWJhc2VQb29sU3RhdHVzEhgKEG9wZW5fY29ubmVjdGlvbnMYASABKA0SGAoQaWRsZV9jb25uZWN0aW9ucxgCIAEoDRIXCg9tYXhfY29ubmVjdGlvbnMYAyABKA0iIgogTGlzdERlcGxveW1lbnRFbnZpcm9ubWVudFJlcXVlc3QiYwohTGlzdERlcGxveW1lbnRFbnZpcm9ubWVudFJlc3BvbnNlEj4KCXZhcmlhYmxlcxgBIAMoCzIrLndvcm1hdGlvbi52MS5EZXBsb3ltZW50RW52aXJvbm1lbnRWYXJpYWJsZSIUChJMaXN0V29ya2Vyc1JlcXVlc3QiSAoTTGlzdFdvcmtlcnNSZXNwb25zZRIxCgd3b3JrZXJzGAEgAygLMiAud29ybWF0aW9uLnYxLldvcmtlclJlZ2lzdHJhdGlvbiKCAwoSV29ya2VyUmVnaXN0cmF0aW9uEhMKC2luc3RhbmNlX2lkGAEgASgJEhEKCXdvcmtlcl9pZBgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEhkKDGJ1aWxkX2NvbW1pdBgEIAEoCUgAiAEBEhQKDGxhc3Rfc2Vlbl9hdBgFIAEoCRIOCgZvbmxpbmUYBiABKAgSRgoVY3JlZGVudGlhbF9rZXlfc3RhdHVzGAcgASgOMicud29ybWF0aW9uLnYxLldvcmtlckNyZWRlbnRpYWxLZXlTdGF0dXMSGgoNcXVldWVfYmFja2VuZBgIIAEoCUgBiAEBEhwKD2V4ZWN1dGlvbl9zdG9yZRgJIAEoCUgCiAEBEjkKDmJhY2tlbmRfc3RhdHVzGAogASgOMiEud29ybWF0aW9uLnYxLldvcmtlckJhY2tlbmRTdGF0dXNCDwoNX2J1aWxkX2NvbW1pdEIQCg5fcXVldWVfYmFja2VuZEISChBfZXhlY3V0aW9uX3N0b3JlIokBCh1EZXBsb3ltZW50RW52aXJvbm1lbnRWYXJpYWJsZRIMCgRuYW1lGAEgASgJEhEKCWNvbXBvbmVudBgCIAEoCRIPCgV2YWx1ZRgDIAEoCUgAEigKBm1hc2tlZBgEIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAQgwKCmNvbmZpZ3VyZWQqkwIKEFVwZGF0ZUNoZWNrU3RhdGUSIgoeVVBEQVRFX0NIRUNLX1NUQVRFX1VOU1BFQ0lGSUVEEAASHwobVVBEQVRFX0NIRUNLX1NUQVRFX0RJU0FCTEVEEAESHgoaVVBEQVRFX0NIRUNLX1NUQVRFX1BFTkRJTkcQAhIhCh1VUERBVEVfQ0hFQ0tfU1RBVEVfVVBfVE9fREFURRADEicKI1VQREFURV9DSEVDS19TVEFURV9VUERBVEVfQVZBSUxBQkxFEAQSMAosVVBEQVRFX0NIRUNLX1NUQVRFX1NFQ1VSSVRZX1VQREFURV9BVkFJTEFCTEUQBRIcChhVUERBVEVfQ0hFQ0tfU1RBVEVfRVJST1IQBiqPAQoRU2VjdXJpdHlNYXRjaEtpbmQSIwofU0VDVVJJVFlfTUFUQ0hfS0lORF9VTlNQRUNJRklFRBAAEigKJFNFQ1VSSVRZX01BVENIX0tJTkRfU0VDVVJJVFlfU0VDVElPThABEisKJ1NFQ1VSSVRZX01BVENIX0tJTkRfQURWSVNPUllfT1JfS0VZV09SRBACKrEBChVDaGFuZ2Vsb2dBdmFpbGFiaWxpdHkSJgoiQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9VTlNQRUNJRklFRBAAEiQKIENIQU5HRUxPR19BVkFJTEFCSUxJVFlfQVZBSUxBQkxFEAESIgoeQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9QQVJUSUFMEAISJgoiQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9VTkFWQUlMQUJMRRADKpsCChBMaWdodENvbG9yU2NoZW1lEiIKHkxJR0hUX0NPTE9SX1NDSEVNRV9VTlNQRUNJRklFRBAAEh4KGkxJR0hUX0NPTE9SX1NDSEVNRV9ERUZBVUxUEAESJgoiTElHSFRfQ09MT1JfU0NIRU1FX1RPS1lPX05JR0hUX0RBWRACEicKI0xJR0hUX0NPTE9SX1NDSEVNRV9DQVRQUFVDQ0lOX0xBVFRFEAMSJgoiTElHSFRfQ09MT1JfU0NIRU1FX1NPTEFSSVpFRF9MSUdIVBAEEikKJUxJR0hUX0NPTE9SX1NDSEVNRV9NT0RFUk5fUFVMU0VfTElHSFQQBRIfChtMSUdIVF9DT0xPUl9TQ0hFTUVfV09STUFUSUEQBiroAgoPRGFya0NvbG9yU2NoZW1lEiEKHURBUktfQ09MT1JfU0NIRU1FX1VOU1BFQ0lGSUVEEAASHQoZREFSS19DT0xPUl9TQ0hFTUVfREVGQVVMVBABEicKI0RBUktfQ09MT1JfU0NIRU1FX1RPS1lPX05JR0hUX05JR0hUEAISJwojREFSS19DT0xPUl9TQ0hFTUVfQ0FUUFBVQ0NJTl9GUkFQUEUQAxIqCiZEQVJLX0NPTE9SX1NDSEVNRV9DQVRQUFVDQ0lOX01BQ0NISUFUTxAEEiYKIkRBUktfQ09MT1JfU0NIRU1FX0NBVFBQVUNDSU5fTU9DSEEQBRIkCiBEQVJLX0NPTE9SX1NDSEVNRV9TT0xBUklaRURfREFSSxAGEicKI0RBUktfQ09MT1JfU0NIRU1FX01PREVSTl9QVUxTRV9EQVJLEAcSHgoaREFSS19DT0xPUl9TQ0hFTUVfV09STUFUSUEQCCp9ChNJbnN0YW5jZUxvZ29WYXJpYW50EiUKIUlOU1RBTkNFX0xPR09fVkFSSUFOVF9VTlNQRUNJRklFRBAAEh8KG0lOU1RBTkNFX0xPR09fVkFSSUFOVF9MSUdIVBABEh4KGklOU1RBTkNFX0xPR09fVkFSSUFOVF9EQVJLEAIquwEKE1dvcmtlckJhY2tlbmRTdGF0dXMSJQohV09SS0VSX0JBQ0tFTkRfU1RBVFVTX1VOU1BFQ0lGSUVEEAASKAokV09SS0VSX0JBQ0tFTkRfU1RBVFVTX01BVENIRVNfU0VSVkVSEAESLQopV09SS0VSX0JBQ0tFTkRfU1RBVFVTX0RJRkZFUlNfRlJPTV9TRVJWRVIQAhIkCiBXT1JLRVJfQkFDS0VORF9TVEFUVVNfVU5SRVBPUlRFRBADKooCChlXb3JrZXJDcmVkZW50aWFsS2V5U3RhdHVzEiwKKFdPUktFUl9DUkVERU5USUFMX0tFWV9TVEFUVVNfVU5TUEVDSUZJRUQQABIoCiRXT1JLRVJfQ1JFREVOVElBTF9LRVlfU1RBVFVTX01JU1NJTkcQARIvCitXT1JLRVJfQ1JFREVOVElBTF9LRVlfU1RBVFVTX01BVENIRVNfU0VSVkVSEAISNAowV09SS0VSX0NSRURFTlRJQUxfS0VZX1NUQVRVU19ESUZGRVJTX0ZST01fU0VSVkVSEAMSLgoqV09SS0VSX0NSRURFTlRJQUxfS0VZX1NUQVRVU19OT19TRVJWRVJfS0VZEAQynAcKDVN5c3RlbVNlcnZpY2USXgoPR2V0U3lzdGVtU3RhdHVzEiQud29ybWF0aW9uLnYxLkdldFN5c3RlbVN0YXR1c1JlcXVlc3QaJS53b3JtYXRpb24udjEuR2V0U3lzdGVtU3RhdHVzUmVzcG9uc2USVQoMR2V0Q2hhbmdlbG9nEiEud29ybWF0aW9uLnYxLkdldENoYW5nZWxvZ1JlcXVlc3QaIi53b3JtYXRpb24udjEuR2V0Q2hhbmdlbG9nUmVzcG9uc2USXgoPR2V0VXBkYXRlU3RhdHVzEiQud29ybWF0aW9uLnYxLkdldFVwZGF0ZVN0YXR1c1JlcXVlc3QaJS53b3JtYXRpb24udjEuR2V0VXBkYXRlU3RhdHVzUmVzcG9uc2USXgoPQ2hlY2tGb3JVcGRhdGVzEiQud29ybWF0aW9uLnYxLkNoZWNrRm9yVXBkYXRlc1JlcXVlc3QaJS53b3JtYXRpb24udjEuR2V0VXBkYXRlU3RhdHVzUmVzcG9uc2UScAoVR2V0QXBwZWFyYW5jZURlZmF1bHRzEioud29ybWF0aW9uLnYxLkdldEFwcGVhcmFuY2VEZWZhdWx0c1JlcXVlc3QaKy53b3JtYXRpb24udjEuR2V0QXBwZWFyYW5jZURlZmF1bHRzUmVzcG9uc2UScAoVU2V0QXBwZWFyYW5jZURlZmF1bHRzEioud29ybWF0aW9uLnYxLlNldEFwcGVhcmFuY2VEZWZhdWx0c1JlcXVlc3QaKy53b3JtYXRpb24udjEuU2V0QXBwZWFyYW5jZURlZmF1bHRzUmVzcG9uc2USfAoZTGlzdERlcGxveW1lbnRFbnZpcm9ubWVudBIuLndvcm1hdGlvbi52MS5MaXN0RGVwbG95bWVudEVudmlyb25tZW50UmVxdWVzdBovLndvcm1hdGlvbi52MS5MaXN0RGVwbG95bWVudEVudmlyb25tZW50UmVzcG9uc2USUgoLTGlzdFdvcmtlcnMSIC53b3JtYXRpb24udjEuTGlzdFdvcmtlcnNSZXF1ZXN0GiEud29ybWF0aW9uLnYxLkxpc3RXb3JrZXJzUmVzcG9uc2USXgoPU2V0SW5zdGFuY2VMb2dvEiQud29ybWF0aW9uLnYxLlNldEluc3RhbmNlTG9nb1JlcXVlc3QaJS53b3JtYXRpb24udjEuU2V0SW5zdGFuY2VMb2dvUmVzcG9uc2ViBnByb3RvMw", [file_google_protobuf_empty]);
+  fileDesc("Chl3b3JtYXRpb24vdjEvc3lzdGVtLnByb3RvEgx3b3JtYXRpb24udjEiFQoTR2V0Q2hhbmdlbG9nUmVxdWVzdCIYChZHZXRVcGRhdGVTdGF0dXNSZXF1ZXN0IhgKFkNoZWNrRm9yVXBkYXRlc1JlcXVlc3QilAEKE1NlY3VyaXR5Q2hhbmdlTWF0Y2gSFQoNc2VjdGlvbl90aXRsZRgBIAEoCRIRCglpdGVtX3RleHQYAiABKAkSLQoEa2luZBgDIAEoDjIfLndvcm1hdGlvbi52MS5TZWN1cml0eU1hdGNoS2luZBIWCglpbmRpY2F0b3IYBCABKAlIAIgBAUIMCgpfaW5kaWNhdG9yIqUCCg1VcGRhdGVSZWxlYXNlEg8KB3ZlcnNpb24YASABKAkSGQoMcmVsZWFzZV9kYXRlGAIgASgJSACIAQESFAoHc3VtbWFyeRgDIAEoCUgBiAEBEhgKC2NvbXBhcmVfdXJsGAQgASgJSAKIAQESMAoIc2VjdGlvbnMYBSADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nU2VjdGlvbhIcChRoYXNfc2VjdXJpdHlfY2hhbmdlcxgGIAEoCBI7ChBzZWN1cml0eV9tYXRjaGVzGAcgAygLMiEud29ybWF0aW9uLnYxLlNlY3VyaXR5Q2hhbmdlTWF0Y2hCDwoNX3JlbGVhc2VfZGF0ZUIKCghfc3VtbWFyeUIOCgxfY29tcGFyZV91cmwi2wQKF0dldFVwZGF0ZVN0YXR1c1Jlc3BvbnNlEhkKEWluc3RhbGxlZF92ZXJzaW9uGAEgASgJEhkKDGJ1aWxkX2NvbW1pdBgCIAEoCUgAiAEBEi0KBXN0YXRlGAMgASgOMh4ud29ybWF0aW9uLnYxLlVwZGF0ZUNoZWNrU3RhdGUSFwoPcmVsZWFzZXNfYmVoaW5kGAQgASgNEiAKGHNlY3VyaXR5X3JlbGVhc2VzX2JlaGluZBgFIAEoDRIcChRoYXNfc2VjdXJpdHlfdXBkYXRlcxgGIAEoCBIgChhpbnN0YWxsZWRfdmVyc2lvbl95YW5rZWQYByABKAgSGwoObGF0ZXN0X3ZlcnNpb24YCCABKAlIAYgBARIgChNsYXRlc3RfcmVsZWFzZV9kYXRlGAkgASgJSAKIAQESEgoKc291cmNlX3VybBgKIAEoCRIXCgpjaGVja2VkX2F0GAsgASgJSAOIAQESGQoMc3VjY2VlZGVkX2F0GAwgASgJSASIAQESFwoKbGFzdF9lcnJvchgNIAEoCUgFiAEBEjMKDm5ld2VyX3JlbGVhc2VzGA4gAygLMhsud29ybWF0aW9uLnYxLlVwZGF0ZVJlbGVhc2USIAoYbmV3ZXJfcmVsZWFzZXNfdHJ1bmNhdGVkGA8gASgIQg8KDV9idWlsZF9jb21taXRCEQoPX2xhdGVzdF92ZXJzaW9uQhYKFF9sYXRlc3RfcmVsZWFzZV9kYXRlQg0KC19jaGVja2VkX2F0Qg8KDV9zdWNjZWVkZWRfYXRCDQoLX2xhc3RfZXJyb3IiygEKFEdldENoYW5nZWxvZ1Jlc3BvbnNlEhkKEWluc3RhbGxlZF92ZXJzaW9uGAEgASgJEhkKDGJ1aWxkX2NvbW1pdBgCIAEoCUgAiAEBEjkKDGF2YWlsYWJpbGl0eRgDIAEoDjIjLndvcm1hdGlvbi52MS5DaGFuZ2Vsb2dBdmFpbGFiaWxpdHkSMAoIcmVsZWFzZXMYBCADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nUmVsZWFzZUIPCg1fYnVpbGRfY29tbWl0IvEBChBDaGFuZ2Vsb2dSZWxlYXNlEg8KB3ZlcnNpb24YASABKAkSGQoMcmVsZWFzZV9kYXRlGAIgASgJSACIAQESEgoKaXNfY3VycmVudBgDIAEoCBIOCgZ5YW5rZWQYBCABKAgSFAoHc3VtbWFyeRgFIAEoCUgBiAEBEhgKC2NvbXBhcmVfdXJsGAYgASgJSAKIAQESMAoIc2VjdGlvbnMYByADKAsyHi53b3JtYXRpb24udjEuQ2hhbmdlbG9nU2VjdGlvbkIPCg1fcmVsZWFzZV9kYXRlQgoKCF9zdW1tYXJ5Qg4KDF9jb21wYXJlX3VybCIwChBDaGFuZ2Vsb2dTZWN0aW9uEg0KBXRpdGxlGAEgASgJEg0KBWl0ZW1zGAIgAygJIrACChJBcHBlYXJhbmNlRGVmYXVsdHMSNAoMbGlnaHRfc2NoZW1lGAEgASgOMh4ud29ybWF0aW9uLnYxLkxpZ2h0Q29sb3JTY2hlbWUSMgoLZGFya19zY2hlbWUYAiABKA4yHS53b3JtYXRpb24udjEuRGFya0NvbG9yU2NoZW1lEh0KEGNvcm5lcl9yYWRpdXNfcHgYAyABKAVIAIgBARIjChZsaWdodF9jdXN0b21fc2NoZW1lX2lkGAQgASgJSAGIAQESIgoVZGFya19jdXN0b21fc2NoZW1lX2lkGAUgASgJSAKIAQFCEwoRX2Nvcm5lcl9yYWRpdXNfcHhCGQoXX2xpZ2h0X2N1c3RvbV9zY2hlbWVfaWRCGAoWX2RhcmtfY3VzdG9tX3NjaGVtZV9pZCIeChxHZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXF1ZXN0IuUBCh1HZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXNwb25zZRI3Cg5jdXN0b21fc2NoZW1lcxgEIAMoCzIfLndvcm1hdGlvbi52MS5DdXN0b21Db2xvclNjaGVtZRIyCghkZWZhdWx0cxgBIAEoCzIgLndvcm1hdGlvbi52MS5BcHBlYXJhbmNlRGVmYXVsdHMSKAoEbG9nbxgCIAEoCzIaLndvcm1hdGlvbi52MS5JbnN0YW5jZUxvZ28SLQoJZGFya19sb2dvGAMgASgLMhoud29ybWF0aW9uLnYxLkluc3RhbmNlTG9nbyJSChxTZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXF1ZXN0EjIKCGRlZmF1bHRzGAEgASgLMiAud29ybWF0aW9uLnYxLkFwcGVhcmFuY2VEZWZhdWx0cyJTCh1TZXRBcHBlYXJhbmNlRGVmYXVsdHNSZXNwb25zZRIyCghkZWZhdWx0cxgBIAEoCzIgLndvcm1hdGlvbi52MS5BcHBlYXJhbmNlRGVmYXVsdHMiLwoMSW5zdGFuY2VMb2dvEhEKCW1pbWVfdHlwZRgBIAEoCRIMCgRkYXRhGAIgASgMIpEBChZTZXRJbnN0YW5jZUxvZ29SZXF1ZXN0EhAKBnVwbG9hZBgBIAEoDEgAEicKBXJlc2V0GAIgASgLMhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5SAASMgoHdmFyaWFudBgDIAEoDjIhLndvcm1hdGlvbi52MS5JbnN0YW5jZUxvZ29WYXJpYW50QggKBmNoYW5nZSJyChdTZXRJbnN0YW5jZUxvZ29SZXNwb25zZRIoCgRsb2dvGAEgASgLMhoud29ybWF0aW9uLnYxLkluc3RhbmNlTG9nbxItCglkYXJrX2xvZ28YAiABKAsyGi53b3JtYXRpb24udjEuSW5zdGFuY2VMb2dvIhgKFkdldFN5c3RlbVN0YXR1c1JlcXVlc3QinQIKF0dldFN5c3RlbVN0YXR1c1Jlc3BvbnNlEjEKBnNlcnZlchgBIAEoCzIhLndvcm1hdGlvbi52MS5TZXJ2ZXJQcm9jZXNzU3RhdHVzEi4KCGRhdGFiYXNlGAIgASgLMhwud29ybWF0aW9uLnYxLkRhdGFiYXNlU3RhdHVzEi4KBHBvb2wYAyABKAsyIC53b3JtYXRpb24udjEuRGF0YWJhc2VQb29sU3RhdHVzEj4KDWNvbmZpZ3VyYXRpb24YBCABKAsyJy53b3JtYXRpb24udjEuU3lzdGVtQ29uZmlndXJhdGlvblN0YXR1cxIvCgVxdWV1ZRgFIAEoCzIgLndvcm1hdGlvbi52MS5RdWV1ZUJhY2tlbmRTdGF0dXMi5QEKElF1ZXVlQmFja2VuZFN0YXR1cxIVCg1xdWV1ZV9iYWNrZW5kGAEgASgJEhEKCWV2ZW50X2J1cxgCIAEoCRIXCg9leGVjdXRpb25fc3RvcmUYAyABKAkSDwoHaGVhbHRoeRgEIAEoCBIZCgxoZWFsdGhfZXJyb3IYBSABKAlIAIgBARITCgtxdWV1ZV9kZXB0aBgGIAEoAxIWCg5vdXRib3hfcGVuZGluZxgHIAEoAxIiChp3b3JrZXJzX21pc21hdGNoZWRfYmFja2VuZBgIIAEoA0IPCg1faGVhbHRoX2Vycm9yIt8BChlTeXN0ZW1Db25maWd1cmF0aW9uU3RhdHVzEigKIHNlcnZlcl9jcmVkZW50aWFsX2tleV9jb25maWd1cmVkGAEgASgIEhYKDm9ubGluZV93b3JrZXJzGAIgASgDEiYKHndvcmtlcnNfbWlzc2luZ19jcmVkZW50aWFsX2tleRgDIAEoAxIpCiF3b3JrZXJzX21pc21hdGNoZWRfY3JlZGVudGlhbF9rZXkYBCABKAMSLQold29ya2Vyc193aXRob3V0X2NyZWRlbnRpYWxfa2V5X3JlcG9ydBgFIAEoAyJqChNTZXJ2ZXJQcm9jZXNzU3RhdHVzEh4KEWNwdV91c2FnZV9wZXJjZW50GAEgASgCSACIAQESHQoVcmVzaWRlbnRfbWVtb3J5X2J5dGVzGAIgASgEQhQKEl9jcHVfdXNhZ2VfcGVyY2VudCKJAgoORGF0YWJhc2VTdGF0dXMSDAoEbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgDEhMKC2Nvbm5lY3Rpb25zGAQgASgFEh4KFmNvbW1pdHRlZF90cmFuc2FjdGlvbnMYBSABKAMSIAoYcm9sbGVkX2JhY2tfdHJhbnNhY3Rpb25zGAYgASgDEh8KEmJ1ZmZlcl9oaXRfcGVyY2VudBgHIAEoAUgAiAEBEhsKDnN0YXRzX3Jlc2V0X2F0GAggASgJSAGIAQFCFQoTX2J1ZmZlcl9oaXRfcGVyY2VudEIRCg9fc3RhdHNfcmVzZXRfYXQiYQoSRGF0YWJhc2VQb29sU3RhdHVzEhgKEG9wZW5fY29ubmVjdGlvbnMYASABKA0SGAoQaWRsZV9jb25uZWN0aW9ucxgCIAEoDRIXCg9tYXhfY29ubmVjdGlvbnMYAyABKA0iIgogTGlzdERlcGxveW1lbnRFbnZpcm9ubWVudFJlcXVlc3QiYwohTGlzdERlcGxveW1lbnRFbnZpcm9ubWVudFJlc3BvbnNlEj4KCXZhcmlhYmxlcxgBIAMoCzIrLndvcm1hdGlvbi52MS5EZXBsb3ltZW50RW52aXJvbm1lbnRWYXJpYWJsZSIUChJMaXN0V29ya2Vyc1JlcXVlc3QiSAoTTGlzdFdvcmtlcnNSZXNwb25zZRIxCgd3b3JrZXJzGAEgAygLMiAud29ybWF0aW9uLnYxLldvcmtlclJlZ2lzdHJhdGlvbiKCAwoSV29ya2VyUmVnaXN0cmF0aW9uEhMKC2luc3RhbmNlX2lkGAEgASgJEhEKCXdvcmtlcl9pZBgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEhkKDGJ1aWxkX2NvbW1pdBgEIAEoCUgAiAEBEhQKDGxhc3Rfc2Vlbl9hdBgFIAEoCRIOCgZvbmxpbmUYBiABKAgSRgoVY3JlZGVudGlhbF9rZXlfc3RhdHVzGAcgASgOMicud29ybWF0aW9uLnYxLldvcmtlckNyZWRlbnRpYWxLZXlTdGF0dXMSGgoNcXVldWVfYmFja2VuZBgIIAEoCUgBiAEBEhwKD2V4ZWN1dGlvbl9zdG9yZRgJIAEoCUgCiAEBEjkKDmJhY2tlbmRfc3RhdHVzGAogASgOMiEud29ybWF0aW9uLnYxLldvcmtlckJhY2tlbmRTdGF0dXNCDwoNX2J1aWxkX2NvbW1pdEIQCg5fcXVldWVfYmFja2VuZEISChBfZXhlY3V0aW9uX3N0b3JlIokBCh1EZXBsb3ltZW50RW52aXJvbm1lbnRWYXJpYWJsZRIMCgRuYW1lGAEgASgJEhEKCWNvbXBvbmVudBgCIAEoCRIPCgV2YWx1ZRgDIAEoCUgAEigKBm1hc2tlZBgEIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAQgwKCmNvbmZpZ3VyZWQijwQKF0N1c3RvbUNvbG9yU2NoZW1lVG9rZW5zEhIKCmJhY2tncm91bmQYASABKAkSEgoKZm9yZWdyb3VuZBgCIAEoCRIMCgRjYXJkGAMgASgJEg0KBW11dGVkGAQgASgJEhgKEG11dGVkX2ZvcmVncm91bmQYBSABKAkSDgoGYm9yZGVyGAYgASgJEhYKDmNvbnRyb2xfYm9yZGVyGAcgASgJEg8KB3ByaW1hcnkYCCABKAkSGgoScHJpbWFyeV9mb3JlZ3JvdW5kGAkgASgJEhgKEHNlY29uZGFyeV9hY2NlbnQYCiABKAkSEwoLZGVzdHJ1Y3RpdmUYCyABKAkSDwoHc3VjY2VzcxgMIAEoCRIMCgRpbmZvGA0gASgJEg8KB3dhcm5pbmcYDiABKAkSDwoHbGl0ZXJhbBgPIAEoCRIZCgxwcmltYXJ5X3RleHQYECABKAlIAIgBARIRCgRyaW5nGBEgASgJSAGIAQESFgoJc2Vjb25kYXJ5GBIgASgJSAKIAQESIQoUc2Vjb25kYXJ5X2ZvcmVncm91bmQYEyABKAlIA4gBARIXCgphcHBfaGVhZGVyGBQgASgJSASIAQFCDwoNX3ByaW1hcnlfdGV4dEIHCgVfcmluZ0IMCgpfc2Vjb25kYXJ5QhcKFV9zZWNvbmRhcnlfZm9yZWdyb3VuZEINCgtfYXBwX2hlYWRlciK5AQoRQ3VzdG9tQ29sb3JTY2hlbWUSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIrCgRtb2RlGAMgASgOMh0ud29ybWF0aW9uLnYxLkNvbG9yU2NoZW1lTW9kZRI1CgZ0b2tlbnMYBCABKAsyJS53b3JtYXRpb24udjEuQ3VzdG9tQ29sb3JTY2hlbWVUb2tlbnMSEgoKY3JlYXRlZF9hdBgFIAEoCRISCgp1cGRhdGVkX2F0GAYgASgJIpIBCh5DcmVhdGVDdXN0b21Db2xvclNjaGVtZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIrCgRtb2RlGAIgASgOMh0ud29ybWF0aW9uLnYxLkNvbG9yU2NoZW1lTW9kZRI1CgZ0b2tlbnMYAyABKAsyJS53b3JtYXRpb24udjEuQ3VzdG9tQ29sb3JTY2hlbWVUb2tlbnMiUgofQ3JlYXRlQ3VzdG9tQ29sb3JTY2hlbWVSZXNwb25zZRIvCgZzY2hlbWUYASABKAsyHy53b3JtYXRpb24udjEuQ3VzdG9tQ29sb3JTY2hlbWUicQoeVXBkYXRlQ3VzdG9tQ29sb3JTY2hlbWVSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSNQoGdG9rZW5zGAMgASgLMiUud29ybWF0aW9uLnYxLkN1c3RvbUNvbG9yU2NoZW1lVG9rZW5zIlIKH1VwZGF0ZUN1c3RvbUNvbG9yU2NoZW1lUmVzcG9uc2USLwoGc2NoZW1lGAEgASgLMh8ud29ybWF0aW9uLnYxLkN1c3RvbUNvbG9yU2NoZW1lIiwKHkRlbGV0ZUN1c3RvbUNvbG9yU2NoZW1lUmVxdWVzdBIKCgJpZBgBIAEoCSJVCh9EZWxldGVDdXN0b21Db2xvclNjaGVtZVJlc3BvbnNlEjIKCGRlZmF1bHRzGAEgASgLMiAud29ybWF0aW9uLnYxLkFwcGVhcmFuY2VEZWZhdWx0cyKbAQogR2VuZXJhdGVDdXN0b21Db2xvclNjaGVtZVJlcXVlc3QSKwoEbW9kZRgBIAEoDjIdLndvcm1hdGlvbi52MS5Db2xvclNjaGVtZU1vZGUSDgoGcHJvbXB0GAIgASgJEjoKC2Jhc2VfdG9rZW5zGAMgASgLMiUud29ybWF0aW9uLnYxLkN1c3RvbUNvbG9yU2NoZW1lVG9rZW5zIoMBCiFHZW5lcmF0ZUN1c3RvbUNvbG9yU2NoZW1lUmVzcG9uc2USFgoOc3VnZ2VzdGVkX25hbWUYASABKAkSNQoGdG9rZW5zGAIgASgLMiUud29ybWF0aW9uLnYxLkN1c3RvbUNvbG9yU2NoZW1lVG9rZW5zEg8KB3N1bW1hcnkYAyABKAkqkwIKEFVwZGF0ZUNoZWNrU3RhdGUSIgoeVVBEQVRFX0NIRUNLX1NUQVRFX1VOU1BFQ0lGSUVEEAASHwobVVBEQVRFX0NIRUNLX1NUQVRFX0RJU0FCTEVEEAESHgoaVVBEQVRFX0NIRUNLX1NUQVRFX1BFTkRJTkcQAhIhCh1VUERBVEVfQ0hFQ0tfU1RBVEVfVVBfVE9fREFURRADEicKI1VQREFURV9DSEVDS19TVEFURV9VUERBVEVfQVZBSUxBQkxFEAQSMAosVVBEQVRFX0NIRUNLX1NUQVRFX1NFQ1VSSVRZX1VQREFURV9BVkFJTEFCTEUQBRIcChhVUERBVEVfQ0hFQ0tfU1RBVEVfRVJST1IQBiqPAQoRU2VjdXJpdHlNYXRjaEtpbmQSIwofU0VDVVJJVFlfTUFUQ0hfS0lORF9VTlNQRUNJRklFRBAAEigKJFNFQ1VSSVRZX01BVENIX0tJTkRfU0VDVVJJVFlfU0VDVElPThABEisKJ1NFQ1VSSVRZX01BVENIX0tJTkRfQURWSVNPUllfT1JfS0VZV09SRBACKrEBChVDaGFuZ2Vsb2dBdmFpbGFiaWxpdHkSJgoiQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9VTlNQRUNJRklFRBAAEiQKIENIQU5HRUxPR19BVkFJTEFCSUxJVFlfQVZBSUxBQkxFEAESIgoeQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9QQVJUSUFMEAISJgoiQ0hBTkdFTE9HX0FWQUlMQUJJTElUWV9VTkFWQUlMQUJMRRADKpsCChBMaWdodENvbG9yU2NoZW1lEiIKHkxJR0hUX0NPTE9SX1NDSEVNRV9VTlNQRUNJRklFRBAAEh4KGkxJR0hUX0NPTE9SX1NDSEVNRV9ERUZBVUxUEAESJgoiTElHSFRfQ09MT1JfU0NIRU1FX1RPS1lPX05JR0hUX0RBWRACEicKI0xJR0hUX0NPTE9SX1NDSEVNRV9DQVRQUFVDQ0lOX0xBVFRFEAMSJgoiTElHSFRfQ09MT1JfU0NIRU1FX1NPTEFSSVpFRF9MSUdIVBAEEikKJUxJR0hUX0NPTE9SX1NDSEVNRV9NT0RFUk5fUFVMU0VfTElHSFQQBRIfChtMSUdIVF9DT0xPUl9TQ0hFTUVfV09STUFUSUEQBiroAgoPRGFya0NvbG9yU2NoZW1lEiEKHURBUktfQ09MT1JfU0NIRU1FX1VOU1BFQ0lGSUVEEAASHQoZREFSS19DT0xPUl9TQ0hFTUVfREVGQVVMVBABEicKI0RBUktfQ09MT1JfU0NIRU1FX1RPS1lPX05JR0hUX05JR0hUEAISJwojREFSS19DT0xPUl9TQ0hFTUVfQ0FUUFBVQ0NJTl9GUkFQUEUQAxIqCiZEQVJLX0NPTE9SX1NDSEVNRV9DQVRQUFVDQ0lOX01BQ0NISUFUTxAEEiYKIkRBUktfQ09MT1JfU0NIRU1FX0NBVFBQVUNDSU5fTU9DSEEQBRIkCiBEQVJLX0NPTE9SX1NDSEVNRV9TT0xBUklaRURfREFSSxAGEicKI0RBUktfQ09MT1JfU0NIRU1FX01PREVSTl9QVUxTRV9EQVJLEAcSHgoaREFSS19DT0xPUl9TQ0hFTUVfV09STUFUSUEQCCp9ChNJbnN0YW5jZUxvZ29WYXJpYW50EiUKIUlOU1RBTkNFX0xPR09fVkFSSUFOVF9VTlNQRUNJRklFRBAAEh8KG0lOU1RBTkNFX0xPR09fVkFSSUFOVF9MSUdIVBABEh4KGklOU1RBTkNFX0xPR09fVkFSSUFOVF9EQVJLEAIquwEKE1dvcmtlckJhY2tlbmRTdGF0dXMSJQohV09SS0VSX0JBQ0tFTkRfU1RBVFVTX1VOU1BFQ0lGSUVEEAASKAokV09SS0VSX0JBQ0tFTkRfU1RBVFVTX01BVENIRVNfU0VSVkVSEAESLQopV09SS0VSX0JBQ0tFTkRfU1RBVFVTX0RJRkZFUlNfRlJPTV9TRVJWRVIQAhIkCiBXT1JLRVJfQkFDS0VORF9TVEFUVVNfVU5SRVBPUlRFRBADKooCChlXb3JrZXJDcmVkZW50aWFsS2V5U3RhdHVzEiwKKFdPUktFUl9DUkVERU5USUFMX0tFWV9TVEFUVVNfVU5TUEVDSUZJRUQQABIoCiRXT1JLRVJfQ1JFREVOVElBTF9LRVlfU1RBVFVTX01JU1NJTkcQARIvCitXT1JLRVJfQ1JFREVOVElBTF9LRVlfU1RBVFVTX01BVENIRVNfU0VSVkVSEAISNAowV09SS0VSX0NSRURFTlRJQUxfS0VZX1NUQVRVU19ESUZGRVJTX0ZST01fU0VSVkVSEAMSLgoqV09SS0VSX0NSRURFTlRJQUxfS0VZX1NUQVRVU19OT19TRVJWRVJfS0VZEAQqbQoPQ29sb3JTY2hlbWVNb2RlEiEKHUNPTE9SX1NDSEVNRV9NT0RFX1VOU1BFQ0lGSUVEEAASGwoXQ09MT1JfU0NIRU1FX01PREVfTElHSFQQARIaChZDT0xPUl9TQ0hFTUVfTU9ERV9EQVJLEAIyggsKDVN5c3RlbVNlcnZpY2USdgoXQ3JlYXRlQ3VzdG9tQ29sb3JTY2hlbWUSLC53b3JtYXRpb24udjEuQ3JlYXRlQ3VzdG9tQ29sb3JTY2hlbWVSZXF1ZXN0Gi0ud29ybWF0aW9uLnYxLkNyZWF0ZUN1c3RvbUNvbG9yU2NoZW1lUmVzcG9uc2USdgoXVXBkYXRlQ3VzdG9tQ29sb3JTY2hlbWUSLC53b3JtYXRpb24udjEuVXBkYXRlQ3VzdG9tQ29sb3JTY2hlbWVSZXF1ZXN0Gi0ud29ybWF0aW9uLnYxLlVwZGF0ZUN1c3RvbUNvbG9yU2NoZW1lUmVzcG9uc2USdgoXRGVsZXRlQ3VzdG9tQ29sb3JTY2hlbWUSLC53b3JtYXRpb24udjEuRGVsZXRlQ3VzdG9tQ29sb3JTY2hlbWVSZXF1ZXN0Gi0ud29ybWF0aW9uLnYxLkRlbGV0ZUN1c3RvbUNvbG9yU2NoZW1lUmVzcG9uc2USfAoZR2VuZXJhdGVDdXN0b21Db2xvclNjaGVtZRIuLndvcm1hdGlvbi52MS5HZW5lcmF0ZUN1c3RvbUNvbG9yU2NoZW1lUmVxdWVzdBovLndvcm1hdGlvbi52MS5HZW5lcmF0ZUN1c3RvbUNvbG9yU2NoZW1lUmVzcG9uc2USXgoPR2V0U3lzdGVtU3RhdHVzEiQud29ybWF0aW9uLnYxLkdldFN5c3RlbVN0YXR1c1JlcXVlc3QaJS53b3JtYXRpb24udjEuR2V0U3lzdGVtU3RhdHVzUmVzcG9uc2USVQoMR2V0Q2hhbmdlbG9nEiEud29ybWF0aW9uLnYxLkdldENoYW5nZWxvZ1JlcXVlc3QaIi53b3JtYXRpb24udjEuR2V0Q2hhbmdlbG9nUmVzcG9uc2USXgoPR2V0VXBkYXRlU3RhdHVzEiQud29ybWF0aW9uLnYxLkdldFVwZGF0ZVN0YXR1c1JlcXVlc3QaJS53b3JtYXRpb24udjEuR2V0VXBkYXRlU3RhdHVzUmVzcG9uc2USXgoPQ2hlY2tGb3JVcGRhdGVzEiQud29ybWF0aW9uLnYxLkNoZWNrRm9yVXBkYXRlc1JlcXVlc3QaJS53b3JtYXRpb24udjEuR2V0VXBkYXRlU3RhdHVzUmVzcG9uc2UScAoVR2V0QXBwZWFyYW5jZURlZmF1bHRzEioud29ybWF0aW9uLnYxLkdldEFwcGVhcmFuY2VEZWZhdWx0c1JlcXVlc3QaKy53b3JtYXRpb24udjEuR2V0QXBwZWFyYW5jZURlZmF1bHRzUmVzcG9uc2UScAoVU2V0QXBwZWFyYW5jZURlZmF1bHRzEioud29ybWF0aW9uLnYxLlNldEFwcGVhcmFuY2VEZWZhdWx0c1JlcXVlc3QaKy53b3JtYXRpb24udjEuU2V0QXBwZWFyYW5jZURlZmF1bHRzUmVzcG9uc2USfAoZTGlzdERlcGxveW1lbnRFbnZpcm9ubWVudBIuLndvcm1hdGlvbi52MS5MaXN0RGVwbG95bWVudEVudmlyb25tZW50UmVxdWVzdBovLndvcm1hdGlvbi52MS5MaXN0RGVwbG95bWVudEVudmlyb25tZW50UmVzcG9uc2USUgoLTGlzdFdvcmtlcnMSIC53b3JtYXRpb24udjEuTGlzdFdvcmtlcnNSZXF1ZXN0GiEud29ybWF0aW9uLnYxLkxpc3RXb3JrZXJzUmVzcG9uc2USXgoPU2V0SW5zdGFuY2VMb2dvEiQud29ybWF0aW9uLnYxLlNldEluc3RhbmNlTG9nb1JlcXVlc3QaJS53b3JtYXRpb24udjEuU2V0SW5zdGFuY2VMb2dvUmVzcG9uc2ViBnByb3RvMw", [file_google_protobuf_empty]);
 
 /**
  * @generated from message wormation.v1.GetChangelogRequest
@@ -340,6 +340,16 @@ export type AppearanceDefaults = Message<"wormation.v1.AppearanceDefaults"> & {
    * @generated from field: optional int32 corner_radius_px = 3;
    */
   cornerRadiusPx?: number | undefined;
+
+  /**
+   * @generated from field: optional string light_custom_scheme_id = 4;
+   */
+  lightCustomSchemeId?: string | undefined;
+
+  /**
+   * @generated from field: optional string dark_custom_scheme_id = 5;
+   */
+  darkCustomSchemeId?: string | undefined;
 };
 
 /**
@@ -366,6 +376,11 @@ export const GetAppearanceDefaultsRequestSchema: GenMessage<GetAppearanceDefault
  * @generated from message wormation.v1.GetAppearanceDefaultsResponse
  */
 export type GetAppearanceDefaultsResponse = Message<"wormation.v1.GetAppearanceDefaultsResponse"> & {
+  /**
+   * @generated from field: repeated wormation.v1.CustomColorScheme custom_schemes = 4;
+   */
+  customSchemes: CustomColorScheme[];
+
   /**
    * @generated from field: wormation.v1.AppearanceDefaults defaults = 1;
    */
@@ -929,6 +944,344 @@ export const DeploymentEnvironmentVariableSchema: GenMessage<DeploymentEnvironme
   messageDesc(file_wormation_v1_system, 29);
 
 /**
+ * Every color value is a 6-digit hex color (#rrggbb).
+ *
+ * @generated from message wormation.v1.CustomColorSchemeTokens
+ */
+export type CustomColorSchemeTokens = Message<"wormation.v1.CustomColorSchemeTokens"> & {
+  /**
+   * @generated from field: string background = 1;
+   */
+  background: string;
+
+  /**
+   * @generated from field: string foreground = 2;
+   */
+  foreground: string;
+
+  /**
+   * @generated from field: string card = 3;
+   */
+  card: string;
+
+  /**
+   * @generated from field: string muted = 4;
+   */
+  muted: string;
+
+  /**
+   * @generated from field: string muted_foreground = 5;
+   */
+  mutedForeground: string;
+
+  /**
+   * @generated from field: string border = 6;
+   */
+  border: string;
+
+  /**
+   * @generated from field: string control_border = 7;
+   */
+  controlBorder: string;
+
+  /**
+   * @generated from field: string primary = 8;
+   */
+  primary: string;
+
+  /**
+   * @generated from field: string primary_foreground = 9;
+   */
+  primaryForeground: string;
+
+  /**
+   * @generated from field: string secondary_accent = 10;
+   */
+  secondaryAccent: string;
+
+  /**
+   * @generated from field: string destructive = 11;
+   */
+  destructive: string;
+
+  /**
+   * @generated from field: string success = 12;
+   */
+  success: string;
+
+  /**
+   * @generated from field: string info = 13;
+   */
+  info: string;
+
+  /**
+   * @generated from field: string warning = 14;
+   */
+  warning: string;
+
+  /**
+   * @generated from field: string literal = 15;
+   */
+  literal: string;
+
+  /**
+   * @generated from field: optional string primary_text = 16;
+   */
+  primaryText?: string | undefined;
+
+  /**
+   * @generated from field: optional string ring = 17;
+   */
+  ring?: string | undefined;
+
+  /**
+   * @generated from field: optional string secondary = 18;
+   */
+  secondary?: string | undefined;
+
+  /**
+   * @generated from field: optional string secondary_foreground = 19;
+   */
+  secondaryForeground?: string | undefined;
+
+  /**
+   * @generated from field: optional string app_header = 20;
+   */
+  appHeader?: string | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.CustomColorSchemeTokens.
+ * Use `create(CustomColorSchemeTokensSchema)` to create a new message.
+ */
+export const CustomColorSchemeTokensSchema: GenMessage<CustomColorSchemeTokens> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 30);
+
+/**
+ * @generated from message wormation.v1.CustomColorScheme
+ */
+export type CustomColorScheme = Message<"wormation.v1.CustomColorScheme"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: wormation.v1.ColorSchemeMode mode = 3;
+   */
+  mode: ColorSchemeMode;
+
+  /**
+   * @generated from field: wormation.v1.CustomColorSchemeTokens tokens = 4;
+   */
+  tokens?: CustomColorSchemeTokens | undefined;
+
+  /**
+   * RFC 3339 timestamps.
+   *
+   * @generated from field: string created_at = 5;
+   */
+  createdAt: string;
+
+  /**
+   * @generated from field: string updated_at = 6;
+   */
+  updatedAt: string;
+};
+
+/**
+ * Describes the message wormation.v1.CustomColorScheme.
+ * Use `create(CustomColorSchemeSchema)` to create a new message.
+ */
+export const CustomColorSchemeSchema: GenMessage<CustomColorScheme> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 31);
+
+/**
+ * @generated from message wormation.v1.CreateCustomColorSchemeRequest
+ */
+export type CreateCustomColorSchemeRequest = Message<"wormation.v1.CreateCustomColorSchemeRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: wormation.v1.ColorSchemeMode mode = 2;
+   */
+  mode: ColorSchemeMode;
+
+  /**
+   * @generated from field: wormation.v1.CustomColorSchemeTokens tokens = 3;
+   */
+  tokens?: CustomColorSchemeTokens | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.CreateCustomColorSchemeRequest.
+ * Use `create(CreateCustomColorSchemeRequestSchema)` to create a new message.
+ */
+export const CreateCustomColorSchemeRequestSchema: GenMessage<CreateCustomColorSchemeRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 32);
+
+/**
+ * @generated from message wormation.v1.CreateCustomColorSchemeResponse
+ */
+export type CreateCustomColorSchemeResponse = Message<"wormation.v1.CreateCustomColorSchemeResponse"> & {
+  /**
+   * @generated from field: wormation.v1.CustomColorScheme scheme = 1;
+   */
+  scheme?: CustomColorScheme | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.CreateCustomColorSchemeResponse.
+ * Use `create(CreateCustomColorSchemeResponseSchema)` to create a new message.
+ */
+export const CreateCustomColorSchemeResponseSchema: GenMessage<CreateCustomColorSchemeResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 33);
+
+/**
+ * @generated from message wormation.v1.UpdateCustomColorSchemeRequest
+ */
+export type UpdateCustomColorSchemeRequest = Message<"wormation.v1.UpdateCustomColorSchemeRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: wormation.v1.CustomColorSchemeTokens tokens = 3;
+   */
+  tokens?: CustomColorSchemeTokens | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.UpdateCustomColorSchemeRequest.
+ * Use `create(UpdateCustomColorSchemeRequestSchema)` to create a new message.
+ */
+export const UpdateCustomColorSchemeRequestSchema: GenMessage<UpdateCustomColorSchemeRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 34);
+
+/**
+ * @generated from message wormation.v1.UpdateCustomColorSchemeResponse
+ */
+export type UpdateCustomColorSchemeResponse = Message<"wormation.v1.UpdateCustomColorSchemeResponse"> & {
+  /**
+   * @generated from field: wormation.v1.CustomColorScheme scheme = 1;
+   */
+  scheme?: CustomColorScheme | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.UpdateCustomColorSchemeResponse.
+ * Use `create(UpdateCustomColorSchemeResponseSchema)` to create a new message.
+ */
+export const UpdateCustomColorSchemeResponseSchema: GenMessage<UpdateCustomColorSchemeResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 35);
+
+/**
+ * @generated from message wormation.v1.DeleteCustomColorSchemeRequest
+ */
+export type DeleteCustomColorSchemeRequest = Message<"wormation.v1.DeleteCustomColorSchemeRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message wormation.v1.DeleteCustomColorSchemeRequest.
+ * Use `create(DeleteCustomColorSchemeRequestSchema)` to create a new message.
+ */
+export const DeleteCustomColorSchemeRequestSchema: GenMessage<DeleteCustomColorSchemeRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 36);
+
+/**
+ * @generated from message wormation.v1.DeleteCustomColorSchemeResponse
+ */
+export type DeleteCustomColorSchemeResponse = Message<"wormation.v1.DeleteCustomColorSchemeResponse"> & {
+  /**
+   * @generated from field: wormation.v1.AppearanceDefaults defaults = 1;
+   */
+  defaults?: AppearanceDefaults | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.DeleteCustomColorSchemeResponse.
+ * Use `create(DeleteCustomColorSchemeResponseSchema)` to create a new message.
+ */
+export const DeleteCustomColorSchemeResponseSchema: GenMessage<DeleteCustomColorSchemeResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 37);
+
+/**
+ * @generated from message wormation.v1.GenerateCustomColorSchemeRequest
+ */
+export type GenerateCustomColorSchemeRequest = Message<"wormation.v1.GenerateCustomColorSchemeRequest"> & {
+  /**
+   * @generated from field: wormation.v1.ColorSchemeMode mode = 1;
+   */
+  mode: ColorSchemeMode;
+
+  /**
+   * Natural-language description of the desired palette (1–1000 characters).
+   *
+   * @generated from field: string prompt = 2;
+   */
+  prompt: string;
+
+  /**
+   * Optional current draft tokens when refining an existing palette.
+   *
+   * @generated from field: wormation.v1.CustomColorSchemeTokens base_tokens = 3;
+   */
+  baseTokens?: CustomColorSchemeTokens | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.GenerateCustomColorSchemeRequest.
+ * Use `create(GenerateCustomColorSchemeRequestSchema)` to create a new message.
+ */
+export const GenerateCustomColorSchemeRequestSchema: GenMessage<GenerateCustomColorSchemeRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 38);
+
+/**
+ * @generated from message wormation.v1.GenerateCustomColorSchemeResponse
+ */
+export type GenerateCustomColorSchemeResponse = Message<"wormation.v1.GenerateCustomColorSchemeResponse"> & {
+  /**
+   * @generated from field: string suggested_name = 1;
+   */
+  suggestedName: string;
+
+  /**
+   * @generated from field: wormation.v1.CustomColorSchemeTokens tokens = 2;
+   */
+  tokens?: CustomColorSchemeTokens | undefined;
+
+  /**
+   * @generated from field: string summary = 3;
+   */
+  summary: string;
+};
+
+/**
+ * Describes the message wormation.v1.GenerateCustomColorSchemeResponse.
+ * Use `create(GenerateCustomColorSchemeResponseSchema)` to create a new message.
+ */
+export const GenerateCustomColorSchemeResponseSchema: GenMessage<GenerateCustomColorSchemeResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_system, 39);
+
+/**
  * @generated from enum wormation.v1.UpdateCheckState
  */
 export enum UpdateCheckState {
@@ -1231,11 +1584,69 @@ export const WorkerCredentialKeyStatusSchema: GenEnum<WorkerCredentialKeyStatus>
   enumDesc(file_wormation_v1_system, 7);
 
 /**
+ * @generated from enum wormation.v1.ColorSchemeMode
+ */
+export enum ColorSchemeMode {
+  /**
+   * @generated from enum value: COLOR_SCHEME_MODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: COLOR_SCHEME_MODE_LIGHT = 1;
+   */
+  LIGHT = 1,
+
+  /**
+   * @generated from enum value: COLOR_SCHEME_MODE_DARK = 2;
+   */
+  DARK = 2,
+}
+
+/**
+ * Describes the enum wormation.v1.ColorSchemeMode.
+ */
+export const ColorSchemeModeSchema: GenEnum<ColorSchemeMode> = /*@__PURE__*/
+  enumDesc(file_wormation_v1_system, 8);
+
+/**
  * Installation diagnostics and appearance settings.
  *
  * @generated from service wormation.v1.SystemService
  */
 export const SystemService: GenService<{
+  /**
+   * @generated from rpc wormation.v1.SystemService.CreateCustomColorScheme
+   */
+  createCustomColorScheme: {
+    methodKind: "unary";
+    input: typeof CreateCustomColorSchemeRequestSchema;
+    output: typeof CreateCustomColorSchemeResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.SystemService.UpdateCustomColorScheme
+   */
+  updateCustomColorScheme: {
+    methodKind: "unary";
+    input: typeof UpdateCustomColorSchemeRequestSchema;
+    output: typeof UpdateCustomColorSchemeResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.SystemService.DeleteCustomColorScheme
+   */
+  deleteCustomColorScheme: {
+    methodKind: "unary";
+    input: typeof DeleteCustomColorSchemeRequestSchema;
+    output: typeof DeleteCustomColorSchemeResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.SystemService.GenerateCustomColorScheme
+   */
+  generateCustomColorScheme: {
+    methodKind: "unary";
+    input: typeof GenerateCustomColorSchemeRequestSchema;
+    output: typeof GenerateCustomColorSchemeResponseSchema;
+  },
   /**
    * Requires an installation administrator session.
    *

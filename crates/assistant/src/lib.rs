@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+pub mod color_scheme;
 use wormation_ai::{Chat, ChatModel, Message, Usage};
 use wormation_app::flows::{self, Patch};
 use wormation_engine::FlowDefinition;

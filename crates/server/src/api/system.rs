@@ -1,5 +1,6 @@
 mod environment;
 pub(super) mod logo;
+mod schemes;
 
 use std::time::Duration;
 
@@ -156,19 +157,89 @@ impl SystemService for SystemApi {
         _req: Request<pb::GetAppearanceDefaultsRequest>,
     ) -> Result<Response<pb::GetAppearanceDefaultsResponse>, Status> {
         let settings = appearance::defaults(&self.pool).await.map_err(db_err)?;
-        let defaults = pb::AppearanceDefaults {
-            light_scheme: light_scheme(settings.light_scheme)
-                .unwrap_or(pb::LightColorScheme::Default) as i32,
-            dark_scheme: dark_scheme(settings.dark_scheme).unwrap_or(pb::DarkColorScheme::Default)
-                as i32,
-            corner_radius_px: Some(settings.corner_radius_px),
-        };
+        let rows = appearance::list_custom_schemes(&self.pool)
+            .await
+            .map_err(db_err)?;
+        let mut defaults = schemes::defaults(&settings);
+        if !rows.iter().any(|r| {
+            Some(r.id) == settings.light_custom_scheme_id
+                && r.mode == appearance::ColorSchemeMode::Light
+        }) {
+            defaults.light_custom_scheme_id = None;
+        }
+        if !rows.iter().any(|r| {
+            Some(r.id) == settings.dark_custom_scheme_id
+                && r.mode == appearance::ColorSchemeMode::Dark
+        }) {
+            defaults.dark_custom_scheme_id = None;
+        }
         let logos = settings.into_logos();
         Ok(Response::new(pb::GetAppearanceDefaultsResponse {
+            custom_schemes: rows.into_iter().map(schemes::scheme).collect(),
             defaults: Some(defaults),
             logo: logos.light.map(logo::to_proto),
             dark_logo: logos.dark.map(logo::to_proto),
         }))
+    }
+
+    async fn create_custom_color_scheme(
+        &self,
+        req: Request<pb::CreateCustomColorSchemeRequest>,
+    ) -> Result<Response<pb::CreateCustomColorSchemeResponse>, Status> {
+        schemes::admin(&req)?;
+        let r = req.into_inner();
+        let row = appearance::create_custom_scheme(
+            &self.pool,
+            schemes::name(&r.name)?,
+            schemes::mode(r.mode)?,
+            schemes::required(r.tokens)?,
+        )
+        .await
+        .map_err(schemes::error)?;
+        Ok(Response::new(pb::CreateCustomColorSchemeResponse {
+            scheme: Some(schemes::scheme(row)),
+        }))
+    }
+
+    async fn update_custom_color_scheme(
+        &self,
+        req: Request<pb::UpdateCustomColorSchemeRequest>,
+    ) -> Result<Response<pb::UpdateCustomColorSchemeResponse>, Status> {
+        schemes::admin(&req)?;
+        let r = req.into_inner();
+        let row = appearance::update_custom_scheme(
+            &self.pool,
+            schemes::id(&r.id)?,
+            schemes::name(&r.name)?,
+            schemes::required(r.tokens)?,
+        )
+        .await
+        .map_err(schemes::error)?
+        .ok_or_else(|| Status::not_found("scheme not found"))?;
+        Ok(Response::new(pb::UpdateCustomColorSchemeResponse {
+            scheme: Some(schemes::scheme(row)),
+        }))
+    }
+
+    async fn delete_custom_color_scheme(
+        &self,
+        req: Request<pb::DeleteCustomColorSchemeRequest>,
+    ) -> Result<Response<pb::DeleteCustomColorSchemeResponse>, Status> {
+        schemes::admin(&req)?;
+        let row = appearance::delete_custom_scheme(&self.pool, schemes::id(&req.get_ref().id)?)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| Status::not_found("scheme not found"))?;
+        Ok(Response::new(pb::DeleteCustomColorSchemeResponse {
+            defaults: Some(schemes::defaults(&row)),
+        }))
+    }
+
+    async fn generate_custom_color_scheme(
+        &self,
+        req: Request<pb::GenerateCustomColorSchemeRequest>,
+    ) -> Result<Response<pb::GenerateCustomColorSchemeResponse>, Status> {
+        schemes::generate(self, req).await.map(Response::new)
     }
 
     async fn set_appearance_defaults(
@@ -184,6 +255,22 @@ impl SystemService for SystemApi {
             .into_inner()
             .defaults
             .ok_or_else(|| Status::invalid_argument("appearance defaults are required"))?;
+        let light = defaults
+            .light_custom_scheme_id
+            .as_deref()
+            .map(schemes::id)
+            .transpose()?;
+        let dark = defaults
+            .dark_custom_scheme_id
+            .as_deref()
+            .map(schemes::id)
+            .transpose()?;
+        if light.is_some() {
+            defaults.light_scheme = pb::LightColorScheme::Default as i32;
+        }
+        if dark.is_some() {
+            defaults.dark_scheme = pb::DarkColorScheme::Default as i32;
+        }
         light_scheme(defaults.light_scheme)
             .ok_or_else(|| Status::invalid_argument("select a valid light color scheme"))?;
         dark_scheme(defaults.dark_scheme)
@@ -196,9 +283,11 @@ impl SystemService for SystemApi {
             defaults.light_scheme,
             defaults.dark_scheme,
             defaults.corner_radius_px,
+            light,
+            dark,
         )
         .await
-        .map_err(db_err)?;
+        .map_err(schemes::error)?;
         defaults.corner_radius_px = Some(radius);
         Ok(Response::new(pb::SetAppearanceDefaultsResponse {
             defaults: Some(defaults),

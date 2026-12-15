@@ -108,7 +108,8 @@ pub async fn suggest(
         assistant::Submit {
             tenant,
             user,
-            flow,
+            flow: Some(flow),
+            kind: assistant::JobKind::Flow,
             credential,
             model: &settings.model,
             include_run_data: settings.include_run_data,
@@ -131,7 +132,7 @@ pub async fn suggest(
             let status = assistant::status(pool, tenant, user, job)
                 .await?
                 .ok_or(Error::NotFound("assistant job"))?;
-            if status.flow_id != flow || status.draft_hash != hash.as_slice() {
+            if status.flow_id != Some(flow) || status.draft_hash != hash.as_slice() {
                 return Err(Error::Conflict("stale assistant job"));
             }
             match status.status.as_str() {

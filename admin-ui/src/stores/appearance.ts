@@ -4,8 +4,9 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { systemClient } from '@/api/client'
 import { appearanceStorageKey, cornerRadius, parsePreferences, radiusRem, resolveAppearance, type CornerRadius, type Preferences } from '@/appearance/preferences'
-import { platformSchemes, type PlatformSchemes } from '@/appearance/schemes'
-import type { AppearanceDefaults, InstanceLogo } from '@/gen/wormation/v1/system_pb'
+import { catalog, platformSchemes, type PlatformSchemes } from '@/appearance/schemes'
+import { buildCustomSchemesCss, syncCustomSchemesStyleSheet, validScheme, type SchemePreview } from '@/appearance/customSchemes'
+import type { AppearanceDefaults, CustomColorScheme, InstanceLogo } from '@/gen/wormation/v1/system_pb'
 
 const defaultRadius = 6
 
@@ -13,6 +14,23 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   const prefersDark = ref(media.matches)
   const preferences = ref<Preferences>(readPreferences())
+  const customSchemes = ref<CustomColorScheme[]>([])
+  const preview = ref<SchemePreview | null>(null)
+  const lightSchemes = computed(() => catalog('light', customSchemes.value))
+  const darkSchemes = computed(() => catalog('dark', customSchemes.value))
+  function setPreview(next: SchemePreview | null) { preview.value = next }
+  function upsertCustomScheme(next: CustomColorScheme) {
+    if (!validScheme(next)) throw new Error('Invalid color scheme.')
+    customSchemes.value = [...customSchemes.value.filter(s => s.id !== next.id), next]
+      .sort((a, b) => a.mode - b.mode || a.name.localeCompare(b.name))
+    for (const mode of ['light', 'dark'] as const) {
+      if (defaults.value[mode].customId === next.id) defaults.value[mode].label = next.name
+    }
+  }
+  function removeCustomScheme(id: string, next: AppearanceDefaults) {
+    customSchemes.value = customSchemes.value.filter(s => s.id !== id)
+    setDefaults(next)
+  }
   const defaults = ref<PlatformSchemes & { radius: CornerRadius }>({ ...platformSchemes(), radius: defaultRadius })
   const lightLogoSrc = ref<string>()
   const darkLogoSrc = ref<string>()
@@ -23,16 +41,17 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const resolved = computed(() => {
     const active = personalPreview.value ?? platformPreview.value ?? preferences.value
     return {
-      ...resolveAppearance(active, defaults.value, prefersDark.value),
+      ...resolveAppearance(active, defaults.value, prefersDark.value, lightSchemes.value, darkSchemes.value),
       radius: active.radius ?? defaults.value.radius,
     }
   })
-  const logoSrc = computed(() => resolved.value.mode === 'dark' ? darkLogoSrc.value : lightLogoSrc.value)
+  const logoSrc = computed(() => (preview.value?.mode ?? resolved.value.mode) === 'dark' ? darkLogoSrc.value : lightLogoSrc.value)
 
-  watch(resolved, ({ mode, scheme, radius }) => {
+  watch([customSchemes, preview, resolved], ([schemes, draft, { mode, scheme, radius }]) => {
+    syncCustomSchemesStyleSheet(buildCustomSchemesCss(schemes, draft))
     const root = document.documentElement
-    root.classList.toggle('dark', mode === 'dark')
-    root.dataset.scheme = scheme.id
+    root.classList.toggle('dark', (draft?.mode ?? mode) === 'dark')
+    root.dataset.scheme = draft ? 'custom-preview' : scheme.id
     root.style.setProperty('--radius', radiusRem(radius))
     const color = getComputedStyle(root).getPropertyValue('--theme-color').trim()
     if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color)
@@ -70,7 +89,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
 
   function setDefaults(next: AppearanceDefaults) {
     defaults.value = {
-      ...platformSchemes(next.lightScheme, next.darkScheme),
+      ...platformSchemes(next.lightScheme, next.darkScheme, customSchemes.value, next.lightCustomSchemeId, next.darkCustomSchemeId),
       radius: cornerRadius(next.cornerRadiusPx) ?? defaultRadius,
     }
   }
@@ -90,6 +109,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   async function loadDefaults() {
     const result = await systemClient.getAppearanceDefaults({}, { timeoutMs: 2000 })
     if (!result.defaults) throw new Error('The server did not return appearance defaults.')
+    customSchemes.value = (result.customSchemes ?? []).filter(validScheme)
     setDefaults(result.defaults)
     setLogos(result.logo, result.darkLogo)
   }
@@ -97,6 +117,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   return {
     preferences, defaults, platformPreview, personalPreview, resolved, setPreferences, loadDefaults, setDefaults, setLogos,
     lightLogoSrc, darkLogoSrc, logoSrc, hasCustomLogo,
+    customSchemes, preview, lightSchemes, darkSchemes, setPreview, upsertCustomScheme, removeCustomScheme,
   }
 })
 

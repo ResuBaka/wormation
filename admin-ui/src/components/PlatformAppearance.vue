@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, watchEffect } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watch, watchEffect } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, systemClient } from '@/api/client'
 import { radiusRem, type CornerRadius } from '@/appearance/preferences'
-import { darkSchemes, lightSchemes } from '@/appearance/schemes'
 import CornerRadiusSelect from '@/components/CornerRadiusSelect.vue'
+import CustomColorSchemes from './CustomColorSchemes.vue'
 import InstanceLogoSettings from '@/components/InstanceLogoSettings.vue'
 import SchemeSelect from '@/components/SchemeSelect.vue'
 import { Button } from '@/components/ui/button'
@@ -32,7 +32,7 @@ watchEffect(() => {
 })
 
 function selectScheme(mode: 'light' | 'dark', value: string | undefined) {
-  const schemes = mode === 'light' ? lightSchemes : darkSchemes
+  const schemes = mode === 'light' ? appearance.lightSchemes : appearance.darkSchemes
   const scheme = schemes.find(({ id }) => id === value)
   if (!scheme) return
   draft.value = { ...draft.value, [mode]: scheme }
@@ -77,8 +77,10 @@ async function save() {
   try {
     const result = await systemClient.setAppearanceDefaults({
       defaults: {
-        lightScheme: draft.value.light.code,
-        darkScheme: draft.value.dark.code,
+        lightScheme: draft.value.light.code ?? 1,
+        lightCustomSchemeId: draft.value.light.customId,
+        darkScheme: draft.value.dark.code ?? 1,
+        darkCustomSchemeId: draft.value.dark.customId,
         cornerRadiusPx: draft.value.radius,
       },
     })
@@ -93,11 +95,12 @@ async function save() {
   }
 }
 
+watch(() => appearance.defaults, reset)
 onMounted(load)
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg border">
+  <div class="overflow-clip rounded-lg border">
     <div
       v-if="loading"
       class="p-4 text-sm text-muted-foreground"
@@ -144,14 +147,14 @@ onMounted(load)
         <SchemeSelect
           :model-value="draft.light.id"
           label="Default light scheme"
-          :schemes="lightSchemes"
+          :schemes="appearance.lightSchemes"
           :disabled="saving"
           @update:model-value="selectScheme('light', $event)"
         />
         <SchemeSelect
           :model-value="draft.dark.id"
           label="Default dark scheme"
-          :schemes="darkSchemes"
+          :schemes="appearance.darkSchemes"
           :disabled="saving"
           @update:model-value="selectScheme('dark', $event)"
         />
@@ -194,6 +197,7 @@ onMounted(load)
         </span>
       </div>
     </form>
+    <CustomColorSchemes v-if="!loading && !loadError" />
     <InstanceLogoSettings
       v-if="!loading && !loadError"
       :schemes="draft"

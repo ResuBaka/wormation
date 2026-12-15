@@ -38,6 +38,53 @@ async function openAppearance(page: Page) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
+test('custom schemes preview, persist publicly and revert on deletion', async ({ page, browser, baseURL }) => {
+  await openAppearance(page)
+  const root = page.locator('html')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('New color scheme').click()
+  await expect(page.getByText('Generate with AI')).toHaveCount(0)
+  await page.getByLabel('Preview on whole app').check()
+  await expect(root).toHaveAttribute('data-scheme', 'custom-preview')
+  await button('Cancel').click()
+  await expect(root).not.toHaveAttribute('data-scheme', 'custom-preview')
+  for (const mode of ['light', 'dark']) {
+    await button('New color scheme').click()
+    if (mode === 'dark') await page.getByText('Dark', { exact: true }).last().click()
+    await page.getByLabel('Scheme name').fill(`Mint ${mode}`)
+    await page.getByLabel('Primary accent', { exact: true }).fill('#008855')
+    await page.getByLabel('Background', { exact: true }).fill(mode === 'light' ? '#fffaff' : '#121212')
+    await button('Save scheme').click()
+    await expect(page.getByText(`Mint ${mode}`, { exact: true })).toBeVisible()
+  }
+  for (const mode of ['light', 'dark']) {
+    await page.getByRole('combobox', { name: `Default ${mode} scheme` }).click()
+    await expect(page.getByText('Built-in', { exact: true })).toBeVisible()
+    await page.getByRole('option', { name: `Mint ${mode}` }).click()
+  }
+  await button('Save platform defaults').click()
+  await expect(page.getByText('Platform default', { exact: true })).toHaveCount(2)
+  await expect(page.locator('fieldset [data-scheme]').first()).toHaveCSS('--background', '#fffaff')
+  await expect(page.locator('fieldset [data-scheme]').last()).toHaveCSS('--background', '#121212')
+  const visitor = await browser.newPage({ baseURL, colorScheme: 'light' })
+  await visitor.goto('/')
+  await expect(visitor.locator('html')).toHaveAttribute('data-scheme', /^custom-/)
+  await expect(visitor.locator('html')).toHaveCSS('--background', '#fffaff')
+  await expect(visitor.locator('html')).toHaveCSS('--primary', '#008855')
+  await visitor.close()
+  await button('Edit').first().click()
+  await page.getByLabel('Primary accent', { exact: true }).fill('#008844')
+  await button('Save scheme').click()
+  await expect(root).toHaveCSS('--primary', '#008844')
+  for (const mode of ['light', 'dark']) {
+    await button('Delete').first().click()
+    await expect(page.getByText(`The ${mode} platform default will revert to Default for everyone.`)).toBeVisible()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+    await expect(page.getByText(`Mint ${mode}`, { exact: true })).toHaveCount(0)
+  }
+  await expect(root).toHaveAttribute('data-scheme', 'default-light')
+})
+
 test('platform scheme previews are temporary and respect personal settings on exit', async ({ page }) => {
   const preferences = JSON.stringify({ mode: 'light', lightScheme: 'solarized-light' })
   await page.addInitScript(value => localStorage.setItem('rustmation.appearance', value), preferences)

@@ -8,12 +8,14 @@ import { AuthService } from '../src/gen/wormation/v1/auth_pb'
 import { CredentialService } from '../src/gen/wormation/v1/credential_pb'
 import { FlowService } from '../src/gen/wormation/v1/flow_pb'
 import { TeamService } from '../src/gen/wormation/v1/team_pb'
+import { ColorSchemeMode, SystemService } from '../src/gen/wormation/v1/system_pb'
 
 import { releaseTestTenants } from './tenant-fixture'
 
 releaseTestTenants('assistant-settings')
 
-test('configure the tenant assistant, use the chosen model, and disable it', async ({ page, baseURL }) => {
+test('configure the tenant assistant, use the chosen model, and disable it', async ({ page, browser, baseURL }) => {
+  test.setTimeout(60000)
   if (!baseURL) throw new Error('Missing test base URL')
   const provider = createServer(async (request, response) => {
     if (request.method === 'GET' && request.url === '/v1/models') {
@@ -30,7 +32,18 @@ test('configure the tenant assistant, use the chosen model, and disable it', asy
       return
     }
     response.writeHead(200, { 'Content-Type': 'application/json' })
-    response.end(JSON.stringify({ choices: [{ message: { content: '{"answer":"Budget model reply"}' } }] }))
+    const palette = {
+      name: 'Forest', summary: 'Emerald buttons',
+      tokens: {
+        background: '#ffffff', foreground: '#111111', muted: '#eeeeee', card: '#ffffff',
+        muted_foreground: '#555555', border: '#cccccc', primary: '#006644', primary_foreground: '#ffffff',
+        secondary_accent: '#007755', control_border: '#999999', literal: '#441144',
+        success: '#005511', info: '#223355', warning: '#663300', destructive: '#cc0011',
+      },
+    }
+    const content = raw.includes('broken palette') ? '{"tokens":{}}'
+      : raw.includes('Forest palette') ? JSON.stringify(palette) : '{"answer":"Budget model reply"}'
+    response.end(JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 8, completion_tokens: 4 } }))
   })
   await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve))
   try {
@@ -104,12 +117,51 @@ test('configure the tenant assistant, use the chosen model, and disable it', asy
     await page.getByRole('button', { name: 'Ask assistant' }).click()
     await expect(page.getByText('Budget model reply')).toBeVisible()
 
+    const system = createClient(SystemService, transport)
+    const generate = { mode: ColorSchemeMode.LIGHT, prompt: 'Forest palette' }
+    await expect(system.generateCustomColorScheme(generate, editorCaller)).rejects.toMatchObject({ code: Code.PermissionDenied })
+    await page.goto('/admin/settings/appearance')
+    await page.getByRole('button', { name: 'Generate with AI' }).click()
+    const prompt = page.getByLabel('Palette description')
+    await prompt.fill(generate.prompt)
+    const submit = page.getByRole('button', { name: 'Generate', exact: true })
+    await submit.click()
+    await expect(page.getByLabel('Scheme name')).toHaveValue('Forest')
+    await expect(page.getByText('WCAG AA contrast')).toBeVisible()
+    await expect(page.locator('[data-scheme="draft"]')).toHaveCSS('--primary', '#006644')
+    expect((await system.getAppearanceDefaults({})).customSchemes).toHaveLength(0)
+    await prompt.fill('broken palette')
+    await submit.click()
+    await expect(page.getByText(/palette generation failed/)).toBeVisible()
+    const primary = page.getByLabel('Primary accent', { exact: true })
+    await expect(primary).toHaveValue('#006644')
+    await primary.fill('#007755')
+    await page.getByRole('button', { name: 'Save scheme' }).click()
+    await expect(page.getByText('Forest', { exact: true })).toBeVisible()
+    const [saved] = (await system.getAppearanceDefaults({})).customSchemes
+    expect(saved?.tokens?.primary).toBe('#007755')
+    const member = await browser.newPage({ baseURL, colorScheme: 'light' })
+    await member.goto(flowUrl)
+    await member.getByLabel('Email', { exact: true }).fill(editorEmail)
+    await member.getByLabel('Password', { exact: true }).fill(account.password)
+    await member.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await member.getByRole('button', { name: 'Account menu' }).click()
+    await member.getByRole('menuitem', { name: 'Appearance', exact: true }).click()
+    await member.getByRole('combobox', { name: 'Light scheme' }).click()
+    await member.getByRole('option', { name: 'Forest', exact: true }).click()
+    await member.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await member.reload()
+    await expect(member.locator('.vue-flow').first()).toHaveCSS('--primary', '#007755')
+    await member.close()
+    await system.deleteCustomColorScheme({ id: saved?.id }, caller)
+
     await page.goto('/admin/settings/flow-assistant')
     await expect(toggle).toBeChecked()
     await toggle.click()
     await save.click()
     await expect(page.getByText('Flow assistant settings saved')).toBeVisible()
     const result = assistant.chat({ draft: flow, prompt: 'Help me edit this flow', purpose: AssistantPurpose.EDIT }, caller)
+    await expect(system.generateCustomColorScheme(generate, caller)).rejects.toMatchObject({ code: Code.FailedPrecondition })
     await expect(result[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: Code.FailedPrecondition })
     await page.goto(flowUrl)
     await expect(page.getByRole('textbox', { name: 'Flow name' })).toHaveValue(flow.name)

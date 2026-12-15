@@ -73,22 +73,30 @@ async fn execute(
     if !network.allows(client.base_url()) {
         return Err("assistant provider is blocked by the network policy".into());
     }
-    let mut result = wormation_assistant::request(&client, model, job.prompt.clone())
-        .await
-        .map_err(|error| error.to_string())?;
-    if !job.allow_patch {
-        result.reply.operations.clear();
-    }
-    let value =
-        serde_json::to_value(&result).map_err(|_| "could not encode the assistant result")?;
-    if jobs::complete(resolver.pool, job, &value, &result.usage)
+    let (value, usage) = match job.kind {
+        jobs::JobKind::Flow => {
+            let mut result = wormation_assistant::request(&client, model, job.prompt.clone())
+                .await
+                .map_err(|e| e.to_string())?;
+            if !job.allow_patch {
+                result.reply.operations.clear();
+            }
+            (serde_json::to_value(&result), result.usage)
+        }
+        jobs::JobKind::ColorScheme => {
+            let result =
+                wormation_assistant::color_scheme::generate(&client, model, job.prompt.clone())
+                    .await
+                    .map_err(|e| e.to_string())?;
+            (serde_json::to_value(&result), result.usage)
+        }
+    };
+    let value = value.map_err(|_| "could not encode the assistant result")?;
+    if jobs::complete(resolver.pool, job, &value, &usage)
         .await
         .map_err(|_| "could not record the assistant result")?
     {
-        wormation_observability::metrics::ai_usage(
-            result.usage.input_tokens,
-            result.usage.output_tokens,
-        );
+        wormation_observability::metrics::ai_usage(usage.input_tokens, usage.output_tokens);
     }
     Ok(())
 }

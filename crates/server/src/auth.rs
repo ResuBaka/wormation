@@ -49,6 +49,10 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.SystemService/ListDeploymentEnvironment"
         | "/wormation.v1.SystemService/ListWorkers"
         | "/wormation.v1.SystemService/SetAppearanceDefaults"
+        | "/wormation.v1.SystemService/CreateCustomColorScheme"
+        | "/wormation.v1.SystemService/UpdateCustomColorScheme"
+        | "/wormation.v1.SystemService/DeleteCustomColorScheme"
+        | "/wormation.v1.SystemService/GenerateCustomColorScheme"
         | "/wormation.v1.SystemService/SetInstanceLogo" => installation_admin(principal),
         "/wormation.v1.TeamService/ListTenantIconChoices" => {
             installation_admin(principal) || session && scoped(Scope::Admin)
@@ -539,6 +543,10 @@ mod tests {
             "/wormation.v1.SystemService/ListDeploymentEnvironment",
             "/wormation.v1.SystemService/ListWorkers",
             "/wormation.v1.SystemService/SetAppearanceDefaults",
+            "/wormation.v1.SystemService/CreateCustomColorScheme",
+            "/wormation.v1.SystemService/UpdateCustomColorScheme",
+            "/wormation.v1.SystemService/DeleteCustomColorScheme",
+            "/wormation.v1.SystemService/GenerateCustomColorScheme",
             "/wormation.v1.SystemService/SetInstanceLogo",
         ];
         let mut principal = Principal {

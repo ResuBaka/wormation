@@ -42,10 +42,18 @@ pub async fn save_settings(pool: &PgPool, tenant: Uuid, settings: &Settings) -> 
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum JobKind {
+    Flow,
+    ColorScheme,
+}
+
 pub struct Submit<'a> {
     pub tenant: Uuid,
     pub user: Uuid,
-    pub flow: Uuid,
+    pub flow: Option<Uuid>,
+    pub kind: JobKind,
     pub credential: Uuid,
     pub model: &'a str,
     pub include_run_data: bool,
@@ -84,12 +92,12 @@ pub async fn submit(pool: &PgPool, input: Submit<'_>) -> Result<Submission> {
         return Ok(Submission::SettingsChanged);
     }
     let id = sqlx::query_scalar(
-        "INSERT INTO assistant_jobs (tenant_id, user_id, flow_id, credential_id, model, draft_hash, prompt, allow_patch)
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8
+        "INSERT INTO assistant_jobs (tenant_id, user_id, flow_id, credential_id, model, draft_hash, prompt, allow_patch,kind)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8,$9
          WHERE (SELECT count(*) FROM assistant_jobs WHERE tenant_id = $1 AND status IN ('queued', 'running')) < 4
          RETURNING id",
     ).bind(input.tenant).bind(input.user).bind(input.flow).bind(input.credential)
-    .bind(input.model).bind(input.draft_hash).bind(input.prompt).bind(input.allow_patch)
+    .bind(input.model).bind(input.draft_hash).bind(input.prompt).bind(input.allow_patch).bind(input.kind)
     .fetch_optional(&mut *tx).await?;
     tx.commit().await?;
     Ok(id.map_or(Submission::AtCapacity, Submission::Queued))
@@ -97,6 +105,7 @@ pub async fn submit(pool: &PgPool, input: Submit<'_>) -> Result<Submission> {
 
 #[derive(sqlx::FromRow)]
 pub struct Job {
+    pub kind: JobKind,
     pub id: Uuid,
     pub tenant_id: Uuid,
     pub credential_id: Uuid,
@@ -114,7 +123,7 @@ pub async fn claim(pool: &PgPool) -> Result<Option<Job>> {
                AND (status = 'queued' OR (status = 'running' AND started_at < now() - interval '75 seconds' AND attempts < 2))
               ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1
          )
-         RETURNING id, tenant_id, credential_id, model, prompt, attempts, allow_patch",
+         RETURNING kind,id, tenant_id, credential_id, model, prompt, attempts, allow_patch",
     ).fetch_optional(pool).await?)
 }
 
@@ -154,7 +163,8 @@ pub async fn fail(pool: &PgPool, job: &Job, error: &str) -> Result<()> {
 #[derive(sqlx::FromRow)]
 pub struct Status {
     pub status: String,
-    pub flow_id: Uuid,
+    pub flow_id: Option<Uuid>,
+    pub kind: JobKind,
     pub draft_hash: Vec<u8>,
     pub result: Option<Json<Value>>,
     pub error: Option<String>,
@@ -162,7 +172,7 @@ pub struct Status {
 
 pub async fn status(pool: &PgPool, tenant: Uuid, user: Uuid, id: Uuid) -> Result<Option<Status>> {
     Ok(sqlx::query_as(
-        "SELECT status, flow_id, draft_hash, result, error FROM assistant_jobs
+        "SELECT status,kind, flow_id, draft_hash, result, error FROM assistant_jobs
          WHERE tenant_id = $1 AND user_id = $2 AND id = $3",
     )
     .bind(tenant)

@@ -4,6 +4,16 @@ export default {
   intro: 'Set the default theme and branding for this installation. This page requires installation administrator access.',
   sections: [
     {
+      title: 'Build a custom color scheme',
+      steps: [
+        'Select New color scheme, choose Light or Dark and start from a preset. Use Duplicate to adapt an existing scheme, or Import JSON to load a file saved with Export JSON.',
+        'Enter a name and adjust the colors. Check the preview and WCAG AA ratios. Warnings do not prevent saving. Preview on whole app is temporary.',
+        'If the active tenant has enabled the Flow assistant, Generate with AI sends your prompt, mode and optionally the current colors to its provider. Review the draft before saving.',
+        'Select Save scheme to make it publicly available across the installation. Choose it in a default selector and save platform defaults, or select it for just this browser under Appearance.',
+        'You can save up to 50 schemes. Deleting a platform default restores Default for that mode. Browsers using a deleted scheme follow the platform setting.',
+      ],
+    },
+    {
       title: 'Change the installation logo',
       steps: [
         'Under Instance logos, select Choose light logo or Choose dark logo. Pick a PNG, JPEG, or WebP file up to 20 MiB.',

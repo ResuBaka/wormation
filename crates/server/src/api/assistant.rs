@@ -344,7 +344,8 @@ impl AssistantService for AssistantApi {
             jobs::Submit {
                 tenant,
                 user,
-                flow,
+                flow: Some(flow),
+                kind: jobs::JobKind::Flow,
                 credential,
                 model: &settings.model,
                 include_run_data: settings.include_run_data,
@@ -433,7 +434,7 @@ impl AssistantService for AssistantApi {
             .await
             .map_err(db_err)?
             .ok_or_else(|| Status::not_found("assistant proposal not found"))?;
-        if row.flow_id != parse_id(&base.id)? {
+        if row.flow_id != Some(parse_id(&base.id)?) {
             return Err(Status::not_found(
                 "assistant proposal not found for this flow",
             ));
@@ -537,7 +538,8 @@ mod tests {
         let event_for = |operations, allow_patch| {
             let row = jobs::Status {
                 status: "succeeded".into(),
-                flow_id: Uuid::nil(),
+                flow_id: Some(Uuid::nil()),
+                kind: jobs::JobKind::Flow,
                 draft_hash: vec![],
                 result: Some(sqlx::types::Json(json!({
                     "reply": {

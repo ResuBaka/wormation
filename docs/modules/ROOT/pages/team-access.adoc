@@ -62,6 +62,14 @@ Review the highlighted text to determine whether your deployment is affected.
 
 == Appearance
 
+Installation administrators can save up to 50 custom light and dark schemes under *Admin settings → Installation → Platform appearance*.
+Start from a preset or import version 1 JSON, adjust six-digit hex colors and check the advisory WCAG AA ratios.
+Use *Preview on whole app* to try a draft temporarily or *Export JSON* to transfer it.
+If the active tenant's Flow assistant is enabled, *Generate with AI* sends the mode, prompt and optionally the current colors to its provider through a worker and counts toward that tenant's AI budget.
+Review the draft before saving. Saved names and palettes are public, including before sign-in, and shared across all tenants.
+Set a platform default separately or select a scheme in the account menu for just this browser.
+Deleting a default restores the built-in Default for that mode. A browser using a deleted scheme follows the platform default.
+
 Open the account menu and choose *Appearance*. Choose *System* to follow your device,
 or select *Light* or *Dark* to keep that mode. Choose a separate color scheme for each
 mode. For example, you can pair Modern Pulse Light with Catppuccin Mocha. Selecting

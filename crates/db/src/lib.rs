@@ -69,6 +69,14 @@ pub const DEFAULT_TENANT_ID: Uuid = Uuid::from_u128(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
+    #[error("custom scheme not found for this mode")]
+    SchemeMode,
+    #[error("custom scheme name already in use for this mode")]
+    SchemeName,
+    #[error("installation limit of 50 custom schemes reached")]
+    SchemeLimit,
+    #[error("expected #rrggbb for {0}")]
+    SchemeColor(&'static str),
     #[error(transparent)]
     Sqlx(#[from] sqlx::Error),
     #[error(transparent)]

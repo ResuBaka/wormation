@@ -2,7 +2,6 @@
 import { onScopeDispose, ref, useId, watch, watchEffect } from 'vue'
 
 import { modePreference, type Preferences } from '@/appearance/preferences'
-import { darkSchemes, lightSchemes } from '@/appearance/schemes'
 import CornerRadiusSelect from '@/components/CornerRadiusSelect.vue'
 import SchemeSelect from '@/components/SchemeSelect.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
@@ -26,6 +25,8 @@ const previewMode = ref<'light' | 'dark'>()
 watch(open, (visible) => {
   if (visible) {
     draft.value = { ...appearance.preferences }
+    if (!appearance.lightSchemes.some(s => s.id === draft.value.lightScheme)) draft.value.lightScheme = undefined
+    if (!appearance.darkSchemes.some(s => s.id === draft.value.darkScheme)) draft.value.darkScheme = undefined
     previewMode.value = undefined
   }
 }, { immediate: true })
@@ -40,8 +41,8 @@ onScopeDispose(() => {
 })
 
 function selectScheme(mode: 'light' | 'dark', value?: string) {
-  if (mode === 'light') draft.value.lightScheme = lightSchemes.find(({ id }) => id === value)?.id
-  else draft.value.darkScheme = darkSchemes.find(({ id }) => id === value)?.id
+  if (mode === 'light') draft.value.lightScheme = appearance.lightSchemes.find(({ id }) => id === value)?.id
+  else draft.value.darkScheme = appearance.darkSchemes.find(({ id }) => id === value)?.id
   previewMode.value = mode
 }
 
@@ -80,14 +81,14 @@ function save() {
         <SchemeSelect
           :model-value="draft.lightScheme"
           label="Light scheme"
-          :schemes="lightSchemes"
+          :schemes="appearance.lightSchemes"
           :platform-default="appearance.defaults.light"
           @update:model-value="selectScheme('light', $event)"
         />
         <SchemeSelect
           :model-value="draft.darkScheme"
           label="Dark scheme"
-          :schemes="darkSchemes"
+          :schemes="appearance.darkSchemes"
           :platform-default="appearance.defaults.dark"
           @update:model-value="selectScheme('dark', $event)"
         />

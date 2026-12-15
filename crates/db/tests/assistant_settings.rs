@@ -1,5 +1,77 @@
 use wormation_db::{MIGRATOR, PgPool, Uuid, assistant};
 
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn palette_jobs_share_capacity_and_usage(pool: PgPool) {
+    use assistant::{JobKind, Submission};
+    let tenant = wormation_db::DEFAULT_TENANT_ID;
+    let user:Uuid=sqlx::query_scalar("INSERT INTO users(tenant_id,email,password_hash) VALUES($1,'palette@test.invalid','unused') RETURNING id").bind(tenant).fetch_one(&pool).await.unwrap();
+    let credential:Uuid=sqlx::query_scalar("INSERT INTO credentials (id,tenant_id,name,type,sealed_fields,key_id,public_meta) VALUES(gen_random_uuid(),$1,'AI','openAiApi','{}','test','{}') RETURNING id").bind(tenant).fetch_one(&pool).await.unwrap();
+    assistant::save_settings(
+        &pool,
+        tenant,
+        &assistant::Settings {
+            credential_id: Some(credential),
+            model: "fixture".into(),
+            enabled: true,
+            include_run_data: false,
+        },
+    )
+    .await
+    .unwrap();
+    let submit = |kind| {
+        assistant::submit(
+            &pool,
+            assistant::Submit {
+                tenant,
+                user,
+                flow: None,
+                kind,
+                credential,
+                model: "fixture",
+                include_run_data: false,
+                draft_hash: &[1; 32],
+                prompt: "{}",
+                allow_patch: false,
+            },
+        )
+    };
+    assert!(submit(JobKind::Flow).await.is_err());
+    for _ in 0..4 {
+        assert!(matches!(
+            submit(JobKind::ColorScheme).await.unwrap(),
+            Submission::Queued(_)
+        ));
+    }
+    let job = assistant::claim(&pool).await.unwrap().unwrap();
+    assert_eq!(job.kind, JobKind::ColorScheme);
+    assert!(matches!(
+        submit(JobKind::ColorScheme).await.unwrap(),
+        Submission::AtCapacity
+    ));
+    let usage = wormation_ai::Usage {
+        input_tokens: 8,
+        output_tokens: 4,
+        ..Default::default()
+    };
+    for expected in [true, false] {
+        assert_eq!(
+            assistant::complete(&pool, &job, &serde_json::json!({}), &usage)
+                .await
+                .unwrap(),
+            expected
+        );
+    }
+    let count: i64 = sqlx::query_scalar(
+        "SELECT (input_tokens + output_tokens)::bigint FROM ai_usage_monthly WHERE tenant_id=$1",
+    )
+    .bind(tenant)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 12);
+}
+
 #[sqlx::test(migrations = false)]
 #[ignore = "needs Postgres (just test-db)"]
 async fn migrates_selected_models_without_enabling_the_builtin_fallback(pool: PgPool) {

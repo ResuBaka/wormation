@@ -1,3 +1,4 @@
+import { isCustomSchemeDomId } from './customSchemes'
 import { darkSchemes, lightSchemes, type PlatformSchemes, type Scheme } from './schemes'
 
 export const appearanceStorageKey = 'rustmation.appearance'
@@ -34,21 +35,21 @@ export function parsePreferences(raw: string | null): Preferences {
     return {
       mode: modePreference('mode' in value && value.mode),
       radius: cornerRadius('radius' in value && value.radius),
-      lightScheme: lightSchemes.find(({ id }) => 'lightScheme' in value && value.lightScheme === id)?.id,
-      darkScheme: darkSchemes.find(({ id }) => 'darkScheme' in value && value.darkScheme === id)?.id,
+      lightScheme: 'lightScheme' in value && isCustomSchemeDomId(value.lightScheme) ? value.lightScheme : lightSchemes.find(({ id }) => 'lightScheme' in value && value.lightScheme === id)?.id,
+      darkScheme: 'darkScheme' in value && isCustomSchemeDomId(value.darkScheme) ? value.darkScheme : darkSchemes.find(({ id }) => 'darkScheme' in value && value.darkScheme === id)?.id,
     }
   } catch {
     return { mode: 'system' }
   }
 }
 
-export function resolveAppearance(preferences: Preferences, defaults: PlatformSchemes, prefersDark: boolean): {
+export function resolveAppearance(preferences: Preferences, defaults: PlatformSchemes, prefersDark: boolean, availableLight = lightSchemes, availableDark = darkSchemes): {
   mode: 'light' | 'dark'
   scheme: Scheme
 } {
   const dark = preferences.mode === 'dark' || (preferences.mode === 'system' && prefersDark)
   if (dark) {
-    return { mode: 'dark', scheme: darkSchemes.find(({ id }) => id === preferences.darkScheme) ?? defaults.dark }
+    return { mode: 'dark', scheme: availableDark.find(({ id }) => id === preferences.darkScheme) ?? defaults.dark }
   }
-  return { mode: 'light', scheme: lightSchemes.find(({ id }) => id === preferences.lightScheme) ?? defaults.light }
+  return { mode: 'light', scheme: availableLight.find(({ id }) => id === preferences.lightScheme) ?? defaults.light }
 }

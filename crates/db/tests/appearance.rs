@@ -5,6 +5,78 @@ use wormation_db::{
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn custom_palettes(pool: PgPool) {
+    use wormation_db::{DbError, Uuid, appearance as a, appearance::ColorSchemeMode as Mode};
+    let tokens = || {
+        serde_json::from_value::<a::CustomSchemeTokens>(serde_json::Value::Object(
+ "background card foreground muted muted_foreground border primary primary_foreground control_border secondary_accent destructive success info warning literal".split_whitespace().map(|k|(k.into(),"#AB1234".into())).collect())).unwrap()
+    };
+    let light = a::create_custom_scheme(&pool, "Mint", Mode::Light, tokens())
+        .await
+        .unwrap();
+    assert_eq!(light.tokens.background, "#ab1234");
+    assert!(matches!(
+        a::create_custom_scheme(&pool, " MINT ", Mode::Light, tokens()).await,
+        Err(DbError::SchemeName)
+    ));
+    let dark = a::create_custom_scheme(&pool, "Mint", Mode::Dark, tokens())
+        .await
+        .unwrap();
+    assert_eq!(a::list_custom_schemes(&pool).await.unwrap()[0].id, dark.id);
+    assert_eq!(
+        a::update_custom_scheme(&pool, light.id, "Ice", tokens())
+            .await
+            .unwrap()
+            .unwrap()
+            .name,
+        "Ice"
+    );
+    for id in [dark.id, Uuid::nil()] {
+        assert!(matches!(
+            set_defaults(&pool, 1, 1, None, Some(id), None).await,
+            Err(DbError::SchemeMode)
+        ));
+    }
+    let logo = Logo {
+        mime_type: "image/png".into(),
+        data: vec![2],
+    };
+    set_logo(&pool, Light, Some(&logo)).await.unwrap();
+    set_defaults(&pool, 2, 2, Some(4), Some(light.id), Some(dark.id))
+        .await
+        .unwrap();
+    set_logo(&pool, Dark, Some(&logo)).await.unwrap();
+    assert_eq!(
+        defaults(&pool).await.unwrap().light_custom_scheme_id,
+        Some(light.id)
+    );
+    let d = a::delete_custom_scheme(&pool, light.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            d.light_custom_scheme_id,
+            d.light_scheme,
+            d.dark_custom_scheme_id,
+            d.corner_radius_px
+        ),
+        (None, 1, Some(dark.id), 4)
+    );
+    assert_eq!(d.into_logos().light, Some(logo));
+    for i in 1..a::MAX_CUSTOM_SCHEMES {
+        a::create_custom_scheme(&pool, &i.to_string(), Mode::Light, tokens())
+            .await
+            .unwrap();
+    }
+    assert!(matches!(
+        a::create_custom_scheme(&pool, "Extra", Mode::Light, tokens()).await,
+        Err(DbError::SchemeLimit)
+    ));
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn logo_slots_and_schemes_are_independent(pool: PgPool) {
     let dark = Logo {
         mime_type: "image/png".into(),
@@ -21,7 +93,9 @@ async fn logo_slots_and_schemes_are_independent(pool: PgPool) {
     assert_eq!((d.light_scheme, d.dark_scheme), (1, 1));
     assert_eq!(d.corner_radius_px, 6);
     set_logo(&pool, Light, Some(&light)).await.unwrap();
-    set_defaults(&pool, 2, 3, Some(2)).await.unwrap();
+    set_defaults(&pool, 2, 3, Some(2), None, None)
+        .await
+        .unwrap();
     let pair = defaults(&pool).await.unwrap().into_logos();
     assert_eq!(pair.light.as_ref(), Some(&light));
     assert_eq!(pair.dark.as_ref(), Some(&dark));
@@ -44,10 +118,22 @@ async fn logo_slots_and_schemes_are_independent(pool: PgPool) {
 #[ignore = "needs Postgres (just test-db)"]
 async fn scheme_only_updates_preserve_the_radius_including_square_corners(pool: PgPool) {
     assert_eq!(defaults(&pool).await.unwrap().corner_radius_px, 6);
-    assert_eq!(set_defaults(&pool, 1, 2, None).await.unwrap(), 6);
-    set_defaults(&pool, 2, 3, Some(0)).await.unwrap();
-    assert_eq!(set_defaults(&pool, 1, 1, None).await.unwrap(), 0);
-    assert!(set_defaults(&pool, 1, 1, Some(7)).await.is_err());
+    assert_eq!(
+        set_defaults(&pool, 1, 2, None, None, None).await.unwrap(),
+        6
+    );
+    set_defaults(&pool, 2, 3, Some(0), None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        set_defaults(&pool, 1, 1, None, None, None).await.unwrap(),
+        0
+    );
+    assert!(
+        set_defaults(&pool, 1, 1, Some(7), None, None)
+            .await
+            .is_err()
+    );
     assert_eq!(defaults(&pool).await.unwrap().corner_radius_px, 0);
 }
 

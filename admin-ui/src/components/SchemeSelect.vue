@@ -2,7 +2,7 @@
 import { computed, useId } from 'vue'
 
 import type { Scheme } from '@/appearance/schemes'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectLabel, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const props = defineProps<{
   label: string
@@ -20,6 +20,11 @@ const options = computed(() => {
   return [{ ...platform, value: 'platform', label: `Platform default (${platform.label})` }, ...schemes]
 })
 const selected = computed(() => options.value.find(({ value }) => value === selectedValue.value))
+const groups = computed(() => props.schemes.some(s => s.source === 'custom') ? [
+  { label: '', items: options.value.filter(o => o.value === 'platform') },
+  { label: 'Built-in', items: options.value.filter(o => o.value !== 'platform' && o.source === 'builtin') },
+  { label: 'Custom', items: options.value.filter(o => o.value !== 'platform' && o.source === 'custom') },
+] : [{ label: '', items: options.value }])
 </script>
 
 <template>
@@ -52,21 +57,29 @@ const selected = computed(() => options.value.find(({ value }) => value === sele
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
-        <SelectItem
-          v-for="scheme in options"
-          :key="scheme.value"
-          :value="scheme.value"
-          :text-value="scheme.label"
+        <SelectGroup
+          v-for="group in groups"
+          :key="group.label"
         >
-          <span class="flex items-center gap-2">
-            <span
-              class="scheme-swatch"
-              :data-scheme="scheme.id"
-              aria-hidden="true"
-            />
-            {{ scheme.label }}
-          </span>
-        </SelectItem>
+          <SelectLabel v-if="group.label">
+            {{ group.label }}
+          </SelectLabel>
+          <SelectItem
+            v-for="scheme in group.items"
+            :key="scheme.value"
+            :value="scheme.value"
+            :text-value="scheme.label"
+          >
+            <span class="flex items-center gap-2">
+              <span
+                class="scheme-swatch"
+                :data-scheme="scheme.id"
+                aria-hidden="true"
+              />
+              {{ scheme.label }}
+            </span>
+          </SelectItem>
+        </SelectGroup>
       </SelectContent>
     </Select>
   </div>

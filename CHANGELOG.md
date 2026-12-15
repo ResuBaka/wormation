@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Installation administrators can create, preview, contrast-check and transfer custom light and dark schemes in **Platform appearance**. Use the active tenant’s Flow assistant to draft colors, then save them for everyone to choose in **Appearance**.
+
 ## [0.22.0] - 2026-12-15
 
 ### Added

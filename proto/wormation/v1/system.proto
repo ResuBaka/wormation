@@ -6,6 +6,10 @@ import "google/protobuf/empty.proto";
 
 // Installation diagnostics and appearance settings.
 service SystemService {
+  rpc CreateCustomColorScheme(CreateCustomColorSchemeRequest) returns (CreateCustomColorSchemeResponse);
+  rpc UpdateCustomColorScheme(UpdateCustomColorSchemeRequest) returns (UpdateCustomColorSchemeResponse);
+  rpc DeleteCustomColorScheme(DeleteCustomColorSchemeRequest) returns (DeleteCustomColorSchemeResponse);
+  rpc GenerateCustomColorScheme(GenerateCustomColorSchemeRequest) returns (GenerateCustomColorSchemeResponse);
   // Requires an installation administrator session.
   rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse);
   // Requires an installation administrator session.
@@ -142,11 +146,14 @@ message AppearanceDefaults {
   DarkColorScheme dark_scheme = 2;
   // Base radius at 16px per rem: 0, 2, 4, 6 (default) or 8. Omit on write to preserve it.
   optional int32 corner_radius_px = 3;
+  optional string light_custom_scheme_id = 4;
+  optional string dark_custom_scheme_id = 5;
 }
 
 message GetAppearanceDefaultsRequest {}
 
 message GetAppearanceDefaultsResponse {
+  repeated CustomColorScheme custom_schemes = 4;
   AppearanceDefaults defaults = 1;
   // Light mode only. Neither mode reuses the other mode's upload.
   InstanceLogo logo = 2;
@@ -295,4 +302,81 @@ message DeploymentEnvironmentVariable {
     string value = 3;
     google.protobuf.Empty masked = 4;
   }
+}
+
+enum ColorSchemeMode {
+  COLOR_SCHEME_MODE_UNSPECIFIED = 0;
+  COLOR_SCHEME_MODE_LIGHT = 1;
+  COLOR_SCHEME_MODE_DARK = 2;
+}
+
+// Every color value is a 6-digit hex color (#rrggbb).
+message CustomColorSchemeTokens {
+  string background = 1;
+  string foreground = 2;
+  string card = 3;
+  string muted = 4;
+  string muted_foreground = 5;
+  string border = 6;
+  string control_border = 7;
+  string primary = 8;
+  string primary_foreground = 9;
+  string secondary_accent = 10;
+  string destructive = 11;
+  string success = 12;
+  string info = 13;
+  string warning = 14;
+  string literal = 15;
+  optional string primary_text = 16;
+  optional string ring = 17;
+  optional string secondary = 18;
+  optional string secondary_foreground = 19;
+  optional string app_header = 20;
+}
+
+message CustomColorScheme {
+  string id = 1;
+  string name = 2;
+  ColorSchemeMode mode = 3;
+  CustomColorSchemeTokens tokens = 4;
+  // RFC 3339 timestamps.
+  string created_at = 5;
+  string updated_at = 6;
+}
+
+message CreateCustomColorSchemeRequest {
+  string name = 1;
+  ColorSchemeMode mode = 2;
+  CustomColorSchemeTokens tokens = 3;
+}
+message CreateCustomColorSchemeResponse {
+  CustomColorScheme scheme = 1;
+}
+message UpdateCustomColorSchemeRequest {
+  string id = 1;
+  string name = 2;
+  CustomColorSchemeTokens tokens = 3;
+}
+message UpdateCustomColorSchemeResponse {
+  CustomColorScheme scheme = 1;
+}
+message DeleteCustomColorSchemeRequest {
+  string id = 1;
+}
+message DeleteCustomColorSchemeResponse {
+  AppearanceDefaults defaults = 1;
+}
+
+message GenerateCustomColorSchemeRequest {
+  ColorSchemeMode mode = 1;
+  // Natural-language description of the desired palette (1–1000 characters).
+  string prompt = 2;
+  // Optional current draft tokens when refining an existing palette.
+  CustomColorSchemeTokens base_tokens = 3;
+}
+
+message GenerateCustomColorSchemeResponse {
+  string suggested_name = 1;
+  CustomColorSchemeTokens tokens = 2;
+  string summary = 3;
 }

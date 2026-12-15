@@ -227,7 +227,8 @@ pub async fn create_with_sources_and_app(
         let query = if credential.kind.starts_with("plugin:devlink.") {
             "SELECT 1 FROM enabled_dev_plugins WHERE tenant_id=$1 AND $2=ANY(approved_types) FOR SHARE"
         } else {
-            "SELECT 1 FROM plugin_versions WHERE tenant_id=$1 AND enabled AND $2=ANY(approved_types) FOR SHARE"
+            "SELECT 1 FROM plugin_versions WHERE tenant_id=$1 AND (enabled OR cardinality(kinds)=0)
+             AND $2=ANY(approved_types) FOR SHARE"
         };
         sqlx::query(query)
             .bind(credential.address.tenant)

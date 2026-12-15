@@ -216,17 +216,24 @@ impl CredentialService for CredentialApi {
         {
             for (id, recipe) in version.credential_recipes {
                 let d = recipe.definition;
-                let unavailable = !version.enabled
+                let credential_provider = version.kinds.is_empty();
+                let unavailable = (!version.enabled && !credential_provider)
                     || !version.approved_types.contains(&id)
                     || !d.granted(wormation_credentials::plugin::Destinations {
                         hosts: &version.approved_hosts,
                         from_credentials: version.hosts_from_credentials,
                     });
                 types.push(pb::CredentialType {
+                    credential_provider,
                     r#type: id,
                     display_name: format!(
-                        "{} · {} {}{}",
+                        "{} · {}{} {}{}",
                         d.label,
+                        if credential_provider {
+                            "Provider: "
+                        } else {
+                            ""
+                        },
                         version.package,
                         version.version,
                         if unavailable { " (unavailable)" } else { "" }
@@ -550,7 +557,7 @@ impl CredentialService for CredentialApi {
             &req.plugin_target
         };
         if (target != &current.kind || current.kind.starts_with("plugin:"))
-            && !wormation_db::plugin_links::allowed(
+            && !wormation_db::plugin_links::management_allowed(
                 pool,
                 address.tenant,
                 address.credential,
@@ -796,7 +803,7 @@ impl CredentialService for CredentialApi {
                     .map_err(db_err)?
                     .ok_or_else(|| Status::not_found("credential not found"))?;
                 if (existing.kind != kind.id || existing.kind.starts_with("plugin:"))
-                    && !wormation_db::plugin_links::allowed(
+                    && !wormation_db::plugin_links::management_allowed(
                         pool,
                         tenant,
                         address.credential,

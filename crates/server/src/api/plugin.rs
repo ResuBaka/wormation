@@ -52,6 +52,7 @@ fn requests(recipes: plugins::Recipes) -> Vec<pb::PluginCredentialRequest> {
         .map(|(id, r)| {
             let d = r.definition;
             pb::PluginCredentialRequest {
+                token_host: d.auth.token_host().unwrap_or_default().into(),
                 id,
                 label: d.label,
                 origin: d.origin.unwrap_or_default(),

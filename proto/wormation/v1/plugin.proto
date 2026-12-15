@@ -116,6 +116,8 @@ message PluginCredentialRequest {
   repeated string fields = 5;
   repeated string bindings = 6;
   string test_path = 7;
+  // Required independently of a per-account service URL.
+  string token_host = 8;
 }
 
 message PluginOrigin {

@@ -869,13 +869,22 @@ Installation recomputes the digest. Use the same signing key for the provider
 and consumers. Changing any definition or destination policy requires a new
 provider release and updated consumer pins. Links do not cross pins.
 
-Install the provider first, then its consumers in the same tenant. Each counts
-toward the tenant package limit. Development links cannot use these bundles.
-The provider stores no account values. Approve hosts and types independently
-on each consumer and create a credential for the first one. Follow
-<<reuse-credentials>> on the other and review the original package name.
-An installed dependency alone never grants access. Removal is blocked while
-any installed consumer or retained credential references the provider.
+Install the provider first. Under *Manage credential types*, approve the
+destinations (including any OAuth token host) and types, then select
+*Save approvals*. This uses `SetPluginActivation` with `enabled=false`,
+`hosts` and `approved_types`; enabling a data-only package is rejected.
+Create accounts under *Credentials → New credential → Credential providers*.
+The host stores values in the tenant credential store. You can create, edit
+and, when the type declares a test path, test accounts without any consumer.
+
+Install consumers in the same tenant. Each package counts toward the tenant
+limit. Development links cannot use these bundles. Review the source provider
+and follow <<reuse-credentials>> on *each* consumer. An installed dependency
+alone never grants access. Removing a consumer leaves provider accounts intact.
+Withdrawing a provider approval suspends affected accounts; restoring it resumes
+unrevoked links. Provider removal is blocked while an installed consumer or
+retained credential references it. Accounts previously created on a consumer
+keep their original ownership and approvals.
 
 === Remove an unused version
 

@@ -3,6 +3,11 @@ import type { GuideArticle } from '../topics'
 export default {
   intro: 'Store connection details a workflow can use without putting passwords or tokens into its definition.',
   sections: [
+    { title: 'Create a standalone provider account', steps: [
+      'Have an administrator install the credential provider and approve its types and destinations under Admin settings → Plugins → Manage credential types.',
+      'Choose New credential. Under Credential providers, select the type with the provider name and version. Enter the connection details and save. You can do this before installing any consuming plugins.',
+      'Grant access separately for each consumer in Plugins → Manage capabilities → Reuse existing credentials. Editing an account changes it for every linked plugin. Removing a plugin leaves the provider account available.',
+    ] },
     { title: 'Create a plugin credential', steps: ['Choose the service marked with its plugin package and version. Check the HTTPS destination before entering the requested fields. A public field such as a username is visible to users who can read the credential.', 'Choose Test connection if the plugin offers a test endpoint. Save the credential and select it on a matching node. To rotate a secret, edit the credential; blank secrets keep their current values.', 'If the type is unavailable, ask an administrator to enable that version and approve its host and credential type. Compatible versions can use the same account through Plugins → Manage capabilities → Reuse existing credentials. Rotation affects every linked version.'] },
     {
       title: 'Connect GitHub, GitLab or Forgejo',

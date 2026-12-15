@@ -288,7 +288,8 @@ watch(open, async (visible, _, cleanup) => {
     types.value = list.types
     if (props.credential?.type.startsWith('plugin:')) {
       const links = props.credential.linkedPluginTypes
-      typeId.value = available.value.find(t => links.includes(t.type) && !t.unavailable)?.type ?? props.credential.type
+      const owner = available.value.find(t => t.type === props.credential?.type && t.credentialProvider)
+      typeId.value = owner?.type ?? available.value.find(t => links.includes(t.type) && !t.unavailable)?.type ?? props.credential.type
     }
     presets.value = list.presets
     oauthApps.value = appList.apps
@@ -709,10 +710,20 @@ async function submit() {
                 </SelectItem>
               </SelectGroup>
               <SelectSeparator v-if="availablePresets.length && available.length" />
+              <SelectGroup v-if="available.some(t => t.credentialProvider)">
+                <SelectLabel>Credential providers</SelectLabel>
+                <SelectItem
+                  v-for="type in available.filter(t => t.credentialProvider)"
+                  :key="type.type"
+                  :value="`type:${type.type}`"
+                >
+                  {{ type.displayName }}
+                </SelectItem>
+              </SelectGroup>
               <SelectGroup>
                 <SelectLabel>Generic &amp; infrastructure</SelectLabel>
                 <SelectItem
-                  v-for="type in available"
+                  v-for="type in available.filter(t => !t.credentialProvider)"
                   :key="type.type"
                   :value="`type:${type.type}`"
                 >
@@ -736,17 +747,23 @@ async function submit() {
           class="rounded-md border bg-muted/40 px-3 py-2 text-sm"
         >
           <span
-            v-if="activeCredential && activeCredential.linkedPluginTypes.length > 1"
+            v-if="activeCredential && activeCredential.linkedPluginTypes.length > (selected.credentialProvider ? 0 : 1)"
             class="block font-medium"
           >
-            Shared across {{ types.filter(t => activeCredential?.linkedPluginTypes.includes(t.type)).map(t => t.pluginVersion).join(', ') }}. Edits affect all these versions.
+            Used by {{ types.filter(t => activeCredential?.linkedPluginTypes.includes(t.type)).map(t => `${t.pluginPackage} ${t.pluginVersion}`).join(', ') }}. Edits affect all linked plugins.
+          </span>
+          <span
+            v-if="selected.credentialProvider"
+            class="block"
+          >
+            Provider-owned account. Grant each plugin access under Plugins → Manage capabilities.
           </span>
           <template v-if="selected.pluginOrigin">
-            Plugin {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to
+            {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to
             <strong>{{ selected.pluginOrigin }}</strong>.
           </template>
           <template v-else>
-            Plugin {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to the
+            {{ selected.pluginPackage }} {{ selected.pluginVersion }} authenticates requests to the
             <strong>Service URL</strong> of this credential.
             <template v-if="selected.pluginAnyHost">
               Any public HTTPS URL is accepted.
@@ -755,7 +772,7 @@ async function submit() {
               Approved hosts: <strong>{{ selected.pluginHosts.join(', ') || 'none' }}</strong>.
             </template>
           </template>
-          <span v-if="selected.unavailable">Enable and approve this type in Manage capabilities to edit it.</span>
+          <span v-if="selected.unavailable">{{ selected.credentialProvider ? 'Approve this type in Manage credential types to edit it.' : 'Enable and approve this type in Manage capabilities to edit it.' }}</span>
         </p>
         <p
           v-if="selectedPreset?.setupHint && !replacingSecrets"

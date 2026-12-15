@@ -47,6 +47,16 @@ pub struct Resolver<'a> {
 #[async_trait::async_trait]
 impl CredentialResolver for Resolver<'_> {
     async fn resolve(&self, id: Uuid) -> Result<Resolved, ResolveError> {
+        self.resolve_saved(id, false).await
+    }
+}
+
+impl Resolver<'_> {
+    pub async fn resolve_for_test(&self, id: Uuid) -> Result<Resolved, ResolveError> {
+        self.resolve_saved(id, true).await
+    }
+
+    async fn resolve_saved(&self, id: Uuid, testing: bool) -> Result<Resolved, ResolveError> {
         let address = Address {
             tenant: self.tenant,
             credential: id,
@@ -64,12 +74,22 @@ impl CredentialResolver for Resolver<'_> {
                 .map_err(|_| ResolveError::Load)?
             {
                 Some(definition) if definition.oauth() => {
-                    // Send the client secret only while an enabled version
-                    // with an approved token host may use this credential.
-                    let active = wormation_db::plugin_links::active(self.pool, self.tenant, &[id])
+                    // Tests use the owner's approval; node calls require a live link.
+                    let granted = if testing {
+                        wormation_db::plugin_links::management_allowed(
+                            self.pool,
+                            self.tenant,
+                            id,
+                            &credential.kind,
+                        )
                         .await
-                        .map_err(|_| ResolveError::Load)?;
-                    if !active.contains_key(&id) {
+                    } else {
+                        wormation_db::plugin_links::active(self.pool, self.tenant, &[id])
+                            .await
+                            .map(|active| active.contains_key(&id))
+                    }
+                    .map_err(|_| ResolveError::Load)?;
+                    if !granted {
                         return Err(ResolveError::PluginNotGranted);
                     }
                     Some(
@@ -230,9 +250,14 @@ impl Resolver<'_> {
                     .map_err(|_| ResolveError::Load)?
                     .ok_or(ResolveError::NotFound)?;
                 let compatible = if encrypted.metadata.kind.starts_with("plugin:") {
-                    wormation_db::plugin_links::allowed(self.pool, self.tenant, id, &kind)
-                        .await
-                        .map_err(|_| ResolveError::Load)?
+                    wormation_db::plugin_links::management_allowed(
+                        self.pool,
+                        self.tenant,
+                        id,
+                        &kind,
+                    )
+                    .await
+                    .map_err(|_| ResolveError::Load)?
                 } else {
                     encrypted.metadata.kind == kind
                 };

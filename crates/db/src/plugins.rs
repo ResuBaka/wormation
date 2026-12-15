@@ -297,7 +297,7 @@ pub async fn activate_in<'e>(
     Ok(sqlx::query_as(concat!(
         "UPDATE plugin_versions SET enabled = $4, approved_hosts = $5, allow_credential = $6, approved_types = $7
          WHERE tenant_id = $1 AND package = $2 AND version = $3
-           AND cardinality(kinds)>0
+           AND (cardinality(kinds)>0 OR NOT $4)
            AND credential_recipes ?& $7 AND cardinality($7) <= 16 AND cardinality($5) <= 32
            AND NOT EXISTS (SELECT FROM jsonb_each(credential_recipes) r
               WHERE r.key = ANY($7) AND NOT ",

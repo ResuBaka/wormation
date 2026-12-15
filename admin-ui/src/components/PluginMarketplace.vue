@@ -577,7 +577,11 @@ function install(previewId: string) {
           {{ preview.credentialProvider ? 'Data-only credential provider' : 'Requires installed credential provider' }}:
           <code>{{ preview.providerPin }}</code>
         </p>
-        <p v-if="!preview.credentialProvider">
+        <p v-if="preview.credentialProvider">
+          Approve credential types after installation to save accounts before installing any plugins.
+          Consumers require individual grants.
+        </p>
+        <p v-else>
           Exports: {{ preview.kinds.join(', ') }}<br>Hosts: {{ preview.requestedHosts.join(', ') || (preview.tenantHosts ? 'None requested' : 'None') }}
           <span v-if="preview.tenantHosts">· Administrator-approved hosts allowed</span>
           <span v-if="preview.hostsFromCredentials">· Hosts from credentials</span> ·

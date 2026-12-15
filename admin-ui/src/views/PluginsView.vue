@@ -11,7 +11,7 @@ import PluginProgress from '@/components/PluginProgress.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useConfirm } from '@/composables/useConfirm'
-import type { PluginCredentialCandidate, PluginVersion } from '@/gen/wormation/v1/plugin_pb'
+import type { PluginCredentialCandidate, PluginCredentialRequest, PluginVersion } from '@/gen/wormation/v1/plugin_pb'
 import { useFlowStore } from '@/stores/flows'
 import PluginMarketplace from '@/components/PluginMarketplace.vue'
 import DevPluginLinks from '@/components/DevPluginLinks.vue'
@@ -60,9 +60,13 @@ const changes = computed(() => candidates.value.flatMap(candidate => {
   }]
 }))
 function eligible(candidate: PluginCredentialCandidate) {
-  return !candidate.reason && approvedTypes.value.includes(candidate.targetType)
-    && (approvedOrigin(candidate.origin) || (editing.value?.hostsFromCredentials
-      && editing.value.credentialRequests.some(r => r.id === candidate.targetType && !r.origin)))
+  const request = editing.value?.credentialRequests.find(r => r.id === candidate.targetType)
+  return !!request && !candidate.reason && approvedTypes.value.includes(candidate.targetType)
+    && destinationsApproved(request)
+    && (approvedOrigin(candidate.origin) || (editing.value?.hostsFromCredentials && !request.origin))
+}
+function destinationsApproved(request: PluginCredentialRequest) {
+  return approvedOrigin(request.origin) && (!request.tokenHost || hosts.value.includes(request.tokenHost))
 }
 async function loadLinks(plugin: PluginVersion) {
   const current = review
@@ -175,7 +179,7 @@ async function upload() {
 }
 
 function promptActivation(plugin: PluginVersion | undefined) {
-  if (plugin && !plugin.enabled && !plugin.credentialProvider) open(plugin, true)
+  if (plugin && !plugin.enabled) open(plugin, true)
   else toast.success('Plugin installed.')
 }
 
@@ -185,7 +189,7 @@ function open(plugin: PluginVersion, afterInstall = false) {
   selectedIds.value = []
   installation.value = signer.value = cursor.value = linkError.value = ''
   acknowledged.value = loadingLinks.value = false
-  if (plugin.credentialRequests.length) void loadLinks(plugin)
+  if (!plugin.credentialProvider && plugin.credentialRequests.length) void loadLinks(plugin)
   justInstalled.value = afterInstall
   editing.value = plugin
   hosts.value = [...plugin.approvedHosts]
@@ -200,17 +204,18 @@ async function activate(enabled: boolean) {
   if (!plugin) return
   await perform(async () => {
     await pluginClient.setPluginActivation({
-      package: plugin.package, version: plugin.version, enabled,
+      package: plugin.package, version: plugin.version, enabled: enabled && !plugin.credentialProvider,
       ...(changes.value.length && enabled ? {
         changes: changes.value, installation: installation.value, acknowledgeUnsigned: acknowledged.value,
       } : {}),
       hosts: enabled ? hosts.value : [], allowCredential: enabled && credential.value,
       approvedTypes: enabled ? plugin.credentialRequests
-        .filter(request => approvedTypes.value.includes(request.id) && approvedOrigin(request.origin))
+        .filter(request => approvedTypes.value.includes(request.id) && destinationsApproved(request))
         .map(request => request.id) : [],
     })
     editOpen.value = false
-    if (justInstalled.value) toast.success(`${plugin.package} enabled. Its nodes are available in the palette.`)
+    if (plugin.credentialProvider) toast.success('Provider approvals saved.')
+    else if (justInstalled.value) toast.success(`${plugin.package} enabled. Its nodes are available in the palette.`)
   })
 }
 
@@ -372,13 +377,12 @@ async function remove(plugin: PluginVersion) {
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <Button
-              v-if="!plugin.credentialProvider"
               size="sm"
               variant="outline"
               :disabled="busy"
               @click="open(plugin)"
             >
-              <SlidersHorizontal /> Manage capabilities
+              <SlidersHorizontal /> {{ plugin.credentialProvider ? 'Manage credential types' : 'Manage capabilities' }}
             </Button>
             <Button
               v-if="plugin.origin"
@@ -408,7 +412,18 @@ async function remove(plugin: PluginVersion) {
           v-if="plugin.providerPin"
           class="mt-2 break-all text-xs sm:ml-[3.25rem]"
         >
-          {{ plugin.credentialProvider ? 'Data only. No nodes or access to saved credentials.' : 'Requires credential provider' }}
+          <template v-if="plugin.credentialProvider">
+            {{ plugin.approvedTypes.length }} of {{ plugin.credentialRequests.length }} types approved.
+            <RouterLink
+              v-if="plugin.approvedTypes.length"
+              class="underline"
+              to="/credentials"
+            >Manage credentials</RouterLink>
+            <br>
+          </template>
+          <template v-else>
+            Requires credential provider
+          </template>
           <code>{{ plugin.providerPin }}</code>
         </p>
         <div
@@ -547,9 +562,13 @@ async function remove(plugin: PluginVersion) {
       >
         <DialogHeader>
           <DialogTitle>
-            {{ justInstalled ? `Enable ${editing.package} ${editing.version}?` : `${editing.package} ${editing.version}` }}
+            {{ justInstalled && !editing.credentialProvider ? `Enable ${editing.package} ${editing.version}?` : `${editing.package} ${editing.version}` }}
           </DialogTitle>
-          <DialogDescription v-if="justInstalled">
+          <DialogDescription v-if="editing.credentialProvider">
+            Approve types to create accounts under Credentials. This provider has no nodes.
+            Grant each consumer access separately. Removing approval suspends linked accounts until you restore it.
+          </DialogDescription>
+          <DialogDescription v-else-if="justInstalled">
             Installation complete. Enable this version to show its nodes in the palette, or choose Not now and enable it later under Manage capabilities.
           </DialogDescription>
           <DialogDescription v-else>
@@ -640,15 +659,19 @@ async function remove(plugin: PluginVersion) {
               v-model="approvedTypes"
               type="checkbox"
               :value="request.id"
-              :disabled="!approvedOrigin(request.origin)"
+              :disabled="!destinationsApproved(request)"
             >
             <span class="min-w-0 break-words">
               <strong>{{ request.label }}</strong> · {{ request.strategy }}<br>
+              <span
+                v-if="request.tokenHost && !hosts.includes(request.tokenHost)"
+                class="block font-medium"
+              >Approve {{ request.tokenHost }} above to allow OAuth token requests.</span>
               {{ request.origin || (editing.hostsFromCredentials
                 ? 'Service URL entered per credential: any public HTTPS URL, which the plugin may call when that credential is selected'
                 : 'Service URL entered per credential, on an approved host') }}<br>
               {{ request.fields.join(', ') }}<br>
-              {{ request.bindings.join('; ') }}<br>
+              <template v-if="request.bindings.length">{{ request.bindings.join('; ') }}<br></template>
               {{ request.testPath ? `Test: GET ${request.testPath}` : 'No connection test' }}
             </span>
           </label>
@@ -750,7 +773,7 @@ async function remove(plugin: PluginVersion) {
             :disabled="busy || loadingLinks || changes.length > 100 || (!signer && !acknowledged && changes.some(change => change.grant))"
             @click="activate(true)"
           >
-            {{ editing.enabled ? 'Save capabilities' : 'Enable' }}
+            {{ editing.credentialProvider ? 'Save approvals' : editing.enabled ? 'Save capabilities' : 'Enable' }}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -44,6 +44,7 @@ pub fn fingerprint(d: &Definition, tenant_hosts: bool, from_credentials: bool) -
 
 #[derive(sqlx::FromRow)]
 struct Source {
+    suspended: bool,
     source_package: String,
     id: Uuid,
     name: String,
@@ -81,6 +82,9 @@ impl Source {
                 "Different credential provider contract"
             }
             Some(_) if c.signer != version.signer => "Different signing identity",
+            Some(_) if self.suspended => {
+                "Approve the type and destination on the credential provider first"
+            }
             Some((_, r))
                 if fingerprint(d, c.tenant_hosts, c.hosts_from_credentials)
                     != fingerprint(
@@ -121,6 +125,9 @@ pub async fn candidates(
     // is a single statement, bounded by the page size plus one cursor row.
     let rows = sqlx::query_as::<_,Source>(
         "SELECT c.id,c.name,coalesce(c.public_meta->>'origin','') origin,
+            coalesce(c.provider_installation::text=c.plugin_contract->>'installation',false)
+              AND NOT EXISTS (SELECT FROM approved_provider_accounts a
+                 WHERE a.tenant_id=$1 AND a.id=c.id) suspended,
             c.plugin_contract->>'package' source_package,c.plugin_contract->>'version' source_version,c.plugin_contract contract,
             l.recipe IS NOT NULL AND l.revoked_at IS NULL linked,
             concat(extract(epoch from c.updated_at),':',extract(epoch from l.granted_at),':',extract(epoch from l.revoked_at)) revision
@@ -137,13 +144,37 @@ pub async fn candidates(
 }
 
 pub async fn allowed(pool: &PgPool, tenant: Uuid, id: Uuid, recipe: &str) -> Result<bool> {
+    check_access(pool, tenant, id, recipe, false).await
+}
+
+/// Editing and host connection tests can use the owner's approved recipe.
+/// A node must always go through `allowed`, even for a provider-owned account.
+pub async fn management_allowed(
+    pool: &PgPool,
+    tenant: Uuid,
+    id: Uuid,
+    recipe: &str,
+) -> Result<bool> {
+    check_access(pool, tenant, id, recipe, true).await
+}
+
+async fn check_access(
+    pool: &PgPool,
+    tenant: Uuid,
+    id: Uuid,
+    recipe: &str,
+    management: bool,
+) -> Result<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM active_plugin_credentials
-        WHERE tenant_id=$1 AND id=$2 AND recipe=$3)",
+        WHERE tenant_id=$1 AND id=$2 AND recipe=$3)
+        OR ($4 AND EXISTS(SELECT FROM approved_provider_accounts
+        WHERE tenant_id=$1 AND id=$2 AND type=$3))",
     )
     .bind(tenant)
     .bind(id)
     .bind(recipe)
+    .bind(management)
     .fetch_one(pool)
     .await?)
 }

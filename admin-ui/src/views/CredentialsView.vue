@@ -308,13 +308,14 @@ async function load() {
       credentialClient.listCredentialTypes({}, { signal: request.signal }),
     ])
     if (request.signal.aborted) return
+    types.value = new Map(descriptors.types.map((type) => [type.type, type]))
     items.value = credentials.credentials.map(item => {
-      if (item.type.startsWith('plugin:') && !item.linkedPluginTypes.includes(item.type) && item.linkedPluginTypes[0]) {
+      if (item.type.startsWith('plugin:') && !types.value.get(item.type)?.credentialProvider
+        && !item.linkedPluginTypes.includes(item.type) && item.linkedPluginTypes[0]) {
         return { ...item, type: item.linkedPluginTypes[0] }
       }
       return item
     })
-    types.value = new Map(descriptors.types.map((type) => [type.type, type]))
   } catch (err) {
     if (!request.signal.aborted) loadError.value = errorMessage(err) || 'Try loading the credentials again.'
   } finally {

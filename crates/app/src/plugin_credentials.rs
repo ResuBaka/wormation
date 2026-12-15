@@ -100,7 +100,9 @@ pub async fn apply(
             .await?
             .pop()
             .ok_or(Error::NotFound("credential candidate"))?;
-        if candidate.target_type != change.target_type || !candidate.reason.is_empty() {
+        if candidate.target_type != change.target_type
+            || (change.grant && !candidate.reason.is_empty())
+        {
             return Err(Error::Conflict("incompatible plugin credential"));
         }
         if change.grant == candidate.linked {

@@ -156,10 +156,12 @@ async fn execute(
             .map_err(|_| "could not record the database catalog page".into());
     }
 
-    let credential = resolver
-        .resolve(address.credential)
-        .await
-        .map_err(|err| err.to_string())?;
+    let credential = if job.kind == "test" {
+        resolver.resolve_for_test(address.credential).await
+    } else {
+        resolver.resolve(address.credential).await
+    }
+    .map_err(|err| err.to_string())?;
     if job.kind == "models" {
         let client = wormation_ai::Client::from_credential(http.clone(), &credential)
             .map_err(|error| error.to_string())?;
@@ -186,7 +188,7 @@ async fn run_connection_test(
 ) -> Result<(), String> {
     if credential.kind.starts_with("plugin:") {
         if let Some(id) = job.credential_id
-            && !wormation_db::plugin_links::allowed(
+            && !wormation_db::plugin_links::management_allowed(
                 resolver.pool,
                 resolver.tenant,
                 id,
@@ -1370,6 +1372,99 @@ mod tests {
             Err(wormation_credentials::ResolveError::PluginNotGranted)
         ));
         assert_eq!(requests.load(Ordering::SeqCst), 4);
+
+        // A provider owner can test a connection without an executable
+        // consumer. Its approval must never act as a node grant.
+        let provider_type = "plugin:standalone-oauth";
+        let mut recipe = grant.recipe;
+        recipe.bindings.clear();
+        let mut tx = pool.begin().await.unwrap();
+        plugins::install(
+            &mut tx,
+            tenant,
+            plugins::Upload {
+                package: "accounts",
+                version: "1.0.0",
+                digest: &[6; 32],
+                kinds: &[],
+                hosts: &hosts,
+                tenant_hosts: false,
+                hosts_from_credentials: true,
+                credential: false,
+                component: &[],
+                recipes: [(provider_type.to_owned(), recipe)].into(),
+                icon: "",
+                icons: json!({}),
+            },
+            &[6; 32],
+            None,
+            None,
+            plugins::Provider::Contract("accounts@1.0.0#fixture"),
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let approve = async |types: &[String]| {
+            plugins::activate(
+                &pool,
+                tenant,
+                plugins::Activation {
+                    package: "accounts",
+                    version: "1.0.0",
+                    enabled: false,
+                    hosts: &hosts,
+                    credential: false,
+                    approved_types: types,
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        };
+        approve(&[provider_type.into()]).await;
+        let account = Address {
+            tenant,
+            credential: Uuid::new_v4(),
+        };
+        credentials::create(
+            &pool,
+            credentials::Create {
+                address: account,
+                owner: user.id,
+                name: "Provider account",
+                kind: provider_type,
+                key_id: &public.id(),
+                sealed_fields: &public
+                    .seal_fields(
+                        account,
+                        &SecretFields::from_strings(
+                            [("client_secret".into(), "plugin-secret".into())].into(),
+                        ),
+                    )
+                    .unwrap(),
+                public_meta: &stored.metadata.public_meta.0,
+                inbound_verifier: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            !wormation_db::plugin_links::allowed(&pool, tenant, account.credential, provider_type)
+                .await
+                .unwrap()
+        );
+        assert!(matches!(
+            resolver.resolve(account.credential).await,
+            Err(wormation_credentials::ResolveError::PluginNotGranted)
+        ));
+        let tested = resolver.resolve_for_test(account.credential).await.unwrap();
+        assert_eq!(tested.secrets.get("accessToken"), Some("plugin-token-4"));
+        approve(&[]).await;
+        assert!(matches!(
+            resolver.resolve_for_test(account.credential).await,
+            Err(wormation_credentials::ResolveError::PluginNotGranted)
+        ));
+        assert_eq!(requests.load(Ordering::SeqCst), 5);
         server.abort();
     }
 }

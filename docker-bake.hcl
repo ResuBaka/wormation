@@ -53,7 +53,8 @@ target "worker" {
 
 target "admin-ui" {
   inherits = ["_image"]
-  dockerfile = "docker/admin-ui.Dockerfile"
+  dockerfile = "docker/Dockerfile"
+  target = "admin-ui"
   tags = ["${IMAGE_PREFIX}-admin-ui:${IMAGE_TAG}"]
   cache-from = IMAGE_CACHE == "off" ? [] : ["type=gha,scope=wormation-ui"]
   cache-to = IMAGE_CACHE == "write" ? ["type=gha,scope=wormation-ui,mode=max,ignore-error=true"] : []

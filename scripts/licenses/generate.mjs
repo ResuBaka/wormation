@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 import { directory, render, sha, trademarks, verify } from './model.mjs'
 
+const { values: { target, out, check, bundle } } = parseArgs({ options: {
+  bundle: { type: 'boolean' },
+  target: { type: 'string', default: 'amd64' }, out: { type: 'string' }, check: { type: 'boolean' },
+} })
+const triple = new Map([['amd64', 'x86_64-unknown-linux-gnu'], ['arm64', 'aarch64-unknown-linux-gnu']]).get(target)
+assert(triple, `Unsupported Linux release target: ${target}`)
+if (out) assert.notEqual(resolve(out), resolve(directory), 'Use a separate output directory')
+if (bundle) assert(check && out, 'Production bundle requires --check and --out')
 const read = file => readFileSync(file, 'utf8')
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 128 << 20 })
 const metadata = JSON.parse(run('cargo', 'metadata', '--locked', '--offline', '--format-version', '1'))
@@ -18,6 +27,7 @@ const license_texts = {}
 function add(ecosystem, p, shipped_in, text, notice_text, obligation_notes) {
   const { name, version, license } = p
   const id = `${ecosystem}:${name}@${version}`
+  assert(text.trim(), `Missing terms for ${id}; review upstream LICENSE and scripts/licenses/upstream`)
   const license_text_id = 'text-' + sha(text).slice(0, 16)
   license_texts[license_text_id] = text
   const repository = (p.repository?.url ?? p.repository ?? p.homepage ?? '')
@@ -56,7 +66,7 @@ function clarification(p) {
 const scopes = new Map()
 for (const scope of ['server', 'worker', 'code-wasm']) {
   const wasm = scope === 'code-wasm'
-  const tree = run('cargo', 'tree', '--locked', '--offline', '--target', wasm ? 'wasm32-wasip2' : 'x86_64-unknown-linux-gnu',
+  const tree = run('cargo', 'tree', '--locked', '--offline', '--target', wasm ? 'wasm32-wasip2' : triple,
     '-p', wasm ? 'wormation-code-plugin' : `wormation-${scope}`, '--prefix', 'none', '-e', 'normal,no-proc-macro')
   for (const line of new Set(tree.trim().split('\n'))) {
     const key = line.split(' ').slice(0, 2).join(' ')
@@ -78,12 +88,12 @@ for (const [key, shipped] of scopes) {
 // Vite's output graph includes lazy chunks and excludes tree-shaken build tools.
 const bundled = new Set()
 const { build } = await import('../../admin-ui/node_modules/vite/dist/node/index.js')
-await build({ root: 'admin-ui', logLevel: 'error', build: { write: false }, plugins: [{
+await build({ root: 'admin-ui', logLevel: 'error', build: { write: !!bundle }, plugins: [{
   name: 'notice-inventory',
   generateBundle(_, output) {
     for (const chunk of Object.values(output)) {
-      if (chunk.type !== 'chunk') continue
-      for (const id of Object.keys(chunk.modules)) {
+      const inputs = chunk.type === 'chunk' ? Object.keys(chunk.modules) : chunk.originalFileNames
+      for (const id of inputs) {
         const path = id.replace(/^\0/, '').split('?')[0]
         const dir = path.match(/^(.+\/node_modules\/(?:@[^/]+\/)?[^/]+)/)?.[1]
         if (dir && existsSync(`${dir}/package.json`)) bundled.add(realpathSync(dir))
@@ -92,7 +102,13 @@ await build({ root: 'admin-ui', logLevel: 'error', build: { write: false }, plug
   },
 }] })
 // Vue's ESM facade can disappear from chunk.modules after re-export resolution.
-for (const name of ['vue', 'tailwindcss', 'tw-animate-css']) bundled.add(realpathSync(`admin-ui/node_modules/${name}`))
+bundled.add(realpathSync('admin-ui/node_modules/vue'))
+for (const [, name] of read('admin-ui/src/style.css').matchAll(/@import\s+['"]([^.'"][^'"]*)['"]/g)) {
+  bundled.add(realpathSync(`admin-ui/node_modules/${name}`))
+}
+for (const file of readdirSync('admin-ui/public', { recursive: true })) {
+  assert(!/\.(woff2?|ttf|otf|js|css|wasm)$/i.test(file), `Review public asset terms before bundling: ${file}`)
+}
 const prod = JSON.parse(run('pnpm', '-C', 'admin-ui', 'licenses', 'list', '--prod', '--json'))
 const paths = new Set(Object.values(prod).flatMap(group => group.flatMap(p => p.paths.map(path => realpathSync(path)))))
 const seen = new Set()
@@ -127,9 +143,24 @@ const model = { schema_version: 1, wormation_version: version, wormation_license
 const text = render(model)
 model.notice_sha256 = sha(text)
 verify(model, text, own)
-for (const [file, content] of [['THIRD_PARTY_LICENSES.txt', text], ['third-party-licenses.json', JSON.stringify(model) + '\n']]) {
-  const path = `${directory}/${file}`
-  if (process.argv.includes('--check')) assert(read(path) === content, `Stale ${path}; run just licenses-generate`)
-  else writeFileSync(path, content)
+const artifacts = [['THIRD_PARTY_LICENSES.txt', text], ['third-party-licenses.json', JSON.stringify(model) + '\n']]
+// Keep the full amd64 review snapshot and pin both outputs for other release architectures.
+const pin = `scripts/licenses/${target}.sha256`
+const hashes = artifacts.map(([file, content]) => `${sha(content)}  ${file}\n`).join('')
+if (check) {
+  const baseline = JSON.parse(read(`${directory}/third-party-licenses.json`))
+  const expected = new Map(baseline.components.map(c => [c.id, c]))
+  const changed = components.filter(c => JSON.stringify(expected.get(c.id)) !== JSON.stringify(c)).map(c => c.id)
+  for (const c of components) expected.delete(c.id)
+  const hint = `Review ${[...changed, ...expected.keys()].join(', ') || 'lockfiles or rendered terms'}; run just licenses-generate`
+  if (target === 'amd64') {
+    for (const [file, content] of artifacts) assert(read(`${directory}/${file}`) === content, `Stale ${file}. ${hint}`)
+  } else assert(read(pin) === hashes, `Stale ${pin}. ${hint}`)
+}
+if (out) mkdirSync(out, { recursive: true })
+else if (!check && target !== 'amd64') writeFileSync(pin, hashes)
+for (const [file, content] of artifacts) {
+  if (out || (!check && target === 'amd64')) writeFileSync(join(out ?? directory, file), content)
+  if (bundle) writeFileSync(join('admin-ui/dist/licenses', file), content)
   console.log(sha(content), file, components.length, 'components')
 }

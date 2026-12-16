@@ -5,7 +5,27 @@ Open `/licenses` from Sign in or the Account menu. Search by copyright holder, f
 
 == Reproduce the inventory
 
-After `cargo fetch --locked` and `pnpm install --frozen-lockfile`, run `just licenses-generate` and commit both generated files under `admin-ui/public/licenses/`. Run `just licenses` to compare them with the resolved sources. The JSON manifest records lockfile hashes, component scopes, deduplicated texts and the SHA-256 of the plain text. Committing one pair keeps local Vite, standalone Docker, Compose and Bake builds independent of extra toolchains. Run `docker buildx bake --load` followed by `bash docker/check-notices.sh` to verify the image files and HTTP responses.
+After `cargo fetch --locked` and `pnpm install --frozen-lockfile`, run `just licenses`.
+`just build` generates the Linux amd64 release inventory in `target/licenses/`.
+Standalone Docker builds, Compose and Bake share the `notices` stage for the target Linux architecture.
+The Code guest uses `wasm32-wasip2`. The release builds use default features.
+The JSON manifest records lockfile hashes, component scopes, deduplicated texts and the SHA-256 of the plain text.
+
+For a stale snapshot, inspect the reported package, lockfile, upstream terms and NOTICE before accepting changes.
+Generate an isolated candidate with `node scripts/licenses/generate.mjs --target arm64 --out target/review-arm64` (or `amd64`).
+The arm64 graph omits the x86-only `core_detect` crate. Other architectures fail closed.
+After review, run `just licenses-generate` and commit the amd64 files under `admin-ui/public/licenses/` and `scripts/licenses/arm64.sha256`.
+Run `just licenses`, `docker buildx bake --load` and `bash docker/check-notices.sh`.
+The last command exports fresh notices and compares the three images, HTTP responses and manifest digest. Rebuild stale images rather than editing them.
+
+== Release review
+
+For the current OR choices use MIT where offered, otherwise Apache-2.0 where offered, otherwise ISC.
+Apply this rule within each alternative group, preserving every AND condition, including Unicode, BSD and Feather.
+Retain supplied exceptions and upstream notices (including `object_store` and `reka-ui`); identify modified Apache files explicitly.
+Policy approval and redistribution obligations are separate checks.
+The release maintainer must resolve uncertain brand adaptations before distributing affected artwork and obtain the theme maintainer's license grant before separate theme redistribution.
+Hold affected releases until rights and any required source offers are documented.
 
 The audit found MIT metadata throughout the workspace but incomplete attribution in distributions.
 `cargo-about` 0.9.3 supports frozen and target-filtered graphs, but its license grouping does not supply our per-binary membership, verbatim NOTICE inventory or Vite graph. Instead `scripts/licenses/generate.mjs` combines Cargo metadata with normal dependency trees for the Linux release binaries and WASI guest, excluding build tools, proc macros, bench and example roots. It checks Vite's output against pnpm and includes CSS imports explicitly. `cargo-deny` remains the Rust policy gate.

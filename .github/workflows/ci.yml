@@ -242,6 +242,7 @@ jobs:
           cargo fetch --locked
           pnpm -r licenses list --json | node admin-ui/scripts/check-licenses.mjs --workspace
           node scripts/licenses/generate.mjs --check
+          node scripts/licenses/generate.mjs --check --target arm64
           node --test scripts/licenses/model.test.mjs
 
   docs:

@@ -160,8 +160,10 @@ dev-urls:
 
 # Build Rust and the Admin UI
 build:
-    cargo build --workspace
-    pnpm -C admin-ui build
+    cargo build --workspace --locked
+    cargo fetch --locked
+    pnpm -C admin-ui typecheck
+    node scripts/licenses/generate.mjs --check --out target/licenses --bundle
 
 # Free disk space used by local Cargo build artifacts
 clean-rust:
@@ -219,10 +221,12 @@ licenses:
 
 licenses-generate:
     node scripts/licenses/generate.mjs
+    node scripts/licenses/generate.mjs --target arm64
 
 licenses-check:
     pnpm -r licenses list --json | node admin-ui/scripts/check-licenses.mjs --workspace
     node scripts/licenses/generate.mjs --check
+    node scripts/licenses/generate.mjs --check --target arm64
     node --test scripts/licenses/model.test.mjs
 
 # Scan Git history for secrets (requires Gitleaks)

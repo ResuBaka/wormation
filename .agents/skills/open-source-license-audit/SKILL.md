@@ -7,6 +7,15 @@ description: Audit Wormation releases, branches or local changes for MIT compati
 
 Review only unless asked to edit. Identify the revision, local changes and target images. Compare the actual distribution with its inputs; a green allowlist alone cannot establish compliance.
 
+Start with `git rev-parse HEAD`, `git status --short` and the target architecture.
+Report each finding as **revision / target / component@version / SPDX / evidence path and observation / obligation / impact / proposed fix**.
+List unverified checks explicitly, including unavailable images. Assign uncertain artwork or theme rights to the release maintainer and block the affected distribution pending written clearance.
+Never refresh a baseline to clear an unexplained difference.
+
+Run `node --test scripts/licenses/model.test.mjs` for clean and broken distributions.
+With dependencies fetched, use `node scripts/licenses/generate.mjs --check --target amd64 --out "$scratch/amd64"` and repeat for `arm64` under a fresh temporary directory.
+The amd64 snapshot and arm64 digest pins are review inputs. After an approved change run `just licenses-generate`, inspect both architectures, then repeat `just licenses` and `bash docker/check-notices.sh` against newly loaded images.
+
 | Area | Inspect and reproduce |
 |---|---|
 | Ownership | Compare `LICENSE`, `Cargo.toml`, `cargo metadata --locked --format-version 1` and the three workspace package.json files. Check new source headers. |

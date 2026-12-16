@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - Marketplace results and Versions show the source forge and mark official Wormation repositories on GitHub and Codeberg.
 
+### Changed
+
+- Release builds generate architecture-specific license notices and verify the downloads and all three images before publication.
+
 ## [0.26.0] - 2026-12-16
 
 ### Added

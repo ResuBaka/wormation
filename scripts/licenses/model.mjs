@@ -28,3 +28,23 @@ export function verify(model, text, license) {
   assert.equal(model.wormation_license_text, license)
   assert(sha(text) === model.notice_sha256 && render(model) === text, 'Notice / manifest mismatch')
 }
+
+export function audit(model, text, license, lucide, reference) {
+  for (const component of model.components) {
+    const terms = model.license_texts[component.license_text_id]
+    if (component.name === '@lucide/vue' || component.name === 'Lucide Icons & Feather Icons') {
+      assert(terms === lucide, `${component.id}: restore full Lucide/Feather attribution from @lucide/vue/LICENSE`)
+    }
+    if (component.license === 'MPL-2.0') {
+      assert(component.obligation_notes?.includes(`/${component.name}/${component.version}/download`),
+        `${component.id}: restore matching MPL source URL`)
+    }
+  }
+  const entries = new Map(model.components.map(c => [c.id, c]))
+  for (const c of reference.components) {
+    assert(entries.has(c.id), `${c.id}: restore missing component from fresh build`)
+    if (c.notice_text) assert(entries.get(c.id).notice_text === c.notice_text, `${c.id}: restore upstream NOTICE verbatim`)
+  }
+  assert(sha(text) === reference.notice_sha256, 'Image /licenses/THIRD_PARTY_LICENSES.txt differs; rebuild from fresh notices')
+  verify(model, text, license)
+}

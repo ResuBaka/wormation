@@ -135,7 +135,7 @@ services:
 
   admin-ui:
     profiles: [stack]
-    build: { context: .., dockerfile: docker/admin-ui.Dockerfile }
+    build: { context: .., dockerfile: docker/Dockerfile, target: admin-ui }
     ports:
       - "8000:80"
     depends_on: [server]

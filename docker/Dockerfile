@@ -13,6 +13,33 @@ COPY examples/plugins/hello examples/plugins/hello
 FROM workspace AS planner
 RUN cargo chef prepare
 
+# One target-specific notice build for all runtimes, including standalone UI builds.
+FROM node:24-slim AS node
+FROM chef AS notice-deps
+COPY --from=node /usr/local/bin/node /usr/local/bin/
+COPY --from=node /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/corepack
+RUN node /usr/local/lib/node_modules/corepack/dist/corepack.js enable --install-directory /usr/local/bin pnpm
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY admin-ui/package.json admin-ui/
+COPY docs/package.json docs/
+RUN pnpm install --frozen-lockfile --filter @wormation/admin-ui
+COPY --from=workspace /src/ ./
+RUN cargo fetch --locked
+
+FROM notice-deps AS notices
+COPY LICENSE ./
+COPY scripts/licenses scripts/licenses
+COPY admin-ui admin-ui
+ARG TARGETARCH
+RUN node scripts/licenses/generate.mjs --target "$TARGETARCH" --out /notices --check --bundle
+
+FROM scratch AS notice-export
+COPY --from=notices /notices/ /
+
+FROM notices AS ui-build
+COPY docs/modules/tutorials/attachments docs/modules/tutorials/attachments
+RUN pnpm -C admin-ui typecheck
+
 # Keep dependencies in ordinary layers: cache mounts aren't exported to GHA.
 FROM chef AS wasm
 RUN rustup target add wasm32-wasip2
@@ -41,7 +68,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 wormation
 COPY --from=wasm /src/target/wasm32-wasip2/release/wormation_code_plugin.wasm /usr/local/share/wormation/code.wasm
-COPY LICENSE admin-ui/public/licenses/THIRD_PARTY_LICENSES.txt /licenses/
+COPY LICENSE /licenses/
+COPY --from=notices /notices/THIRD_PARTY_LICENSES.txt /licenses/
 USER wormation
 
 FROM runtime AS server
@@ -52,3 +80,10 @@ ENTRYPOINT ["wormation-server"]
 FROM runtime AS worker
 COPY --from=build /src/target/release/wormation-worker /usr/local/bin/
 ENTRYPOINT ["wormation-worker"]
+
+FROM nginx:1-alpine AS admin-ui
+ENV WORMATION_API_UPSTREAM=server:8080
+COPY docker/nginx.conf /etc/nginx/templates/default.conf.template
+COPY --from=ui-build /src/admin-ui/dist /usr/share/nginx/html
+COPY LICENSE /licenses/
+COPY --from=notices /notices/THIRD_PARTY_LICENSES.txt /licenses/

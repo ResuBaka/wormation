@@ -613,7 +613,9 @@ for `$json` (default `{}`), for example `{"value":"sample"}`. No upstream
 or downstream steps run. Use *Load input* and *Test this node* in the inspector
 when you need workflow input instead.
 
-Inspect the returned rows or `rowsAffected` in *Results*. The test appears
+Inspect the returned rows or `rowsAffected` in *Results*. Drag the divider
+above *Results* or focus it and press Up or Down to resize the pane.
+Double-click the divider to restore the default 50/50 split. The test appears
 in execution history and follows the flow's data storage policy. *Stop*
 requests cancellation. Writes can commit: closing the editor or discarding
 edits does not stop a run or undo database changes.

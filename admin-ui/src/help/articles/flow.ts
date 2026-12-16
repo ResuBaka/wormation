@@ -280,6 +280,7 @@ export default {
         'Choose Refresh schema browser to reload metadata. The editor remembers open branches and whether you hid the desktop pane while editing this node.',
         'Drag a name to its place in the SQL, or select it and choose Insert to replace selected text or insert at the caret. Use arrow keys to navigate and Enter to insert. The editor quotes names and includes the schema or database for tables and views.',
         'In a standalone flow, choose Execute to try the entire draft statement with the selected credential. Test input is one JSON object for $json in Bound parameters, for example {"value":"sample"}. Other flow nodes do not run. Inspect rows or rowsAffected under Results. Stop requests cancellation.',
+        'The query and Results share the space equally by default. Drag the divider or focus it and use the Up and Down arrow keys to resize the panes. Double-click the divider to restore the 50/50 split.',
         'Execution creates a run in history and writes can commit. Cancel discards your edits, not database changes. Apply to node changes only the SQL. For actual workflow input, use Load input and Test this node. Legacy statements keep their behavior until you choose Enable direct SQL.',
       ],
     },

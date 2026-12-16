@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ChevronDown, Play, Square } from '@lucide/vue'
+import { useElementSize } from '@vueuse/core'
 import { computed, inject, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { errorMessage, runClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useRunMonitor } from '@/stores/run'
+import PanelResizeHandle from '../PanelResizeHandle.vue'
 import RunDataPanel from '../RunDataPanel.vue'
 import { sqlRunBlocker, sqlRunContext, sqlRunRequest } from './sqlRun'
 
@@ -14,6 +16,14 @@ const context = computed(() => workspace?.value?.nodeId === props.nodeId ? works
 const input = ref('{}')
 const submitted = shallowRef<{ sql: string; input: string }>()
 const expanded = ref(true)
+const panes = ref<HTMLElement>()
+const { height } = useElementSize(panes)
+const preferredHeight = ref<number>()
+const availableHeight = computed(() => Math.max(0, Math.floor(height.value) - 10)) // Exclude the divider.
+const minHeight = computed(() => Math.min(80, Math.floor(availableHeight.value / 3)))
+const maxHeight = computed(() => availableHeight.value - minHeight.value)
+const resultHeight = computed(() => Math.min(maxHeight.value,
+  Math.max(minHeight.value, preferredHeight.value ?? Math.round(availableHeight.value / 2))))
 const pending = ref(false)
 const stopping = ref(false)
 const failure = ref('')
@@ -116,48 +126,64 @@ async function stop() {
       </label>
       <span class="text-xs text-muted-foreground">{{ blocker || 'Recorded in run history. Closing the editor does not undo database writes.' }}</span>
     </div>
-    <slot />
-    <section
-      v-if="submitted && context"
-      aria-label="SQL results"
-      class="max-h-[40%] shrink-0 overflow-auto border-t"
+    <div
+      ref="panes"
+      class="flex min-h-0 flex-1 flex-col"
     >
-      <button
-        type="button"
-        class="sticky top-0 z-10 flex w-full items-center gap-2 bg-muted px-3 py-2 text-left text-xs font-medium"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
+      <slot />
+      <PanelResizeHandle
+        v-if="submitted && context && expanded"
+        side="top"
+        aria-label="Resize SQL results"
+        :height="resultHeight"
+        :min-height="minHeight"
+        :max-height="maxHeight"
+        @resize="preferredHeight = $event"
+        @reset="preferredHeight = undefined"
+      />
+      <section
+        v-if="submitted && context"
+        aria-label="SQL results"
+        class="shrink-0 overflow-auto border-t"
+        :style="expanded ? { height: `${resultHeight}px` } : undefined"
       >
-        <ChevronDown
-          class="size-4"
-          :class="{ '-rotate-90': !expanded }"
-        />
-        <span role="status">Results · {{ watchError ? 'Connection lost' : status || (pending ? 'Starting…' : runId ? 'Queued' : 'Failed') }}</span>
-        <span
-          v-if="stale"
-          class="text-muted-foreground"
-        >SQL or input changed since execution</span>
-      </button>
-      <div
-        v-if="expanded && (message || status === 'succeeded')"
-        class="p-3 text-sm"
-      >
-        <p
-          v-if="message"
-          role="alert"
-          class="whitespace-pre-wrap wrap-anywhere text-destructive"
+        <button
+          type="button"
+          class="sticky top-0 z-10 flex w-full items-center gap-2 bg-muted px-3 py-2 text-left text-xs font-medium"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
         >
-          {{ message }}
-        </p>
-        <RunDataPanel
-          v-if="runId && status === 'succeeded'"
-          :key="runId"
-          :run-id="runId"
-          :node-id="context.nodeId"
-          side="output"
-          :version="status"
-        />
-      </div>
-    </section>
+          <ChevronDown
+            class="size-4"
+            :class="{ '-rotate-90': !expanded }"
+          />
+          <span role="status">Results · {{ watchError ? 'Connection lost' : status || (pending ? 'Starting…' : runId ? 'Queued' : 'Failed') }}</span>
+          <span
+            v-if="stale"
+            class="text-muted-foreground"
+          >SQL or input changed since execution</span>
+        </button>
+        <div
+          v-if="expanded && (message || status === 'succeeded')"
+          class="p-3 text-sm"
+        >
+          <p
+            v-if="message"
+            role="alert"
+            class="whitespace-pre-wrap wrap-anywhere text-destructive"
+          >
+            {{ message }}
+          </p>
+          <RunDataPanel
+            v-if="runId && status === 'succeeded'"
+            :key="runId"
+            :run-id="runId"
+            :node-id="context.nodeId"
+            side="output"
+            :version="status"
+          />
+        </div>
+      </section>
+    </div>
   </div>
 </template>

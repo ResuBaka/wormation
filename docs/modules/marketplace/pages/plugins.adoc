@@ -2,6 +2,10 @@
 
 == Marketplace and private sources
 
+Check *Source* under each repository in search results and *Versions* to distinguish identical paths on different instances.
+*Official* identifies repositories owned by the Wormation organization on built-in GitHub or Codeberg (Forgejo).
+It does not verify a release signature. Check the repository, tag and signature separately in the install preview.
+
 In *Admin settings → Plugins → Marketplace*, select GitHub (the default) or a configured instance and search using literal words.
 Discovery uses the self-applied `wormation-plugin` repository topic.
 Check the publisher: the topic is not an endorsement and a tag does not prove which sources produced a binary.

@@ -3,6 +3,7 @@ import type { GuideArticle } from '../topics'
 export default {
   intro: 'Install and manage versioned WASM packages that add node types to the current tenant.',
   sections: [
+    { title: 'Identify a marketplace repository', paragraphs: ['Check Source beneath the repository name in search results and Versions. It identifies the listing’s forge, even if a different server has a repository with the same name. Official means the Wormation organization owns the repository on built-in GitHub or Codeberg. Check the signature separately in Preview: an official release can be unsigned.'] },
     { title: 'Share an account between plugins', steps: [
       'Check the required provider in the Marketplace preview. Install the exact credential provider in this tenant first. A provider holds definitions, has no nodes and does not need enabling.',
       'Choose Manage credential types on the provider. Approve the required hosts and types, then choose Save approvals. Create the account under Credentials → New credential → Credential providers.',

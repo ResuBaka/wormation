@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { create } from '@bufbuild/protobuf'
-import { ChevronRight, ExternalLink, LoaderCircle, Search, Terminal } from '@lucide/vue'
+import { ChevronRight, LoaderCircle, Search, Terminal } from '@lucide/vue'
+import MarketplaceRepository from './MarketplaceRepository.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { errorMessage, pluginClient } from '@/api/client'
@@ -113,10 +114,14 @@ async function run(action: () => Promise<void>) {
 }
 async function load() {
   const data = await pluginClient.listPluginSources({}, { signal })
+  const previousInstance = selected.value
   discovery.value = data.discoveryEnabled
   sources.value = data.sources
   instances.value = data.instances
-  if (!selected.value) instanceId.value = ''
+  if (previousInstance && !selected.value) {
+    instanceId.value = ''
+    error.value = `${previousInstance.name} is disabled or no longer registered.`
+  }
   results.value = undefined
 }
 onMounted(() => run(load))
@@ -186,6 +191,7 @@ function updates(origin: PluginOrigin) {
   tab.value = origin.sourceId ? 'Private sources' : 'Marketplace'
   if (origin.instanceId && !available.value.some(i => i.id === origin.instanceId)) {
     reset()
+    results.value = undefined
     error.value = `${origin.instanceName} is disabled or no longer registered.`
     return
   }
@@ -320,15 +326,13 @@ function install(previewId: string) {
               class="flex flex-wrap items-center justify-between gap-3 border-b pb-4"
             >
               <div class="min-w-0 flex-1 basis-64 space-y-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <a
-                    class="inline-flex min-w-0 items-center gap-1 font-semibold [overflow-wrap:anywhere] hover:underline"
-                    :href="`${selected && selected.provider !== 'github' ? selected.baseUrl : 'https://github.com'}/${repo.name}`"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >{{ repo.name }} <ExternalLink class="size-3.5 shrink-0 text-muted-foreground" /></a>
+                <MarketplaceRepository
+                  :name="repo.name"
+                  :instance="selected"
+                  link
+                >
                   <PluginStatus :state="repo.installed ? 'Installed' : 'Not installed'" />
-                </div>
+                </MarketplaceRepository>
                 <p class="max-w-prose text-muted-foreground [overflow-wrap:anywhere]">
                   {{ repo.description }}
                 </p>
@@ -489,10 +493,17 @@ function install(previewId: string) {
           >
             Back
           </Button>
-          <strong>{{
-            remote.case === 'github' ? remote.value.name : remote.case === 'marketplace' && remote.value.operation.case === 'repository'
-              ? `${selected?.name} · ${remote.value.operation.value.name}` : sources.find((s) => s.id === remote?.value)?.name
-          }}</strong>
+          <MarketplaceRepository
+            v-if="remote.case === 'github'"
+            :name="remote.value.name"
+            :instance="undefined"
+          />
+          <MarketplaceRepository
+            v-else-if="remote.case === 'marketplace' && remote.value.operation.case === 'repository' && selected"
+            :name="remote.value.operation.value.name"
+            :instance="selected"
+          />
+          <strong v-else>{{ sources.find((s) => s.id === remote?.value)?.name }}</strong>
           <label><input
             v-model="prerelease"
             type="checkbox"

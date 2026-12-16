@@ -8,6 +8,8 @@ import SimpleSelect from './SimpleSelect.vue'
 import type { GetPluginFetchResponse } from '@/gen/wormation/v1/plugin_pb'
 import { FetchPluginResponseSchema, GetPluginFetchResponseSchema, ListPluginSourcesResponseSchema, PluginFetchPhase, SearchPluginsResponseSchema } from '@/gen/wormation/v1/plugin_pb'
 import PluginMarketplace from './PluginMarketplace.vue'
+import MarketplaceRepository from './MarketplaceRepository.vue'
+import { MarketplaceInstanceSchema, PluginOriginSchema } from '@/gen/wormation/v1/plugin_pb'
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ administrator: true }) }))
 vi.mock('@/api/client', () => ({
@@ -46,22 +48,77 @@ it('keeps private registrations out of public search and fetches no bundles on s
   view.unmount()
 })
 
+it.each([
+  ['', '', 'GitHub · github.com', 'GitHub', 'wormation/first'],
+  ['', '', 'GitHub · github.com', 'GitHub', 'Wormation/second'],
+  ['forgejo', 'https://codeberg.org', 'Engineering · Forgejo · codeberg.org', 'Codeberg', 'wormation/first'],
+  ['forgejo', 'https://codeberg.org', 'Engineering · Forgejo · codeberg.org', 'Codeberg', 'Wormation/second'],
+  ['gitlab', 'https://git.example.net:8443/dev', 'Engineering · GitLab · git.example.net:8443/dev', '', 'acme/tools/format'],
+  ['forgejo', 'https://git.example.org', 'Engineering · Forgejo · git.example.org', '', 'acme/format'],
+])('shows %s %s source %s and owner %s for %s through Versions', async (provider, baseUrl, source, owner, name) => {
+  vi.useFakeTimers()
+  vi.mocked(pluginClient.listPluginSources).mockResolvedValue(create(ListPluginSourcesResponseSchema, {
+    discoveryEnabled: true, instances: [{ id: 'forge', name: 'Engineering', provider, baseUrl, enabled: true }],
+  }))
+  const search = create(SearchPluginsResponseSchema, { repositories: [{ name, installed: name.endsWith('first') }] })
+  vi.mocked(pluginClient.searchPlugins).mockResolvedValue(search)
+  vi.mocked(pluginClient.fetchPlugin).mockResolvedValue(create(FetchPluginResponseSchema, { id: 'query' }))
+  vi.mocked(pluginClient.getPluginFetch).mockResolvedValue(create(GetPluginFetchResponseSchema, { ready: true, search }))
+  const view = mount(PluginMarketplace, { props: { installed: [], modelValue: 'Marketplace' } })
+  try {
+    await flushPromises()
+    if (provider) await view.get('select').setValue('forge')
+    await view.get('form').trigger('submit')
+    await vi.advanceTimersByTimeAsync(1000)
+    const check = () => {
+      expect(view.text()).toContain(`Source: ${source}`)
+      if (owner) expect(view.text()).toContain(`Official: Repository owned by the Wormation organization on ${owner}`)
+      else expect(view.text()).not.toContain('Official')
+    }
+    check()
+    expect(view.get('a').attributes('href')).toBe(`${baseUrl || 'https://github.com'}/${name}`)
+    await view.findAll('button').find(b => b.text() === 'Versions')?.trigger('click')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.get('strong').text()).toBe(name)
+    check()
+    view.vm.updates(create(PluginOriginSchema, { instanceId: 'missing', instanceName: 'Removed' }))
+    await flushPromises()
+    expect(view.text()).toContain('Removed is disabled or no longer registered.')
+    expect(view.text()).not.toContain('Source:')
+  } finally {
+    view.unmount()
+    vi.useRealTimers()
+  }
+})
+
+it('rejects ambiguous forge roots and non-organization repositories', () => {
+  for (const root of ['http://codeberg.org', 'https://codeberg.org.evil', 'https://user@codeberg.org',
+    'https://codeberg.org:8443', 'https://codeberg.org/a', 'https://codeberg.org?', 'https://codeberg.org#']) {
+    const instance = create(MarketplaceInstanceSchema, { provider: 'forgejo', baseUrl: root, name: 'GitHub' })
+    expect(mount(MarketplaceRepository, { props: { instance, name: 'wormation/repo' } }).text()).not.toContain('Official')
+  }
+  for (const name of ['wormation-tools/repo', 'other/wormation', 'fork/repo', 'wormation/a/b', 'wormation/']) {
+    expect(mount(MarketplaceRepository, { props: { name, instance: undefined } }).text()).not.toContain('Official')
+  }
+})
+
 it('drops late results and binds repository selection to the selected instance revision', async () => {
   vi.useFakeTimers()
   vi.mocked(pluginClient.listPluginSources).mockResolvedValue(create(ListPluginSourcesResponseSchema, {
     discoveryEnabled: true,
     instances: ['one', 'two'].map(id => ({
-      id, name: id, provider: 'gitlab', enabled: true, baseUrl: `https://${id}.example`, revision: 3n,
+      id, name: id === 'one' ? 'Official host' : 'GitHub', provider: 'forgejo', enabled: true,
+      baseUrl: id === 'one' ? 'https://codeberg.org' : 'https://two.example', revision: 3n,
     })),
   }))
   const fetch = vi.mocked(pluginClient.fetchPlugin).mockResolvedValue(create(FetchPluginResponseSchema, { id: 'query' }))
   const status = vi.mocked(pluginClient.getPluginFetch)
-  const reply = (name: string) => create(GetPluginFetchResponseSchema, {
-    ready: true, search: { repositories: [{ id: 42n, name }] },
+  const reply = (installed: boolean) => create(GetPluginFetchResponseSchema, {
+    ready: true, search: { repositories: [{ id: 42n, name: 'wormation/repo', installed }] },
   })
   status.mockImplementationOnce(() => new Promise<GetPluginFetchResponse>(resolve => {
-    setTimeout(() => resolve(reply('one/private')), 1500)
-  })).mockResolvedValueOnce(reply('org/subgroup/format'))
+    setTimeout(() => resolve(reply(true)), 1500)
+  })).mockResolvedValueOnce(reply(false))
   const view = mount(PluginMarketplace, {
     props: { installed: [], modelValue: 'Marketplace' },
     global: { stubs: { SegmentedControl: true } },
@@ -77,7 +134,10 @@ it('drops late results and binds repository selection to the selected instance r
     await view.get('form').trigger('submit')
     await vi.advanceTimersByTimeAsync(1000)
     await vi.advanceTimersByTimeAsync(500)
-    expect(view.get('a').attributes('href')).toBe('https://two.example/org/subgroup/format')
+    expect(view.get('a').attributes('href')).toBe('https://two.example/wormation/repo')
+    expect(view.text()).toContain('Source: GitHub · Forgejo · two.example')
+    expect(view.text()).toContain('Not installed')
+    expect(view.text()).not.toContain('Official:')
     await view.findAll('button').find(b => b.text() === 'Versions')?.trigger('click')
     expect(fetch.mock.lastCall?.[0].target).toMatchObject({
       case: 'marketplace', value: { instanceId: 'two', revision: 3n, operation: { case: 'repository', value: { id: 42n } } },
@@ -179,6 +239,7 @@ it('keeps waiting through a long validation and pauses for explicit review', asy
     }
     const current = () => view.get('[aria-current="step"]').text()
     await click('Refresh versions')
+    expect(view.text()).not.toContain('Source: GitHub')
     await vi.advanceTimersByTimeAsync(1000)
     await click('Preview')
     expect(current()).toBe('Queue')
@@ -191,10 +252,11 @@ it('keeps waiting through a long validation and pauses for explicit review', asy
     expect(view.text()).not.toContain('Install version')
     status.mockResolvedValue(create(GetPluginFetchResponseSchema, {
       ready: true, validationLog: ['132.0s  Component loaded.'],
-      preview: { package: 'example', version: '1.0.0', origin: { tag: 'v1.0.0' } },
+      preview: { package: 'example', version: '1.0.0', origin: { repository: 'private/repo', tag: 'v1.0.0' } },
     }))
     await vi.advanceTimersByTimeAsync(3000)
     expect(current()).toBe('Review')
+    expect(view.text()).toContain('private/repo · v1.0.0 · Unsigned')
     expect(view.get('details').element.open).toBe(false)
     expect(view.get('[role="log"]').text()).toContain('Component loaded.')
     expect(view.text()).toContain('Install version')

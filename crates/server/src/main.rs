@@ -244,7 +244,10 @@ async fn main() -> anyhow::Result<()> {
         return changelog::verify();
     }
     let provider = observability::init("wormation-server")?;
-    let result = run(cli).await;
+    let result = match cli.command {
+        None | Some(Command::Serve | Command::All) => run(cli).await,
+        _ => wormation_db::team::AccessChannel::Cli.scope(run(cli)).await,
+    };
     observability::flush(provider).await;
     result
 }

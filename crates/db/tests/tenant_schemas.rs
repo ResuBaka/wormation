@@ -116,7 +116,14 @@ async fn moves_existing_tenants_and_provisions_new_ones(pool: PgPool) {
     let (old_relation, oid) = partition().await.unwrap();
     assert_eq!(old_relation, format!("{schema}.node_run_outputs"));
 
+    sqlx::query("INSERT INTO audit_events (tenant_id, action) VALUES ($1, 'flow.activate')")
+        .bind(existing)
+        .execute(&pool)
+        .await
+        .unwrap();
     MIGRATOR.run(&pool).await.unwrap();
+    let history = team::audit_page(&pool, existing, 0, 1).await.unwrap();
+    assert_eq!(history[0].access_channel, "unknown");
     let folder = flow_directory::folder_for_flow(&pool, existing, flow)
         .await
         .unwrap()

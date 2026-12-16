@@ -15,6 +15,14 @@ const auth = useAuthStore()
 const members = ref<TeamMember[]>([])
 const tenant = ref<TenantMembership>()
 const events = ref<AuditEvent[]>([])
+const channelLabels: Record<string, string> = {
+  admin_ui: 'Admin UI',
+  api: 'API',
+  cli: 'CLI',
+  mcp: 'MCP',
+  worker: 'Worker',
+  system: 'System',
+}
 const page = ref(0)
 const pageSize = 25
 const email = ref('')
@@ -206,6 +214,9 @@ function exportAudit() {
           >
             <time :datetime="event.createdAt">{{ new Date(event.createdAt).toLocaleString() }}</time>
             <span class="font-medium">{{ event.action }}</span>
+            <span class="rounded bg-muted px-2 py-0.5 text-xs">
+              {{ channelLabels[event.accessChannel] ?? 'Unknown' }}
+            </span>
             <span
               v-if="event.targetId"
               class="text-muted-foreground"

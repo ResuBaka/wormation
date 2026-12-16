@@ -209,5 +209,29 @@ Administrators can also list, inspect, publish and unpublish these endpoints
 using the corresponding workflow endpoint tools on `/mcp` with `admin` scope.
 Issue and revoke endpoint tokens in the Admin UI.
 
+== Audit log
+
 Open *Admin settings* → *Team* and find *Audit log* to view tenant activity
 or export it as JSON.
+The channel beside each action identifies the entry point. The JSON export
+includes `accessChannel`: `admin_ui` for browser sessions, `api` for other
+API clients, `cli` for `wormationctl` and direct server commands, `mcp` for
+MCP tools and token exchange, `worker` for workflow execution, or `system`
+for internal work. Older records show `unknown`. The CLI identifies itself
+on API calls; the channel is descriptive and does not grant permissions.
+
+Failed sign-ins have no authenticated actor. The `reason` in `detailsJson`
+uses a fixed code. It contains no submitted email, password, token, or provider
+error text.
+
+* `auth.password_login_failed` records invalid credentials or a denied
+  password login with no accessible tenant. The target is the account ID.
+  The event goes to its home tenant if the user still belongs to it, otherwise
+  to the user's sole remaining tenant. An unknown email produces an event
+  without a target only on single-tenant installations.
+* `auth.oidc_login_failed` records a canceled or failed sign-in for the live
+  provider's tenant after validating the browser and sign-in state. Draft
+  tests, expired requests and replayed callbacks do not create login events.
+
+Rate-limited requests and password failures without an unambiguous tenant
+appear only in the server log.

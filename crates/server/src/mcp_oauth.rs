@@ -433,19 +433,20 @@ async fn exchange(
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(input.code_verifier.as_bytes()));
     let resource = resource(base).ok_or(StatusCode::NOT_FOUND)?;
     let secret = api_tokens::generate();
-    let Some(scopes) = mcp_oauth::exchange(
-        &state.pool,
-        Grant {
-            client: input.client_id,
-            redirect_uri: &input.redirect_uri,
-            resource: resource.as_str(),
-            challenge: &challenge,
-        },
-        &token_hash(&input.code),
-        &token_hash(&secret),
-    )
-    .await
-    .map_err(internal)?
+    let Some(scopes) = wormation_db::team::AccessChannel::Mcp
+        .scope(mcp_oauth::exchange(
+            &state.pool,
+            Grant {
+                client: input.client_id,
+                redirect_uri: &input.redirect_uri,
+                resource: resource.as_str(),
+                challenge: &challenge,
+            },
+            &token_hash(&input.code),
+            &token_hash(&secret),
+        ))
+        .await
+        .map_err(internal)?
     else {
         return Ok(protocol_error(StatusCode::BAD_REQUEST, "invalid_grant"));
     };

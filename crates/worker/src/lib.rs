@@ -424,16 +424,17 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
                                     }
                                 }
                             }));
-                        execute(
-                            &pool,
-                            &registry,
-                            limits,
-                            run,
-                            credential_key.as_deref(),
-                            &services,
-                            &plugins,
-                        )
-                        .await;
+                        wormation_db::team::AccessChannel::Worker
+                            .scope(execute(
+                                &pool,
+                                &registry,
+                                limits,
+                                run,
+                                credential_key.as_deref(),
+                                &services,
+                                &plugins,
+                            ))
+                            .await;
                         drop(heartbeat);
                         if backend.ack(claim).await.is_err() {
                             tracing::warn!(run_id=%claim.id,"lease release failed");

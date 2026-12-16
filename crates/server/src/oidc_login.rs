@@ -137,7 +137,8 @@ pub async fn callback(
             continue;
         };
         let test = pending.test_session.is_some();
-        let mut response = finish(&state, &headers, input.code, &hash, pending)
+        let mut response = wormation_db::team::AccessChannel::AdminUi
+            .scope(finish(&state, &headers, input.code, &hash, pending))
             .await
             .unwrap_or_else(|_| {
                 redirect(if test {
@@ -215,39 +216,62 @@ async fn finish(
     }
     let active = live(state).await?.context("no active provider")?;
     anyhow::ensure!(active.revision == pending.revision, "changed provider");
-    let p = resolver.provider(&state.pool, &active).await?;
-    let id = p
-        .exchange(code.context("canceled")?, pending.verifier, pending.nonce)
-        .await?;
-    let user = oidc::provision(
-        &state.pool,
-        p.tenant,
-        oidc::Identity {
-            issuer: &id.issuer,
-            subject: &id.subject,
-            email: &id.email,
-            display_name: &id.display_name,
-            role: id.role.as_str(),
-        },
-        &active.revision,
-    )
-    .await?
-    .context("account conflict")?;
+    // Only a consumed, browser-bound request for the live revision can
+    // identify a tenant. Never persist provider errors, codes or claims.
+    let tenant = active.config.tenant;
+    let reason = if code.is_none() {
+        "canceled"
+    } else {
+        "sign_in_failed"
+    };
+    let login = async {
+        let code = code.context("canceled")?;
+        let p = resolver.provider(&state.pool, &active).await?;
+        let id = p.exchange(code, pending.verifier, pending.nonce).await?;
+        oidc::provision(
+            &state.pool,
+            tenant,
+            oidc::Identity {
+                issuer: &id.issuer,
+                subject: &id.subject,
+                email: &id.email,
+                display_name: &id.display_name,
+                role: id.role.as_str(),
+            },
+            &active.revision,
+        )
+        .await?
+        .context("account conflict")
+    }
+    .await;
+    let user = match login {
+        Ok(user) => user,
+        Err(error) => {
+            if let Err(err) = wormation_db::team::audit(
+                &state.pool,
+                tenant,
+                None,
+                "auth.oidc_login_failed",
+                None,
+                &json!({ "reason": reason }),
+            )
+            .await
+            {
+                tracing::error!(%err, "could not audit failed OIDC sign-in");
+            }
+            return Err(error);
+        }
+    };
     let next = return_path(&pending.return_to);
     let select = !matches!(next, SETTINGS | TEAM)
         && wormation_db::team::memberships(&state.pool, user)
             .await?
             .len()
             > 1;
-    let session = wormation_auth::open_session(
-        &state.pool,
-        user,
-        (!select).then_some(p.tenant),
-        true,
-        false,
-    )
-    .await?
-    .context("session unavailable")?;
+    let session =
+        wormation_auth::open_session(&state.pool, user, (!select).then_some(tenant), true, false)
+            .await?
+            .context("session unavailable")?;
     sqlx::query(
         "UPDATE sessions SET oidc_tenant = $2, oidc_revision = $3,
          oidc_verified_at = CASE
@@ -256,7 +280,7 @@ async fn finish(
          WHERE token_hash = $1 AND (tenant_id IS NULL OR tenant_id = $2) AND user_id = $4 AND NOT password_login",
     )
     .bind(token_hash(&session.token))
-    .bind(p.tenant)
+    .bind(tenant)
     .bind(&active.revision)
     .bind(user)
     .execute(&state.pool)

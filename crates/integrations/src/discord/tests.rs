@@ -58,11 +58,30 @@ async fn rest_contracts() {
                 "channels/998" => json!({"id":12}),
                 "guilds/1/channels" if method == Method::GET => json!([]),
                 "guilds/1/members?limit=1&after=3" => json!([{"user":{"id":"4"}}]),
-                "channels/2/messages?limit=2&before=8" => json!([{"id":"7"},{"id":"6"}]),
+                "channels/2/messages?limit=2&before=8" => json!([
+                    {"id":"7","channel_id":"2","content":"hello"},
+                    {"id":"6","channel_id":"2","content":""}
+                ]),
                 "channels/2/messages?limit=25" => json!([]),
                 "guilds/1/members/4" if method == Method::PATCH => json!({"user":{"id":"4"}}),
-                "channels/2/messages/3" if method == Method::GET => json!({"id":"3","content":""}),
-                "channels/2/messages" => json!({"id":"999999999999999999"}),
+                "channels/2/messages/3" if method == Method::GET => {
+                    json!({"id":"3","channel_id":"2","content":""})
+                }
+                "channels/2/messages" => {
+                    json!({"id":"999999999999999999","channel_id":"2","content":"test"})
+                }
+                "channels/10/messages" => json!({"id":"3"}),
+                "channels/11/messages" => json!({"id":"3","channel_id":"11"}),
+                "channels/12/messages/3" => json!({"id":"3","channel_id":"12","content":42}),
+                "channels/13/messages/3" => json!({"id":"3","channel_id":"2","content":""}),
+                "channels/14/messages?limit=25" => json!([
+                    {"id":"4","channel_id":"14","content":""},
+                    {"id":"3","channel_id":"14","content":null}
+                ]),
+                "channels/15/messages?limit=25" => {
+                    json!([{"id":"3","channel_id":"2","content":"hello"}])
+                }
+                "channels/16/messages/3" => json!({"id":"3","content":""}),
                 "channels/2" | "guilds/1/channels" => json!({"id":"2"}),
                 _ => return StatusCode::NO_CONTENT.into_response(),
             };
@@ -211,6 +230,27 @@ async fn rest_contracts() {
         node.dispatch(&list, &auth).await.unwrap(),
         json!({"messages":[],"nextBefore":null})
     );
+    for (op, channel) in [
+        ("send", "10"),
+        ("wait", "11"),
+        ("get", "12"),
+        ("get", "13"),
+        ("list", "14"),
+        ("list", "15"),
+        ("get", "16"),
+    ] {
+        let req = build(
+            &json!({"baseUrl":origin,"operation":op,"channelId":channel,
+            "messageId":"3","responderId":"4","content":"test"}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            node.dispatch(&req, &auth).await,
+            Err(INVALID.into()),
+            "{op} channel {channel}"
+        );
+    }
     for id in ["403", "404", "429", "998", "999"] {
         let req = build(
             &json!({"resource":"channel","channelId":id,"baseUrl":origin}),

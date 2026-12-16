@@ -44,6 +44,7 @@ struct Discord {
 }
 
 struct Request {
+    resource: String,
     op: String,
     method: Method,
     url: Url,
@@ -303,6 +304,7 @@ fn build(cfg: &Value, scope: Option<&Scope<'_>>) -> Result<Request, String> {
         String::new()
     };
     Ok(Request {
+        resource,
         op,
         method,
         url,
@@ -319,6 +321,22 @@ fn snowflake(value: &Value) -> Result<&str, String> {
         .as_str()
         .filter(|s| valid_id(s))
         .ok_or_else(|| INVALID.into())
+}
+
+impl Request {
+    fn response_id<'a>(&self, row: &'a Value) -> Result<&'a str, String> {
+        match self.resource.as_str() {
+            "message" => {
+                if !row["content"].is_string() || row["channel_id"] != self.ids["channelId"] {
+                    return Err(INVALID.into());
+                }
+                snowflake(&row["id"])
+            }
+            "member" => snowflake(&row["user"]["id"]),
+            "channel" => snowflake(&row["id"]),
+            _ => Err(INVALID.into()),
+        }
+    }
 }
 
 impl Discord {
@@ -371,8 +389,8 @@ impl Discord {
             }
             return Err(format!("HTTP {status}: {message}"));
         }
-        let member = r.ids.get("userId").is_some();
-        let message = r.url.path().contains("/messages");
+        let member = r.resource == "member";
+        let message = r.resource == "message";
         if matches!(
             r.op.as_str(),
             "react" | "kick" | "ban" | "unban" | "addRole" | "removeRole"
@@ -388,25 +406,20 @@ impl Discord {
         }
         if r.op == "list" {
             let rows = result.as_array().ok_or(INVALID)?;
-            let members = r.url.path().ends_with("/members");
             if r.limit > 0 && rows.len() > r.limit {
                 return Err(INVALID.into());
             }
             let mut next = None;
             for row in rows {
-                let id = snowflake(if members {
-                    &row["user"]["id"]
-                } else {
-                    &row["id"]
-                })?;
-                if members || next.is_none_or(|v: &str| (v.len(), v) > (id.len(), id)) {
+                let id = r.response_id(row)?;
+                if member || next.is_none_or(|v: &str| (v.len(), v) > (id.len(), id)) {
                     next = Some(id)
                 }
             }
             if rows.len() != r.limit {
                 next = None
             }
-            return Ok(if members {
+            return Ok(if member {
                 json!({"members":rows,"nextAfter":next})
             } else if message {
                 json!({"messages":rows,"nextBefore":next})
@@ -414,11 +427,7 @@ impl Discord {
                 json!({"channels":rows})
             });
         }
-        let actual = snowflake(if member {
-            &result["user"]["id"]
-        } else {
-            &result["id"]
-        })?;
+        let actual = r.response_id(&result)?;
         let expected = if member {
             "userId"
         } else if message {

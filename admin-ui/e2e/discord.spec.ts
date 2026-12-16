@@ -81,7 +81,7 @@ test('Discord v2 project assigns a role only on Yes', async ({ page, baseURL }) 
     if (req.url === '/api/v10/guilds/111/channels') return res.end(JSON.stringify({ id: channel }))
     if (req.url === `/api/v10/channels/${channel}/messages`) {
       prompts.push(body)
-      return res.end('{"id":"555"}')
+      return res.end(JSON.stringify({ id: '555', channel_id: channel, content: 'Review request' }))
     }
     if (req.url === '/api/v10/guilds/111/members/222/roles/333' && req.method === 'PUT') {
       roles++

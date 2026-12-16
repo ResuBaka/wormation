@@ -20,9 +20,13 @@ test('save, reopen and run approved Network Diagnostics v1 checks', async ({ pag
   })
   const dns = createSocket('udp4')
   dns.on('message', (query, peer) => {
+    // The saved draft must request AAAA (28), not the imported A record.
+    expect(query.readUInt16BE(query.length - 4)).toBe(28)
     query.writeUInt16BE(0x8180, 2)
     query.writeUInt16BE(1, 6)
-    dns.send(Buffer.concat([query, Buffer.from('c00c000100010000003c00047f000001', 'hex')]), peer.port, peer.address)
+    const loopback = Buffer.alloc(16)
+    loopback[15] = 1
+    dns.send(Buffer.concat([query, Buffer.from('c00c001c00010000003c0010', 'hex'), loopback]), peer.port, peer.address)
   })
   dns.bind(18474, '127.0.0.1')
   await once(dns, 'listening')
@@ -41,24 +45,58 @@ test('save, reopen and run approved Network Diagnostics v1 checks', async ({ pag
     await page.getByLabel('Email', { exact: true }).fill(account.email)
     await page.getByLabel('Password', { exact: true }).fill(account.password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await page.getByRole('button', { name: 'Execute', exact: true }).click()
-    const latest = async () => (await runs.listRuns({ flowId }, caller)).runs[0]
-    await expect.poll(async () => (await latest())?.status, { timeout: 15000 }).toBe('succeeded')
-    const { flow } = await flows.getFlow({ id: flowId }, caller)
-    for (const id of ['dns', 'ping', 'tls', 'tcp', 'rdap']) {
-      expect(flow?.nodes.find(n => n.id === id)?.behaviorVersion).toBe(1)
-      const { itemsJson } = await runs.getNodeData({ runId: (await latest())?.id, nodeId: id, side: DataSide.OUTPUT }, caller)
-      // Some hosts silently drop even local ICMP echo. A missing reply is data.
-      if (id === 'ping' && itemsJson.includes('"timeout"')) {
-        expect(JSON.parse(itemsJson)).toMatchObject([{ network: { operation: id, status: 'timeout', ok: false, details: { reachable: false } } }])
-      } else {
-        expect(JSON.parse(itemsJson)).toMatchObject([{ network: { operation: id, status: 'success', ok: true } }])
-      }
-      await page.reload()
+    const checks = ['dns', 'ping', 'tls', 'tcp', 'rdap']
+    const open = async (id: string) => {
       await page.locator('.rm-node').filter({ hasText: `Check ${id}` }).locator('.node-tile').dblclick()
       await expect(page.locator(`#${id}-operation`)).toBeVisible()
       await expect(page.locator(`#${id}-recordType`)).toHaveCount(id === 'dns' ? 1 : 0)
       await expect(page.locator(`#${id}-warningDays`)).toHaveCount(id === 'tls' ? 1 : 0)
+    }
+    for (const id of checks) {
+      await open(id)
+      await page.locator(`#${id}-timeout`).fill('3')
+      if (id === 'dns') {
+        await page.locator('#dns-recordType').click()
+        await page.getByRole('option', { name: 'AAAA', exact: true }).click()
+      }
+      if (id === 'tls') await page.locator('#tls-warningDays').fill('0')
+    }
+    await page.getByRole('button', { name: 'Save draft*', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
+    await page.reload()
+    const { flow } = await flows.getFlow({ id: flowId }, caller)
+    for (const id of checks) {
+      const node = flow?.nodes.find(n => n.id === id)
+      if (!node) throw new Error(`Missing saved node ${id}`)
+      expect(node.behaviorVersion).toBe(1)
+      const config: unknown = JSON.parse(node.configJson)
+      expect(config).toMatchObject({ operation: id, timeout: 3 })
+      await open(id)
+      await expect(page.locator(`#${id}-timeout`)).toHaveValue('3')
+      if (id === 'dns') {
+        expect(config).toMatchObject({ recordType: 'AAAA' })
+        await expect(page.locator('#dns-recordType')).toHaveText('AAAA')
+      }
+      if (id === 'tls') {
+        expect(config).toMatchObject({ warningDays: 0 })
+        await expect(page.locator('#tls-warningDays')).toHaveValue('0')
+      }
+    }
+    await page.getByRole('button', { name: 'Execute', exact: true }).click()
+    const latest = async () => (await runs.listRuns({ flowId }, caller)).runs[0]
+    await expect.poll(async () => (await latest())?.status, { timeout: 15000 }).toBe('succeeded')
+    const runId = (await latest())?.id
+    for (const id of checks) {
+      const { itemsJson } = await runs.getNodeData({ runId, nodeId: id, side: DataSide.OUTPUT }, caller)
+      const items: unknown = JSON.parse(itemsJson)
+      // Some hosts silently drop even local ICMP echo. A missing reply is data.
+      if (id === 'ping' && itemsJson.includes('"timeout"')) {
+        expect(items).toMatchObject([{ network: { operation: id, status: 'timeout', ok: false, details: { reachable: false } } }])
+      } else {
+        expect(items).toMatchObject([{ network: { operation: id, status: 'success', ok: true } }])
+      }
+      if (id === 'dns') expect(items).toMatchObject([{ network: { details: { recordType: 'AAAA', records: [{ value: '::1' }] } } }])
+      if (id === 'tls') expect(items).toMatchObject([{ network: { details: { expiresSoon: false } } }])
     }
   } finally {
     dns.close()

@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
-import { ArrowRight, Cable, Database, Trash2, Undo2 } from '@lucide/vue'
+import { ArrowRight, Cable, Database, Maximize2, Trash2, Undo2 } from '@lucide/vue'
 import { errorMessage, flowClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import NodeEditorDialog from '../NodeEditorDialog.vue'
 import { editorAssistant } from '../assistant'
 import { expressionInputPage } from '../dataMapping'
 import type { Config } from '../schema'
 import { aiCandidates, casts, discover, isField, isRule, key, label, mappingContext, matchFields, tableFields, targetRuleDefaults, type Candidate, type Field, type Rule } from './mapping'
 import TargetFields from './TargetFields.vue'
 
-const props = defineProps<{ nodeId: string; config: Config; runId?: string }>()
+const props = defineProps<{ nodeId: string; config: Config; runId?: string; readonly?: boolean }>()
 const emit = defineEmits<{ apply: [Config] }>()
 const context = inject(mappingContext)
 const destinations = computed(() => context?.value.tables.filter(t => t.direction === 'target') ?? [])
@@ -20,6 +20,11 @@ const assistant = inject(editorAssistant)
 const page = inject(expressionInputPage)
 const samples = computed(() => page?.value?.nodeId === props.nodeId && page.value.runId === props.runId ? page.value.items.slice(0, 10) : [])
 const open = ref(false)
+let original = ''
+watch([() => props.nodeId, () => context?.value.flowId, () => props.readonly], () => {
+  open.value = false
+  reset()
+}, { flush: 'sync' })
 const sides = ['source', 'target'] as const
 type Side = typeof sides[number]
 const fields = ref<Record<Side, Field[]>>({ source: [], target: [] })
@@ -39,9 +44,11 @@ function draw() {
   const origin = root.getBoundingClientRect()
   const points = new Map<string, DOMRect>()
   for (const element of root.querySelectorAll<HTMLElement>('[data-end]')) {
-    const bounds = element.closest('section')?.getBoundingClientRect()
+    const pane = element.closest('section')
+    const bounds = pane?.getBoundingClientRect()
+    const controls = pane?.querySelector('[data-controls]')?.getBoundingClientRect()
     const box = element.getBoundingClientRect()
-    if (bounds && box.top >= bounds.top && box.bottom <= bounds.bottom && element.dataset.end) {
+    if (bounds && box.top >= (controls?.bottom ?? bounds.top) && box.bottom <= bounds.bottom && element.dataset.end) {
       points.set(element.dataset.end, box)
     }
   }
@@ -74,6 +81,7 @@ watchEffect(cleanup => {
   observer.observe(root)
   const mutations = new MutationObserver(schedule)
   for (const section of root.querySelectorAll('section')) {
+    observer.observe(section)
     mutations.observe(section, { attributes: true, childList: true, subtree: true })
   }
   root.addEventListener('scroll', schedule, true)
@@ -124,6 +132,7 @@ watch(open, value => {
 })
 onBeforeUnmount(reset)
 function start() {
+  if (props.readonly) return
   const { sources, targets, rules: saved } = props.config
   if ((saved !== undefined && (!Array.isArray(saved) || !saved.every(isRule))) ||
     (props.config.version !== undefined && props.config.version !== 1)) {
@@ -146,6 +155,7 @@ function start() {
   search.value = { source: '', target: '' }
   filter.value = 'All'
   history.value = []
+  original = JSON.stringify(draft.value)
   open.value = true
 }
 function targetRuleField(rule: Rule) {
@@ -268,7 +278,12 @@ function ask() {
   })
 }
 function run(save: boolean) {
+  if (!open.value || props.readonly) return
   if (invalid.value.length) { message.value = 'Repair broken field connections first.'; return }
+  if (save && JSON.stringify(draft.value) === original) {
+    open.value = false
+    return
+  }
   if (save && !navigator.onLine) {
     emit('apply', draft.value)
     open.value = false
@@ -276,7 +291,7 @@ function run(save: boolean) {
   }
   void operation(async signal => {
     const response = await flowClient.previewMapping({ configJson: JSON.stringify(draft.value), rowsJson: JSON.stringify(save ? [] : rows.value) }, { signal })
-    if (signal.aborted) return
+    if (signal.aborted || !open.value || props.readonly) return
     if (save) {
       emit('apply', draft.value)
       open.value = false
@@ -319,9 +334,10 @@ function chooseTable(side: Side, event: Event) {
 <template>
   <Button
     variant="outline"
+    :disabled="readonly"
     @click="start"
   >
-    Edit field mapping
+    <Maximize2 /> Edit field mapping
   </Button>
   <p
     v-if="!destinations.length && !open"
@@ -348,13 +364,14 @@ function chooseTable(side: Side, event: Event) {
   >
     {{ r.from ? label(r.from) : r.expr ?? 'Literal' }} → {{ label(r.to) }}
   </p>
-  <Dialog v-model:open="open">
-    <DialogContent class="max-h-[95dvh] overflow-auto sm:max-w-[96vw]">
-      <DialogHeader>
-        <DialogTitle>Map Fields</DialogTitle>
-        <DialogDescription>Drag or select a source, then choose its target. Only mapped fields are emitted.</DialogDescription>
-      </DialogHeader>
-      <div class="flex flex-wrap gap-2">
+  <NodeEditorDialog
+    v-if="!readonly"
+    v-model:open="open"
+    title="Map Fields"
+    description="Drag or select a source, then choose its target. Only mapped fields are emitted."
+  >
+    <template #toolbar>
+      <div class="flex flex-wrap gap-2 max-sm:order-last max-sm:w-full">
         <Button
           :disabled="busy"
           @click="auto"
@@ -393,10 +410,14 @@ function chooseTable(side: Side, event: Event) {
           class="text-destructive"
         >{{ message }}</span>
       </div>
-      <div
-        v-if="consent"
-        class="review"
-      >
+    </template>
+    <details
+      v-if="consent || refresh || suggestions.length"
+      open
+      class="review"
+    >
+      <summary>Review changes</summary>
+      <div v-if="consent">
         Send these field names and types to your tenant’s AI provider?
         <pre>{{ JSON.stringify(outgoing, null, 2) }}</pre>
         <Button @click="ask">
@@ -405,7 +426,6 @@ function chooseTable(side: Side, event: Event) {
       </div>
       <div
         v-if="refresh"
-        class="review"
       >
         Review {{ refresh.side }} changes. Existing rules will be kept.
         <pre>{{ refresh.changes.join('\n') || 'No schema changes' }}</pre>
@@ -421,7 +441,6 @@ function chooseTable(side: Side, event: Event) {
       </div>
       <div
         v-if="suggestions.length"
-        class="review"
       >
         <label
           v-for="s in suggestions"
@@ -444,143 +463,148 @@ function chooseTable(side: Side, event: Event) {
           Discard
         </Button>
       </div>
-      <div
-        ref="board"
-        class="relative grid rounded-md border lg:grid-cols-[1fr_1.5fr_1fr] lg:gap-x-12"
+    </details>
+    <div
+      ref="board"
+      class="relative grid min-h-0 flex-1 auto-rows-max overflow-x-hidden overflow-y-auto lg:grid-cols-[1fr_1.5fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-12 lg:overflow-hidden"
+    >
+      <svg
+        class="pointer-events-none absolute inset-0 hidden size-full text-primary lg:block"
+        aria-hidden="true"
       >
-        <svg
-          class="pointer-events-none absolute inset-0 hidden size-full text-primary lg:block"
-          aria-hidden="true"
+        <path
+          v-for="line in lines"
+          :key="line.d"
+          :d="line.d"
+          fill="none"
+          stroke="currentColor"
+          :stroke-width="line.highlighted ? 2 : 1"
+          :opacity="line.highlighted ? 1 : 0.4"
+        />
+      </svg>
+      <section
+        v-for="side in sides"
+        :key="side"
+        :aria-label="side === 'target' ? 'Target fields' : 'Source fields'"
+        :tabindex="side === 'target' ? -1 : undefined"
+        :class="{ 'lg:order-3': side === 'target' }"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h3>{{ side === 'source' ? 'Source' : 'Target' }} · {{ fields[side].length }}</h3>
+          <button
+            v-if="side === 'target' && fields.target.length"
+            class="text-xs font-medium text-primary hover:underline"
+            :aria-expanded="showTargetSetup"
+            @click="editingTargets = !editingTargets"
+          >
+            {{ editingTargets ? 'Hide setup' : 'Add or load fields' }}
+          </button>
+        </div>
+        <details
+          v-if="side === 'target' && showTargetSetup && !destinations.length"
+          :open="!fields.target.length || !!missingSetup || !!missingInternal"
+          class="rounded-md bg-muted/60 p-2 text-xs leading-relaxed"
         >
-          <path
-            v-for="line in lines"
-            :key="line.d"
-            :d="line.d"
-            fill="none"
-            stroke="currentColor"
-            :stroke-width="line.highlighted ? 2 : 1"
-            :opacity="line.highlighted ? 1 : 0.4"
-          />
-        </svg>
-        <section
-          v-for="side in sides"
-          :key="side"
-          :aria-label="side === 'target' ? 'Target fields' : 'Source fields'"
-          :tabindex="side === 'target' ? -1 : undefined"
-          :class="{ 'lg:order-3': side === 'target' }"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <h3>{{ side === 'source' ? 'Source' : 'Target' }} · {{ fields[side].length }}</h3>
-            <button
-              v-if="side === 'target' && fields.target.length"
-              class="text-xs font-medium text-primary hover:underline"
-              :aria-expanded="showTargetSetup"
-              @click="editingTargets = !editingTargets"
-            >
-              {{ editingTargets ? 'Hide setup' : 'Add or load fields' }}
-            </button>
+          <summary class="font-medium text-foreground">
+            How to load table columns
+          </summary>
+          <div class="my-1.5 flex items-center gap-1.5 font-medium">
+            <Cable class="size-4 text-primary" /> Map Fields
+            <ArrowRight class="size-3 text-muted-foreground" />
+            <Database class="size-4 text-primary" /> Table
           </div>
-          <details
-            v-if="side === 'target' && showTargetSetup && !destinations.length"
-            :open="!fields.target.length || !!missingSetup || !!missingInternal"
-            class="rounded-md bg-muted/60 p-2 text-xs leading-relaxed"
-          >
-            <summary class="font-medium text-foreground">
-              How to load table columns
-            </summary>
-            <div class="my-1.5 flex items-center gap-1.5 font-medium">
-              <Cable class="size-4 text-primary" /> Map Fields
-              <ArrowRight class="size-3 text-muted-foreground" />
-              <Database class="size-4 text-primary" /> Table
-            </div>
-            <p v-if="missingSetup">
-              Set <strong>{{ missingSetup }}</strong> to <strong>Insert row</strong> or <strong>Upsert row</strong> and choose a table. Reopen this editor to load its columns.
-            </p>
-            <p v-if="missingInternal">
-              Set <strong>{{ missingInternal }}</strong> to <strong>Create row</strong> or <strong>Update row</strong> and choose an internal table.
-            </p>
-            <p v-if="!missingInternal && !missingSetup">
-              Connect the Map Fields output to <strong>Internal Table</strong> and select Create row or Update row.
-            </p>
-            <p v-if="!missingInternal && !missingSetup">
-              To load columns, connect the <strong>Map Fields output</strong> to a PostgreSQL, MySQL or MariaDB node on the canvas. Choose <strong>Insert row</strong> or <strong>Upsert row</strong>, select a table, then reopen this editor.
-            </p>
-          </details>
-          <p
-            v-else-if="side === 'target' && showTargetSetup"
-            class="text-xs text-muted-foreground"
-          >
-            Load columns from a connected table or define your own fields below.
+          <p v-if="missingSetup">
+            Set <strong>{{ missingSetup }}</strong> to <strong>Insert row</strong> or <strong>Upsert row</strong> and choose a table. Reopen this editor to load its columns.
           </p>
-          <select
-            v-if="(side === 'source' || showTargetSetup) && context?.tables.some(t => t.direction === side)"
-            :aria-label="`${side} table`"
-            @change="chooseTable(side, $event)"
+          <p v-if="missingInternal">
+            Set <strong>{{ missingInternal }}</strong> to <strong>Create row</strong> or <strong>Update row</strong> and choose an internal table.
+          </p>
+          <p v-if="!missingInternal && !missingSetup">
+            Connect the Map Fields output to <strong>Internal Table</strong> and select Create row or Update row.
+          </p>
+          <p v-if="!missingInternal && !missingSetup">
+            To load columns, connect the <strong>Map Fields output</strong> to a PostgreSQL, MySQL or MariaDB node on the canvas. Choose <strong>Insert row</strong> or <strong>Upsert row</strong>, select a table, then reopen this editor.
+          </p>
+        </details>
+        <p
+          v-else-if="side === 'target' && showTargetSetup"
+          class="text-xs text-muted-foreground"
+        >
+          Load columns from a connected table or define your own fields below.
+        </p>
+        <select
+          v-if="(side === 'source' || showTargetSetup) && context?.tables.some(t => t.direction === side)"
+          :aria-label="`${side} table`"
+          @change="chooseTable(side, $event)"
+        >
+          <option value="">
+            {{ side === 'target' ? 'Load target columns from a table…' : 'Refresh from table…' }}
+          </option>
+          <option
+            v-for="t in context.tables.filter(t => t.direction === side)"
+            :key="t.id"
+            :value="t.id"
           >
-            <option value="">
-              {{ side === 'target' ? 'Load target columns from a table…' : 'Refresh from table…' }}
-            </option>
-            <option
-              v-for="t in context.tables.filter(t => t.direction === side)"
-              :key="t.id"
-              :value="t.id"
+            {{ t.name }} · {{ t.internal ? 'Internal Table' : t.config.relation }}
+          </option>
+        </select>
+        <TargetFields
+          v-if="side === 'target'"
+          v-show="showTargetSetup && refresh?.side !== 'target'"
+          :key="targetRevision"
+          :fields="fields.target"
+          :selected="selected"
+          @add="addTarget"
+          @review="importTargets"
+        />
+        <details
+          v-else
+          :open="fields.source.length === 0"
+        >
+          <summary>Define fields or paste JSON</summary>
+          <div class="flex gap-1">
+            <input
+              v-model="sourceName"
+              :aria-label="`New ${side} field`"
+              placeholder="Field name or [&quot;a&quot;,&quot;b&quot;]"
+              @keydown.enter.prevent="addSource"
             >
-              {{ t.name }} · {{ t.internal ? 'Internal Table' : t.config.relation }}
-            </option>
-          </select>
-          <TargetFields
-            v-if="side === 'target'"
-            v-show="showTargetSetup && refresh?.side !== 'target'"
-            :key="targetRevision"
-            :fields="fields.target"
-            :selected="selected"
-            @add="addTarget"
-            @review="importTargets"
+            <Button
+              size="sm"
+              @click="addSource"
+            >
+              Add
+            </Button>
+          </div>
+          <textarea
+            v-model="pasted"
+            placeholder="Temporary sample records"
           />
-          <details
-            v-else
-            :open="fields.source.length === 0"
+          <Button
+            size="sm"
+            @click="sourceExample"
           >
-            <summary>Define fields or paste JSON</summary>
-            <div class="flex gap-1">
-              <input
-                v-model="sourceName"
-                :aria-label="`New ${side} field`"
-                placeholder="Field name or [&quot;a&quot;,&quot;b&quot;]"
-                @keydown.enter.prevent="addSource"
-              >
-              <Button
-                size="sm"
-                @click="addSource"
-              >
-                Add
-              </Button>
-            </div>
-            <textarea
-              v-model="pasted"
-              placeholder="Temporary sample records"
-            />
-            <Button
-              size="sm"
-              @click="sourceExample"
-            >
-              Read JSON
-            </Button>
-            <Button
-              v-if="samples.length"
-              size="sm"
-              variant="outline"
-              @click="rows = samples; review(side, discover(samples))"
-            >
-              Use input page
-            </Button>
-          </details>
-          <p
-            v-if="side === 'target' && fields.target.length && showTargetSetup"
-            class="border-t pt-2 text-xs text-muted-foreground"
+            Read JSON
+          </Button>
+          <Button
+            v-if="samples.length"
+            size="sm"
+            variant="outline"
+            @click="rows = samples; review(side, discover(samples))"
           >
-            {{ selected ? `Choose a field for ${label(selected.path)}.` : 'Select a source, then a target below, or use Auto-map.' }}
-          </p>
+            Use input page
+          </Button>
+        </details>
+        <p
+          v-if="side === 'target' && fields.target.length && showTargetSetup"
+          class="border-t pt-2 text-xs text-muted-foreground"
+        >
+          {{ selected ? `Choose a field for ${label(selected.path)}.` : 'Select a source, then a target below, or use Auto-map.' }}
+        </p>
+        <div
+          data-controls
+          class="sticky top-0 z-10 grid gap-2 bg-background py-1"
+        >
           <input
             v-if="side === 'source' || fields.target.length"
             v-model="search[side]"
@@ -600,170 +624,182 @@ function chooseTable(side: Side, event: Event) {
               {{ item }}
             </option>
           </select>
-          <div
-            v-for="field in show(side)"
-            :key="key(field.path)"
-            :data-end="side + key(field.path)"
-            class="flex items-center gap-1"
+        </div>
+        <div
+          v-for="field in show(side)"
+          :key="key(field.path)"
+          :data-end="side + key(field.path)"
+          class="flex items-center gap-1"
+        >
+          <button
+            class="endpoint"
+            :class="{ active: active(side, field) }"
+            :draggable="side === 'source'"
+            :disabled="side === 'target' && field.generated"
+            @dragstart="selected = field; $event.dataTransfer?.setData('text/plain', label(field.path))"
+            @dragover.prevent
+            @drop.prevent="side === 'target' && connect(field)"
+            @click="side === 'source' ? selected = field : connect(field)"
+            @focus="side === 'target' && (focused = key(field.path))"
           >
+            <span>{{ field.displayName || label(field.path) }}{{ field.required ? ' *' : '' }}</span>
+            <small v-if="field.displayName">{{ label(field.path) }}</small>
+            <small>{{ field.conversion === 'copy' ? 'Source type' : field.type }} {{ field.generated ? (side === 'target' ? 'Read-only · generated by database' : 'Generated') : field.hasDefault ? 'DB default' : '' }}
+              {{ side === 'target' ? (targetRule(field) ? '✓' : matched.issues.get(key(field.path))) : '' }}</small>
+          </button>
+          <button
+            v-if="side === 'target' && !targetRule(field) && !field.generated"
+            :aria-label="`Literal for ${label(field.path)}`"
+            @click="update([...rules, { ...targetRuleDefaults(field), literal: '' }])"
+          >
+            + value
+          </button>
+          <button
+            :aria-label="`Remove ${side} ${label(field.path)}`"
+            :disabled="refresh?.side === side"
+            @click="fields[side] = fields[side].filter(f => f !== field); selected = undefined"
+          >
+            <Trash2 class="size-3" />
+          </button>
+        </div>
+      </section>
+      <section
+        aria-label="Mapping rules"
+        class="bg-muted/40 lg:order-2 lg:border-x"
+      >
+        <h3
+          data-controls
+          class="sticky top-0 z-10 bg-background py-1"
+        >
+          Rules · {{ rules.length }}/128
+        </h3>
+        <p v-if="!rules.length">
+          Connect fields or use Auto-map to review matching names.
+        </p>
+        <article
+          v-for="rule in rules"
+          :key="key(rule.to)"
+          :data-end="'rule' + key(rule.to)"
+          class="grid gap-2 border-b py-2"
+          :class="{ active: focused === key(rule.to) }"
+          @focusin="focused = key(rule.to)"
+        >
+          <div class="flex items-center gap-2 font-medium">
+            <span>{{ rule.from ? label(rule.from) : rule.expr ? 'Expression' : 'Literal' }}</span>
+            <ArrowRight class="size-4 grow text-primary" />
+            {{ label(rule.to) }}
             <button
-              class="endpoint"
-              :class="{ active: active(side, field) }"
-              :draggable="side === 'source'"
-              :disabled="side === 'target' && field.generated"
-              @dragstart="selected = field; $event.dataTransfer?.setData('text/plain', label(field.path))"
-              @dragover.prevent
-              @drop.prevent="side === 'target' && connect(field)"
-              @click="side === 'source' ? selected = field : connect(field)"
-              @focus="side === 'target' && (focused = key(field.path))"
+              :aria-label="`Disconnect ${label(rule.to)}`"
+              @click="update(rules.filter(r => r !== rule))"
             >
-              <span>{{ field.displayName || label(field.path) }}{{ field.required ? ' *' : '' }}</span>
-              <small v-if="field.displayName">{{ label(field.path) }}</small>
-              <small>{{ field.conversion === 'copy' ? 'Source type' : field.type }} {{ field.generated ? (side === 'target' ? 'Read-only · generated by database' : 'Generated') : field.hasDefault ? 'DB default' : '' }}
-                {{ side === 'target' ? (targetRule(field) ? '✓' : matched.issues.get(key(field.path))) : '' }}</small>
-            </button>
-            <button
-              v-if="side === 'target' && !targetRule(field) && !field.generated"
-              :aria-label="`Literal for ${label(field.path)}`"
-              @click="update([...rules, { ...targetRuleDefaults(field), literal: '' }])"
-            >
-              + value
-            </button>
-            <button
-              :aria-label="`Remove ${side} ${label(field.path)}`"
-              :disabled="refresh?.side === side"
-              @click="fields[side] = fields[side].filter(f => f !== field); selected = undefined"
-            >
-              <Trash2 class="size-3" />
+              <Trash2 class="size-4" />
             </button>
           </div>
-        </section>
-        <section class="bg-muted/40 lg:order-2 lg:border-x">
-          <h3>Rules · {{ rules.length }}/128</h3>
-          <p v-if="!rules.length">
-            Connect fields or use Auto-map to review matching names.
-          </p>
-          <article
-            v-for="rule in rules"
-            :key="key(rule.to)"
-            :data-end="'rule' + key(rule.to)"
-            class="grid gap-2 border-b py-2"
-            :class="{ active: focused === key(rule.to) }"
-            @focusin="focused = key(rule.to)"
+          <p
+            v-if="invalid.includes(rule)"
+            class="text-destructive"
           >
-            <div class="flex items-center gap-2 font-medium">
-              <span>{{ rule.from ? label(rule.from) : rule.expr ? 'Expression' : 'Literal' }}</span>
-              <ArrowRight class="size-4 grow text-primary" />
-              {{ label(rule.to) }}
-              <button
-                :aria-label="`Disconnect ${label(rule.to)}`"
-                @click="update(rules.filter(r => r !== rule))"
-              >
-                <Trash2 class="size-4" />
-              </button>
-            </div>
-            <p
-              v-if="invalid.includes(rule)"
-              class="text-destructive"
+            Broken connection
+          </p>
+          <div class="flex flex-wrap gap-1">
+            <select
+              aria-label="Source kind"
+              :value="rule.from ? 'field' : rule.expr ? 'expression' : 'literal'"
+              @change="changeSource(rule, valueOf($event))"
             >
-              Broken connection
-            </p>
-            <div class="flex flex-wrap gap-1">
-              <select
-                aria-label="Source kind"
-                :value="rule.from ? 'field' : rule.expr ? 'expression' : 'literal'"
-                @change="changeSource(rule, valueOf($event))"
+              <option value="field">
+                Field
+              </option><option value="literal">
+                Literal
+              </option><option value="expression">
+                Expression
+              </option><option value="join">
+                Join with selected field
+              </option>
+            </select>
+            <select
+              aria-label="Conversion"
+              :value="rule.type ?? 'copy'"
+              @change="edit(rule, {type: valueOf($event)})"
+            >
+              <option
+                v-for="cast in casts"
+                :key="cast"
               >
-                <option value="field">
-                  Field
-                </option><option value="literal">
-                  Literal
-                </option><option value="expression">
-                  Expression
-                </option><option value="join">
-                  Join with selected field
-                </option>
-              </select>
-              <select
-                aria-label="Conversion"
-                :value="rule.type ?? 'copy'"
-                @change="edit(rule, {type: valueOf($event)})"
-              >
-                <option
-                  v-for="cast in casts"
-                  :key="cast"
-                >
-                  {{ cast }}
-                </option>
-              </select>
-            </div>
-            <textarea
-              v-if="rule.expr !== undefined"
-              aria-label="Expression"
-              :value="rule.expr"
-              @change="edit(rule, {expr: valueOf($event)})"
-            />
+                {{ cast }}
+              </option>
+            </select>
+          </div>
+          <textarea
+            v-if="rule.expr !== undefined"
+            aria-label="Expression"
+            :value="rule.expr"
+            @change="edit(rule, {expr: valueOf($event)})"
+          />
+          <input
+            v-else-if="!rule.from"
+            aria-label="Literal JSON"
+            :value="JSON.stringify(rule.literal)"
+            @change="setJson(rule, 'literal', valueOf($event))"
+          >
+          <details>
+            <summary>Missing and null values</summary>
+            <label>Missing <select
+              :value="rule.missing ?? 'error'"
+              @change="edit(rule, {missing: valueOf($event)})"
+            ><option>error</option><option>omit</option><option>null</option><option>fallback</option></select></label>
+            <label>Null <select
+              :value="rule.null ?? 'keep'"
+              @change="edit(rule, {null: valueOf($event)})"
+            ><option>keep</option><option>error</option><option>fallback</option></select></label>
             <input
-              v-else-if="!rule.from"
-              aria-label="Literal JSON"
-              :value="JSON.stringify(rule.literal)"
-              @change="setJson(rule, 'literal', valueOf($event))"
+              v-if="rule.missing === 'fallback' || rule.null === 'fallback'"
+              aria-label="Fallback JSON"
+              placeholder="Fallback as JSON"
+              :value="JSON.stringify(rule.fallback)"
+              @change="setJson(rule, 'fallback', valueOf($event))"
             >
-            <details>
-              <summary>Missing and null values</summary>
-              <label>Missing <select
-                :value="rule.missing ?? 'error'"
-                @change="edit(rule, {missing: valueOf($event)})"
-              ><option>error</option><option>omit</option><option>null</option><option>fallback</option></select></label>
-              <label>Null <select
-                :value="rule.null ?? 'keep'"
-                @change="edit(rule, {null: valueOf($event)})"
-              ><option>keep</option><option>error</option><option>fallback</option></select></label>
-              <input
-                v-if="rule.missing === 'fallback' || rule.null === 'fallback'"
-                aria-label="Fallback JSON"
-                placeholder="Fallback as JSON"
-                :value="JSON.stringify(rule.fallback)"
-                @change="setJson(rule, 'fallback', valueOf($event))"
-              >
-            </details>
-          </article>
-        </section>
-      </div>
+          </details>
+        </article>
+      </section>
+    </div>
+    <details
+      v-if="results.length"
+      open
+      class="review"
+    >
+      <summary>Preview results</summary>
       <div
-        v-if="results.length"
-        class="review"
+        v-for="(result, i) in results"
+        :key="i"
+        class="grid gap-2 sm:grid-cols-2"
       >
-        <div
-          v-for="(result, i) in results"
-          :key="i"
-          class="grid gap-2 sm:grid-cols-2"
-        >
-          <pre>{{ i + 1 }} · {{ JSON.stringify(rows[i], null, 2) }}</pre>
-          <pre>{{ JSON.stringify(result, null, 2) }}</pre>
-        </div>
+        <pre>{{ i + 1 }} · {{ JSON.stringify(rows[i], null, 2) }}</pre>
+        <pre>{{ JSON.stringify(result, null, 2) }}</pre>
       </div>
-      <DialogFooter>
-        <Button
-          variant="outline"
-          @click="open = false"
-        >
-          Cancel
-        </Button>
-        <Button
-          :disabled="busy || !rules.length || !!refresh"
-          @click="run(true)"
-        >
-          Apply mapping
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    </details>
+    <template #actions>
+      <Button
+        variant="outline"
+        @click="open = false"
+      >
+        Cancel
+      </Button>
+      <Button
+        :disabled="busy || !rules.length || !!refresh"
+        @click="run(true)"
+      >
+        Apply mapping
+      </Button>
+    </template>
+  </NodeEditorDialog>
 </template>
 
 <style scoped>
 @reference "../../style.css";
-section { @apply flex max-h-[55dvh] min-w-0 flex-col gap-2 overflow-auto p-3 text-sm; }
+section { @apply flex min-h-0 min-w-0 flex-col gap-2 overflow-auto px-3 pb-3 text-sm max-lg:max-h-[65dvh]; }
+section > * { flex-shrink: 0; }
+section > details, section > form { max-height: 32dvh; overflow: auto; }
 h3 { @apply font-semibold; }
 summary { @apply cursor-pointer text-xs text-muted-foreground; }
 select, textarea, input:not([type=checkbox]) { @apply min-w-0 rounded border bg-background p-1.5 text-sm; }
@@ -771,6 +807,6 @@ textarea { @apply w-full font-mono; }
 .endpoint { @apply flex min-w-0 grow flex-col items-start rounded border-l-2 px-2 py-1 text-left break-all hover:bg-muted; }
 small { @apply text-muted-foreground; }
 .active { @apply border-primary bg-primary/10; }
-.review { @apply max-h-52 overflow-auto rounded-md border p-3 text-sm; }
+.review { @apply max-h-[22dvh] shrink-0 overflow-auto border-y p-2 text-sm; }
 pre { @apply whitespace-pre-wrap break-all p-1 text-xs; }
 </style>

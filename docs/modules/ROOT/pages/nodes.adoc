@@ -614,9 +614,21 @@ events and 16 MiB of JSON. Malformed calendars and over-limit documents follow
 the node's normal per-item error policy.
 
 [#map-fields]
+== Full-screen node editors
+
+Select *Expand editor* beside the Code node's JavaScript or under *Edit as JSON*.
+The workspace opens with the current text, including incomplete JSON.
+Enter a JSON object and correct any errors before applying it.
+*Apply* updates the node in the draft. It does not save or run the flow.
+*Cancel*, *Close editor* and kbd:[Esc] discard changes made in the workspace.
+
 == Map Fields
 
 Use *Edit field mapping* between Select Rows and Insert or Upsert, or between two ordinary nodes.
+Search and scroll Source, Rules and Target independently. Select a source and
+then a target to connect them without dragging. On narrow screens scroll down
+through the stacked panes. Use *Undo* to reverse a rule change. Collapse
+review and preview results to see more fields, then select *Apply mapping*.
 For internal tables, connect the `main` output of *List rows*, *Get row*, *Create row* or *Update row* to *Map Fields*.
 Connect its output to an Internal Table set to *Create row* or *Update row*. Select a table in each node.
 Either end may instead use an external database.

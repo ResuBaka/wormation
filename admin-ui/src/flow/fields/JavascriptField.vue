@@ -8,7 +8,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { codeAppearance } from './codeAppearance'
 
-const props = defineProps<{ inputId: string; readonly?: boolean }>()
+const props = defineProps<{ inputId: string; readonly?: boolean; expanded?: boolean }>()
 const model = defineModel<string>({ default: '' })
 const element = ref<HTMLElement>()
 let editor: EditorView | undefined
@@ -31,10 +31,11 @@ onMounted(() => {
       EditorView.contentAttributes.of({ id: props.inputId, 'aria-label': 'JavaScript' }),
       EditorView.lineWrapping,
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) model.value = update.state.doc.toString()
+        if (update.docChanged && update.state.doc.toString() !== model.value) model.value = update.state.doc.toString()
       }),
     ],
   })
+  if (props.expanded) editor.focus()
 })
 
 watch(model, (source) => {
@@ -48,6 +49,7 @@ onUnmounted(() => editor?.destroy())
 <template>
   <div
     ref="element"
-    class="min-w-0 overflow-hidden rounded-md border bg-background text-xs [&_.cm-content]:min-h-32 [&_.cm-scroller]:max-h-96"
+    class="min-w-0 overflow-hidden rounded-md border bg-background text-xs"
+    :class="expanded ? 'min-h-0 flex-1 [&_.cm-editor]:h-full' : '[&_.cm-content]:min-h-32 [&_.cm-scroller]:max-h-96'"
   />
 </template>

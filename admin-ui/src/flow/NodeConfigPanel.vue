@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { TriangleAlert } from '@lucide/vue'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { Maximize2, TriangleAlert } from '@lucide/vue'
+import { computed, defineAsyncComponent, inject, ref, watch } from 'vue'
+import NodeEditorDialog from './NodeEditorDialog.vue'
+import { mappingContext } from './fields/mapping'
 
 import JsonTextarea from '@/components/JsonTextarea.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -151,14 +153,55 @@ watch(
   },
   { immediate: true },
 )
-function applyJson() {
+const context = inject(mappingContext, undefined)
+const expanded = ref(false)
+const editingJson = ref(false)
+const buffer = ref('')
+const bufferError = ref('')
+let original = ''
+watch([() => props.nodeId, () => props.nodeType?.type, () => props.readonly, () => context?.value.flowId], () => {
+  expanded.value = false
+  jsonError.value = ''
+  jsonText.value = JSON.stringify(props.config, null, 2)
+}, { flush: 'sync' })
+function expand(json: boolean) {
+  if (props.readonly) return
+  editingJson.value = json
+  original = json ? jsonText.value : stringValue('source') ?? ''
+  buffer.value = original
+  bufferError.value = ''
+  expanded.value = true
+}
+function parseJson(text: string): Config {
+  const parsed: unknown = JSON.parse(text || '{}')
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('config must be a JSON object')
+  return Object.fromEntries(Object.entries(parsed))
+}
+function focusOpener(event: PointerEvent) {
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+}
+function applyJson(event: FocusEvent) {
+  if (props.readonly || expanded.value || (event.relatedTarget instanceof Element && event.relatedTarget.closest('[data-expand-json]'))) return
   try {
-    const parsed: unknown = JSON.parse(jsonText.value || '{}')
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('config must be a JSON object')
+    const parsed = parseJson(jsonText.value)
     jsonError.value = ''
-    emit('update:config', parsed as Config)
+    if (JSON.stringify(parsed) !== JSON.stringify(props.config)) emit('update:config', parsed)
   } catch (err) {
     jsonError.value = err instanceof Error ? err.message : String(err)
+  }
+}
+function applyExpanded() {
+  if (!expanded.value || props.readonly) return
+  try {
+    if (editingJson.value) {
+      const parsed = parseJson(buffer.value)
+      jsonText.value = buffer.value
+      jsonError.value = ''
+      if (buffer.value !== original && JSON.stringify(parsed) !== JSON.stringify(props.config)) emit('update:config', parsed)
+    } else if (buffer.value !== original) set('source', buffer.value)
+    expanded.value = false
+  } catch (err) {
+    bufferError.value = err instanceof Error ? err.message : String(err)
   }
 }
 </script>
@@ -192,6 +235,7 @@ function applyJson() {
         v-if="!showJson && nodeType?.type === 'core.mapFields'"
         :key="nodeId"
         :node-id="nodeId"
+        :readonly="readonly"
         :config="config"
         :run-id="runId"
         @apply="change"
@@ -377,14 +421,24 @@ function applyJson() {
             @binding="setBinding"
             @change="change"
           />
-          <JavascriptField
-            v-else-if="nodeType?.type === 'core.code' && field.name === 'source'"
-            :key="String(readonly)"
-            :input-id="`${nodeId}-${field.name}`"
-            :readonly="readonly"
-            :model-value="stringValue(field.name) || ''"
-            @update:model-value="set(field.name, $event)"
-          />
+          <template v-else-if="nodeType?.type === 'core.code' && field.name === 'source'">
+            <JavascriptField
+              :key="String(readonly)"
+              :input-id="`${nodeId}-${field.name}`"
+              :readonly="readonly"
+              :model-value="stringValue(field.name) || ''"
+              @update:model-value="set(field.name, $event)"
+            />
+            <Button
+              v-if="!readonly"
+              size="sm"
+              variant="outline"
+              class="self-end"
+              @click="expand(false)"
+            >
+              <Maximize2 /> Expand editor
+            </Button>
+          </template>
           <ExpressionModeField
             v-else-if="hasValueMode(field) && (!readonly || field.runtimeType)"
             :node-id="nodeId"
@@ -546,12 +600,61 @@ function applyJson() {
           :aria-invalid="!!jsonError"
           @blur="applyJson"
         />
+        <Button
+          v-if="!readonly"
+          data-expand-json
+          size="sm"
+          variant="outline"
+          class="self-end"
+          @pointerdown.prevent="focusOpener"
+          @click="expand(true)"
+        >
+          <Maximize2 /> Expand editor
+        </Button>
         <small
           v-if="jsonError"
           class="error"
         >{{ jsonError }}</small>
       </template>
     </fieldset>
+    <NodeEditorDialog
+      v-if="!readonly"
+      v-model:open="expanded"
+      :title="editingJson ? 'Node configuration JSON' : 'JavaScript'"
+      description="Apply changes to this node in the draft."
+    >
+      <JsonTextarea
+        v-if="editingJson"
+        v-model="buffer"
+        class="min-h-0 flex-1"
+        aria-label="Expanded node configuration JSON"
+        :aria-invalid="!!bufferError"
+      />
+      <JavascriptField
+        v-else
+        v-model="buffer"
+        expanded
+        :input-id="`${nodeId}-expanded-source`"
+      />
+      <p
+        v-if="bufferError"
+        role="alert"
+        class="max-h-24 overflow-auto p-2 text-sm text-destructive wrap-anywhere"
+      >
+        {{ bufferError }}
+      </p>
+      <template #actions>
+        <Button
+          variant="outline"
+          @click="expanded = false"
+        >
+          Cancel
+        </Button>
+        <Button @click="applyExpanded">
+          Apply
+        </Button>
+      </template>
+    </NodeEditorDialog>
     <button
       type="button"
       class="link"

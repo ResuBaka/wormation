@@ -39,6 +39,7 @@ export default defineConfig({
         `WORMATION_CREDENTIALS_PUBLIC_KEY=${credentialPublicKey}`,
         `WORMATION_CREDENTIALS_PRIVATE_KEY=${credentialPrivateKey}`,
         'WORMATION_EDITOR_TRACE_DETAIL=true',
+        'WORMATION_CODE_COMPONENT="$E2E_CODE_COMPONENT"',
         ...(process.env.E2E_OIDC_DEPLOYMENT
           ? [
               'WORMATION_OIDC_ISSUER=http://127.0.0.1:18382/oidc',

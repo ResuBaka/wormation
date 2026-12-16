@@ -153,6 +153,14 @@ export default {
       ],
     },
     {
+      title: 'Edit a large node configuration',
+      steps: [
+        'Choose Expand editor beside JavaScript in Code or under Edit as JSON. The editor starts with your current text, even if the JSON is incomplete. Correct any errors and enter a JSON object.',
+        'For Map Fields, choose Edit field mapping. Search and scroll each pane independently, then select a source followed by a target. On a small screen, scroll down to reach the next pane. Undo removes the last rule change. Collapse Preview results to see more rules.',
+        'Apply returns your changes to the draft without running the node. Save the draft separately. Cancel, Close editor or Escape discards only changes made in the expanded editor.',
+      ],
+    },
+    {
       title: 'Map records between tables',
       id: 'map-fields',
       steps: [

@@ -1,0 +1,130 @@
+import { createClient } from '@connectrpc/connect'
+import { createGrpcWebTransport } from '@connectrpc/connect-web'
+import { expect, test, type Page } from '@playwright/test'
+import { AuthService } from '../src/gen/wormation/v1/auth_pb'
+import { FlowService } from '../src/gen/wormation/v1/flow_pb'
+
+async function open(page: Page, baseUrl: string | undefined, type: string, name: string, config: object) {
+  if (!baseUrl) throw new Error('Missing fixture URL')
+  const transport = createGrpcWebTransport({ baseUrl })
+  const account = { email: 'smoke@example.test', password: 'browser-smoke-password' }
+  const { token } = await createClient(AuthService, transport).login(account)
+  const { flow } = await createClient(FlowService, transport).saveFlow({ flow: {
+    name: `Expanded ${name}`, nodes: [
+      { id: 'start', type: 'trigger.start', configJson: '{}' },
+      { id: 'edit', type, x: 300, configJson: JSON.stringify(config) },
+    ], edges: [{ from: 'start', to: 'edit' }],
+  } }, { headers: { Authorization: `Bearer ${token}` } })
+  if (!flow) throw new Error('Missing flow')
+  await page.goto(`/flows/${flow.id}`)
+  await page.getByLabel('Email', { exact: true }).fill(account.email)
+  await page.getByLabel('Password', { exact: true }).fill(account.password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  const node = page.locator('.rm-node').filter({ hasText: name }).locator('.node-tile')
+  await node.dblclick()
+  return node
+}
+
+test('scroll, resize, preview and map sixty fields without dragging', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const sources = Array.from({ length: 60 }, (_, i) => ({ path: [`field${i}`], type: 'string' }))
+  const rules = sources.slice(0, 50).map(({ path }) => ({ from: path, to: path }))
+  await open(page, baseURL, 'core.mapFields', 'Map Fields', { version: 1, sources, targets: sources, rules })
+  await page.getByText('Edit field mapping').click()
+  const dialog = page.getByRole('dialog', { name: 'Map Fields' })
+  const apply = dialog.getByText('Apply mapping')
+  const source = dialog.getByLabel('Search source')
+  const target = dialog.getByLabel('Search target')
+  for (const [width, height] of [[1440, 900], [1280, 720]]) {
+    await page.setViewportSize({ width, height })
+    await expect(apply).toBeInViewport()
+    await expect.poll(() => dialog.evaluate(root => {
+      const path = root.querySelector('svg > path[d^="M"][stroke-width="1"]')
+      const field = root.querySelector('[data-end^="source"]')?.getBoundingClientRect()
+      if (!(path instanceof SVGPathElement) || !field) return false
+      const start = path.getPointAtLength(0)
+      const box = path.ownerSVGElement!.getBoundingClientRect()
+      return Math.abs(box.left + start.x - field.right) < 2 && Math.abs(box.top + start.y - field.top - field.height / 2) < 2
+    })).toBe(true)
+    for (const section of await dialog.locator('section').all()) {
+      expect(await section.evaluate(el => (el.scrollTop = el.scrollHeight, el.scrollTop))).toBeGreaterThan(0)
+      await expect(apply).toBeInViewport()
+      await section.evaluate(el => el.scrollTop = 0)
+    }
+  }
+  await dialog.getByText('Define fields or paste JSON').click()
+  await dialog.getByPlaceholder('Temporary sample records').fill(JSON.stringify(Object.fromEntries(sources.map(f => [f.path[0], 'value']))))
+  await dialog.getByText('Read JSON').click()
+  await dialog.getByText('Use schema', { exact: true }).click()
+  await dialog.getByText('Preview 1 rows').click()
+  await expect(dialog.getByText('Preview results')).toBeVisible()
+  await expect(apply).toBeInViewport()
+  await dialog.getByText('Preview results').click()
+  await source.fill('field59')
+  await target.fill('field51')
+  const choose = async () => {
+    await dialog.getByRole('button', { name: 'field59 string' }).press('Enter')
+    await dialog.getByRole('button', { name: 'field51 string' }).press('Enter')
+    await expect(dialog.getByText('Rules · 51/128')).toBeVisible()
+  }
+  await choose()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await dialog.getByText('Undo').click()
+  await expect(source).toHaveValue('field59')
+  await expect(dialog.getByText('Rules · 50/128')).toBeVisible()
+  await choose()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await expect(apply).toBeInViewport()
+  await apply.click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Edit field mapping')).toBeFocused()
+})
+
+for (const code of [true, false]) test(`keyboard draft and reload: ${code ? 'Code' : 'JSON'}`, async ({ page, baseURL }) => {
+  test.skip(code && !process.env.E2E_CODE_COMPONENT, 'Build just plugin-code and set E2E_CODE_COMPONENT')
+  const node = code
+    ? await open(page, baseURL, 'core.code', 'Code', { source: '// hello\n'.repeat(200) + 'return items;' })
+    : await open(page, baseURL, 'core.set', 'Edit Fields', { assignments: [] })
+  const inline = page.getByLabel('Node configuration JSON', { exact: true })
+  const opener = page.getByRole('button', { name: 'Expand editor' })
+  const dialog = page.getByRole('dialog')
+  const area = code ? dialog.locator('.cm-content') : dialog.locator('textarea')
+  if (!code) {
+    await page.getByText('Edit as JSON').press('Enter')
+    await inline.fill('{"incomplete":')
+    await inline.press('Tab')
+    await expect(opener).toBeFocused()
+  }
+  await opener.press('Enter')
+  await area.press('ControlOrMeta+a')
+  if (code) {
+    await area.press('Control+Space')
+    await expect(dialog.getByRole('option').first()).toBeVisible()
+    await area.press('Escape')
+    await expect(dialog.getByRole('option')).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+  }
+  await page.keyboard.insertText('// discard;')
+  await area.press('Escape')
+  await expect(opener).toBeFocused()
+  if (!code) await expect(inline).toHaveValue('{"incomplete":')
+  await opener.press('Enter')
+  if (!code) {
+    await dialog.getByText('Apply', { exact: true }).press('Enter')
+    await expect(dialog.getByRole('alert')).toBeVisible()
+  }
+  await area.press('ControlOrMeta+a')
+  await page.keyboard.insertText(code ? '  return items; // edited\n' : '{"assignments":[],"extra":"{{ $json.edited }}"}')
+  await dialog.getByText('Apply', { exact: true }).press('Enter')
+  await expect(opener).toBeFocused()
+  await page.getByRole('button', { name: 'Save draft*', exact: true }).press('Enter')
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
+  await page.reload()
+  await node.dblclick()
+  if (!code) await page.getByText('Edit as JSON').press('Enter')
+  await opener.press('Enter')
+  if (code) await expect(area).toContainText('edited')
+  else await expect(area).toHaveValue(/json.edited/)
+  await dialog.getByText('Cancel', { exact: true }).press('Enter')
+  await expect(opener).toBeFocused()
+})

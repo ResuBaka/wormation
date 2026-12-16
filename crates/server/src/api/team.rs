@@ -516,6 +516,7 @@ impl TeamService for TeamApi {
                     target_id: event.target_id.map(|id| id.to_string()).unwrap_or_default(),
                     created_at: event.created_at.to_rfc3339(),
                     details_json: event.details.0.to_string(),
+                    access_channel: event.access_channel,
                 })
                 .collect(),
         }))

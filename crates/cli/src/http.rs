@@ -225,6 +225,7 @@ impl Service<Request<GrpcWebCall<Body>>> for Http {
                 .version(Version::HTTP_11)
                 .headers(parts.headers)
                 .header("x-grpc-web", "1")
+                .header("x-wormation-client", "wormationctl")
                 .body(body);
             let (headers, body) = http.send(request, RPC_BYTES, true).await?;
             let mut response = Response::new(Full::new(body));

@@ -60,6 +60,7 @@ async fn server() -> String {
         let input = to_bytes(input, 4096).await.unwrap();
         if !matches!(path, "/healthz" | "/readyz") {
             assert_eq!(parts.version, http::Version::HTTP_11);
+            assert_eq!(parts.headers["x-wormation-client"], "wormationctl");
             assert_eq!(
                 parts.headers.get("content-type").unwrap(),
                 "application/grpc-web"

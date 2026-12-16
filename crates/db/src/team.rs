@@ -322,9 +322,49 @@ pub async fn set_local_login(
     Ok(true)
 }
 
+/// Describes the entry point, never an authorization decision. Scope the future
+/// that performs the work: spawned tasks do not inherit Tokio task locals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessChannel {
+    AdminUi,
+    Api,
+    Cli,
+    Mcp,
+    Worker,
+    System,
+}
+
+tokio::task_local! {
+    static ACCESS_CHANNEL: AccessChannel;
+}
+
+impl AccessChannel {
+    pub async fn scope<F: Future>(self, work: F) -> F::Output {
+        ACCESS_CHANNEL.scope(self, work).await
+    }
+
+    pub fn current() -> Self {
+        ACCESS_CHANNEL
+            .try_with(|channel| *channel)
+            .unwrap_or(Self::System)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AdminUi => "admin_ui",
+            Self::Api => "api",
+            Self::Cli => "cli",
+            Self::Mcp => "mcp",
+            Self::Worker => "worker",
+            Self::System => "system",
+        }
+    }
+}
+
 #[derive(sqlx::FromRow)]
 pub struct AuditEvent {
     pub id: Uuid,
+    pub access_channel: String,
     pub actor_id: Option<Uuid>,
     pub action: String,
     pub target_id: Option<Uuid>,
@@ -341,14 +381,15 @@ pub async fn audit<'e>(
     details: &Value,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO audit_events (tenant_id, actor_id, action, target_id, details)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO audit_events (tenant_id, actor_id, action, target_id, details, access_channel)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(tenant)
     .bind(actor)
     .bind(action)
     .bind(target)
     .bind(Json(details))
+    .bind(AccessChannel::current().as_str())
     .execute(db)
     .await?;
     Ok(())
@@ -361,7 +402,7 @@ pub async fn audit_page(
     limit: i64,
 ) -> Result<Vec<AuditEvent>> {
     Ok(sqlx::query_as(
-        "SELECT id, actor_id, action, target_id, created_at, details
+        "SELECT id, actor_id, action, target_id, created_at, details, access_channel
          FROM audit_events WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC
          LIMIT $2 OFFSET $3",
     )

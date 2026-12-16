@@ -1,5 +1,6 @@
 use tonic::{Request, Response, Status};
 use wormation_auth::{AuthIdentity, Principal, Scope, UnselectedSession, api_tokens};
+use wormation_db::team::AccessChannel;
 
 use super::pb::{self, auth_service_server::AuthService};
 use crate::{AppState, auth};
@@ -91,20 +92,26 @@ impl AuthService for AuthApi {
         req: Request<pb::LoginRequest>,
     ) -> Result<Response<pb::LoginResponse>, Status> {
         let req = req.into_inner();
+        let channel = if req.browser_session {
+            AccessChannel::AdminUi
+        } else {
+            AccessChannel::current()
+        };
         let key = req.email.trim().to_lowercase();
         if !self.state.login_limiter.check(&key) {
             return Err(Status::resource_exhausted(
                 "too many login attempts, try again in a few minutes",
             ));
         }
-        match wormation_auth::local_login(
-            &self.state.pool,
-            &req.email,
-            &req.password,
-            req.browser_session,
-        )
-        .await
-        .map_err(auth_err)?
+        match channel
+            .scope(wormation_auth::local_login(
+                &self.state.pool,
+                &req.email,
+                &req.password,
+                req.browser_session,
+            ))
+            .await
+            .map_err(auth_err)?
         {
             Some(session) => {
                 self.state.login_limiter.reset(&key);

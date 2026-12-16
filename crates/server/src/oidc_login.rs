@@ -137,7 +137,8 @@ pub async fn callback(
             continue;
         };
         let test = pending.test_session.is_some();
-        let mut response = finish(&state, &headers, input.code, &hash, pending)
+        let mut response = wormation_db::team::AccessChannel::AdminUi
+            .scope(finish(&state, &headers, input.code, &hash, pending))
             .await
             .unwrap_or_else(|_| {
                 redirect(if test {

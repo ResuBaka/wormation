@@ -36,6 +36,18 @@ fn prompt_argument(name: &str) -> PromptArgument {
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for Mcp {
+    // rmcp dispatches tools in their own tasks, outside the HTTP middleware.
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+        let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        wormation_db::team::AccessChannel::Mcp
+            .scope(self.tool_router.call(call))
+            .await
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(
             ServerCapabilities::builder()

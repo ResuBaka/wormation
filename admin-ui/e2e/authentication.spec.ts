@@ -22,6 +22,10 @@ test('test a signed identity without provisioning, activate and require fresh ow
   const team = createClient(TeamService, transport)
   const { token } = await auth.login(admin)
   const caller = { headers: { Authorization: `Bearer ${token}` } }
+  expect((await team.listAuditEvents({ limit: 1 }, caller)).events[0]).toMatchObject({
+    action: 'auth.password_login',
+    accessChannel: 'api',
+  })
   const initial = await team.getAuthentication({}, caller)
   await expect(team.setLocalLogin({ enabled: false }, caller)).rejects.toMatchObject({
     code: Code.PermissionDenied,
@@ -118,6 +122,7 @@ test('test a signed identity without provisioning, activate and require fresh ow
   await page.getByRole('alertdialog').getByRole('button', { name: 'Activate' }).click()
   await expect(testButton).toHaveCount(0)
   const audit = await team.listAuditEvents({ limit: 50 }, caller)
+  expect(audit.events.find(event => event.action === 'oidc.save')?.accessChannel).toBe('admin_ui')
   expect(JSON.stringify(audit)).not.toMatch(/rotated-secret|test-secret|deployment-only/)
   const context = await browser.newContext({ baseURL })
   const user = await context.newPage()

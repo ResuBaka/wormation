@@ -166,6 +166,7 @@ message AuditEvent {
   string target_id = 4;
   string created_at = 5;
   string details_json = 6;
+  string access_channel = 7;
 }
 
 message ListInstallationTenantsRequest {}

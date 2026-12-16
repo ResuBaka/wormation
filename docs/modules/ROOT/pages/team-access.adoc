@@ -211,3 +211,9 @@ Issue and revoke endpoint tokens in the Admin UI.
 
 Open *Admin settings* → *Team* and find *Audit log* to view tenant activity
 or export it as JSON.
+The channel beside each action identifies the entry point. The JSON export
+includes `accessChannel`: `admin_ui` for browser sessions, `api` for other
+API clients, `cli` for `wormationctl` and direct server commands, `mcp` for
+MCP tools and token exchange, `worker` for workflow execution, or `system`
+for internal work. Older records show `unknown`. The CLI identifies itself
+on API calls; the channel is descriptive and does not grant permissions.

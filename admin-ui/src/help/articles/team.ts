@@ -18,5 +18,11 @@ export default {
     },
     { title: 'Require SSO', paragraphs: ['Sign in with the active provider and have an owner promote that SSO account. Verify with SSO again as owner. Within ten minutes confirm Require SSO for the named tenant. This blocks password sessions, including existing ones. Use Allow password sign-in to restore access before disabling or changing providers.'] },
     { title: 'Manage members from a terminal', paragraphs: ['Use the wormationctl user commands with an explicit tenant UUID and your local sign-in email.'], links: [cliReference] },
+    {
+      title: 'Review the audit log',
+      paragraphs: [
+        'In Audit log, check the channel beside each action to see whether it came from the Admin UI, API, CLI, MCP, a worker, or the system. Older events show Unknown. Select Export JSON to download all pages with the access channel and event details.',
+      ],
+    },
   ],
 } satisfies GuideArticle

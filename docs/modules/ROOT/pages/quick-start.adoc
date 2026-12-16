@@ -1,22 +1,7 @@
 = Quick Start
 
-NOTE: This quick start builds Wormation from source for development.
-To run a released version on your own server with Docker instead — no Rust or
-Node.js toolchain needed — see xref:install-docker.adoc[Install on a server with Docker].
-
-.Prerequisites
-* Rust (stable), Node.js 24, pnpm, `just`, Docker
-
-[source,shell]
-----
-cp .env.example .env   # set WORMATION_BOOTSTRAP_ADMIN_EMAIL / _PASSWORD
-just setup      # install UI deps, generate API client
-just dev-deps   # start Postgres in Docker
-just server     # terminal 1, applies migrations, creates the first user, listens on :8080
-just worker     # terminal 2
-just ui         # terminal 3, http://localhost:5173
-just dev-urls   # lists the URLs of all local services
-----
+. For a release, xref:setup:install-docker.adoc[install the Docker images]. No compiler is needed.
+. To work on the source, xref:development:source.adoc[start the development stack].
 
 == First login
 
@@ -33,19 +18,5 @@ Set `WORMATION_USER_PASSWORD` to skip the prompt in scripts.
 
 == Your first flow
 
-. Click *New flow* in the flow list. The editor opens with a *Start* node.
-. Select the Start node, then click *HTTP Request* in the palette.
-  A node added while another is selected is connected to it; you can also drag nodes onto the canvas and connect handles yourself.
-. Configure the nodes in the side panel, then click *Execute*.
-  The canvas shows each node's status and the number of items on every connection.
-. Select a node and open the *Input* and *Output* tabs to inspect the data.
-. Click *Save draft*.
-
-See xref:interactive-execution.adoc[] for details.
-
-To run a saved flow through the legacy webhook, publish the draft and switch on *Active*:
-
-[source,shell]
-----
-curl -X POST http://localhost:8080/hooks/<flow-id> -H 'content-type: application/json' -d '{"hello":"world"}'
-----
+Open the UI at your installation URL (locally `http://localhost:5173`).
+Follow xref:tutorials:first-flow.adoc[] to check both server and worker.

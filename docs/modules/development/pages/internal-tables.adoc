@@ -1,4 +1,5 @@
 = Internal tables
+:page-aliases: ROOT:internal-tables.adoc
 
 Use *Tables* to keep small shared datasets in Wormation. For example, maintain
 a *Customers* table and give *Requests* a Link column pointing to Customers.

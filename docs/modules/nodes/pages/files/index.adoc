@@ -1,0 +1,7 @@
+= Files
+
+* xref:nodes:files/file-convert.adoc[JSON and Base64 File] (`core.fileConvert`)
+* xref:nodes:files/read-csv.adoc[Read CSV] (`core.readCsv`)
+* xref:nodes:files/text-file.adoc[UTF-8 Text File] (`core.textFile`)
+* xref:nodes:files/workspace-files.adoc[Workspace Files] (`core.workspaceFiles`)
+* xref:nodes:files/write-csv.adoc[Write CSV] (`core.writeCsv`)

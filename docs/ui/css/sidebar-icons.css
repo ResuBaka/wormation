@@ -40,7 +40,7 @@
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10a8 8 0 1 1 2 8M4 5v5h5m3-2v4m0 4h.01'/%3E%3C/svg%3E");
 }
 
-.nav-menu a.nav-link:is([href="nodes.html"], [href$="/nodes.html"])::before {
+.nav-menu a.nav-link:is([href="nodes.html"], [href$="/nodes.html"], [href="catalog.html"], [href$="/catalog.html"])::before {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Crect x='8' y='7' width='8' height='10' rx='2'/%3E%3Ccircle cx='3' cy='12' r='2'/%3E%3Ccircle cx='21' cy='12' r='2'/%3E%3Cpath d='M5 12h3m8 0h3'/%3E%3C/svg%3E");
 }
 

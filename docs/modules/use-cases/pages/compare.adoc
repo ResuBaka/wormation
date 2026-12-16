@@ -1,0 +1,11 @@
+= Reconcile two datasets
+
+Compare two inventory snapshots by key before writing updates. Append alone preserves duplicates; comparison separates changed quantities from missing rows.
+
+*Flow:* Start → Edit Fields → Split Out → Merge and Compare Datasets.
+
+Merge appends six items. Compare emits L on `leftOnly`, E on `equal`, C on `changed` (3 versus 4) and R on `rightOnly`.
+
+If counts differ, verify both key paths and input order. Restore the original fixture before wiring a write.
+
+Try xref:tutorials:compare.adoc[the exercise] or review xref:nodes:flow-control/merge.adoc[] and xref:nodes:data/compare-datasets.adoc[].

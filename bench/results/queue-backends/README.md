@@ -85,5 +85,5 @@ just bench-compare bench/results/queue-backends/postgres-20-200.json bench/resul
 Repeat the 200-connection command with `postgres` and `redis`. For additional
 controls use the [baseline commands](baseline.md) with `BENCH_QUEUE_BACKEND`
 set. `BENCH_REUSE_IMAGES=1 BENCH_IMAGE_TAG=...` selects prebuilt images.
-See the [recovery drills](../../../docs/modules/ROOT/pages/queue-backends.adoc)
+See the [recovery drills](../../../docs/modules/setup/pages/queue-backends.adoc)
 for worker kills, readiness, broker outages and cutover checks.

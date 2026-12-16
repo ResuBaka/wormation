@@ -107,6 +107,10 @@ jobs:
       # Includes the Postgres-backed tests that `just test` skips (#[ignore]).
       - name: Tests (with Postgres)
         run: cargo test --workspace --locked -- --include-ignored
+      - name: Verify the node reference against the runtime registry
+        run: |
+          WORMATION_DOCS_INVENTORY="$PWD/target/registry.json" cargo test --locked -p wormation-integrations --test node_icons
+          python3 docs/node-reference.py target/registry.json --check
       - name: Queue conformance and outage recovery
         run: bash bench/test-brokers.sh
 

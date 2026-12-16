@@ -1,4 +1,5 @@
 = Backup and restore
+:page-aliases: ROOT:backup-restore.adoc
 
 A PostgreSQL backup restores workflow definitions, published versions,
 credentials, trigger state, internal tables, and execution history together. A flow bundle is
@@ -78,7 +79,7 @@ ORDER BY tenant_id, flow_id, node_id;
   a fixture endpoint. Repeat on the drill copy without the matching key and
   verify the credential is flagged or fails before reaching the fixture. If
   the original key is unavailable for a real recovery, see
-  xref:credentials.adoc[Credentials] for replacing stored secrets.
+  xref:setup:credentials.adoc[Credentials] for replacing stored secrets.
 
 == Resume production
 

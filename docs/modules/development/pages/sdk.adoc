@@ -1,0 +1,209 @@
+= Build a WASM component
+
+
+For a complete worked example, start with xref:tutorials:plugin-tutorial.adoc[Build your first WASM plugin].
+In the Admin UI, open *Admin settings → Plugins → Development* for starter repositories,
+copyable build and release commands, and public and private distribution instructions.
+This reference covers the component interface, language templates, and installation options.
+
+A plugin is a WebAssembly component implementing the `plugin` world in
+`crates/plugin-sdk/wit/node.wit` (`wormation:node@0.2.0`). A component can export
+several node types. A node declares its editor fields, input and output ports, and
+whether output ports depend on config. Execution receives JSON items by port and
+can return output items or suspend the run until an RFC 3339 timestamp.
+
+Wormation v0.17.1 and later support both this namespace and existing binaries
+built against `rustmation:node@0.2.0`.
+Upgrade servers, workers and local packaging tools before deploying new components.
+When rebuilding, regenerate bindings from the new WIT and update namespace references
+in Rust (`guest::wormation` and `guest::exports::wormation`), Python
+(`wit.imports.wormation` and `wit.exports.wormation`) or JavaScript
+(`wormation:node/host@0.2.0`). Publish rebuilt packages under a new manifest version.
+
+== Build and run the example
+
+Install the `wasm32-unknown-unknown` Rust target and `wasm-tools`, then run:
+
+[source,bash]
+----
+just plugin-example
+----
+
+The recipe builds `target/plugins/hello.wasm`. Set `WORMATION_PLUGIN_DIR=target/plugins`
+on the server and each worker, then start or restart them. The default stack in
+`docker/compose.yml` mounts this directory read-only; set
+`WORMATION_PLUGIN_HOST_DIRECTORY` to use a different local directory for that stack.
+The same components must be available on every server and worker.
+
+Open the node palette, add *Hello Plugin*, and connect it after Start. It adds a
+`greeting` field to each input object. Its *Output port* setting demonstrates
+config-dependent ports.
+
+[#use-the-agent-skill]
+== Use the agent skill
+
+For standalone plugin projects, install the
+https://github.com/wormation/agent-skills[Wormation Agent Skills] for development,
+configuration forms and packaging. Copy the skill directories into your plugin
+project's `.agents/skills/` or `.claude/skills/` directory.
+
+The `wormation-plugins` skill guides coding agents through creating, building,
+testing, packaging, signing, installing, and troubleshooting WASM plugins. Use a
+Wormation checkout that matches the target runtime and contains
+`.agents/skills/wormation-plugins/SKILL.md`.
+
+* https://opencode.ai/docs/skills[OpenCode] discovers the skill automatically when
+  you open the checkout. Mention `@wormation-plugins` in your prompt to load it explicitly.
+* https://code.claude.com/docs/en/skills[Claude Code] reads project skills from
+  `.claude/skills/`. From the checkout root, copy the skill directory there:
++
+[source,bash]
+----
+mkdir -p .claude/skills
+cp -R .agents/skills/wormation-plugins .claude/skills/
+----
++
+For a personal installation, use `~/.claude/skills/` in place of `.claude/skills/`.
+Open Claude Code in the Wormation checkout and invoke `/wormation-plugins`.
+
+[#choose-a-language]
+== Choose a language
+
+For a standalone project outside this checkout, start from one of the three
+Hello World GitHub Template repositories. Each repository works both as a
+one-click GitHub template (*Use this template*) and as an installable example
+plugin publishing verified `.wormation-plugin` assets on GitHub Releases:
+
+[cols="1,2,2",options="header"]
+|===
+|Language |Template & example repository |What it demonstrates
+
+|Rust
+|https://github.com/wormation/plugin-hello-rust[wormation/plugin-hello-rust]
+|Host-rendered fields (`select`, `string` with `showIf`, `text`, `number`, `boolean`, `keyValue`), dynamic output ports, `host::log`, and an optional Postman Echo call with a dummy HTTP credential.
+
+|JavaScript
+|https://github.com/wormation/plugin-hello-javascript[wormation/plugin-hello-javascript]
+|Same node contract and Postman Echo example in JavaScript compiled with `jco --disable all`.
+
+|Python
+|https://github.com/wormation/plugin-hello-python[wormation/plugin-hello-python]
+|Same node contract and Postman Echo example in Python compiled with `componentize-py --stub-wasi`.
+|===
+
+Clone a template or click *Use this template* on GitHub, then run `sh build.sh`
+and `python3 check.py` with `wormation-server` on your path. Each repository's
+README includes a rename checklist, local test/pack commands, and a
+tag-triggered GitHub Release workflow. The in-checkout examples below also work
+offline from the Wormation repository.
+
+Every plugin component exports the same three functions from the `node` interface,
+whatever the guest language:
+
+* `descriptors()` — one record per node type the component provides: `kind`,
+  `displayName`, `category`, `description`, `icon`, `inputs`, `outputs`,
+  `dynamicOutputs`, and `configSchema` (a JSON string with a `fields` array that
+  drives the editor form).
+* `output_ports(kind, config)` — the output port names for a config, when
+  `dynamicOutputs` is set. Use the same names in `execute()`; the host rejects
+  results sent to an undeclared port.
+* `execute(kind, context)` — receives the run ID, run input, config, and the items per
+  input port; returns `output` (items per port) or `suspend` (an RFC 3339 deadline
+  that parks the run), or a `config`/`execution` error.
+
+The only host imports are `log(level, message)` and `http-fetch(request)`; see
+xref:marketplace:plugins.adoc#limits-and-capabilities[limits and capabilities] for what they can do.
+
+[cols="1,2,2",options="header"]
+|===
+|Language |Start from |Build
+
+|Rust
+|`examples/plugins/hello` (`just plugin-example` builds it). Implement the `Guest`
+trait from the `guest` feature of `wormation-plugin-sdk`; see <<write-a-component-in-rust>>.
+|`cargo build --target wasm32-unknown-unknown --release`, then
+`wasm-tools component new <cdylib>.wasm -o plugin.wasm`.
+
+|JavaScript
+|`just plugin-new javascript my-plugin` copies `examples/plugins/javascript`
+(`guest.js` + `manifest.toml`). Implement `descriptors()`, `outputPorts()` and
+`execute()` as plain functions and export them as `node`.
+|`jco componentize my-plugin/guest.js --wit crates/plugin-sdk/wit --world-name plugin --disable all -o plugin.wasm`.
+Requires Node.js and `@bytecodealliance/jco`.
+
+|Python
+|`just plugin-new python my-plugin` copies `examples/plugins/python`
+(`guest.py` + `manifest.toml`). Implement a class decorated with `@node.guest`.
+|`componentize-py -d crates/plugin-sdk/wit -w plugin componentize -p my-plugin --stub-wasi guest -o plugin.wasm`.
+Requires `componentize-py`. The WASI stub also removes fresh system randomness, so use it
+for deterministic transforms, not for generating secrets.
+|===
+
+The host links no WASI services. The Rust target avoids WASI imports; the JavaScript
+and Python build commands use `--disable all` and `--stub-wasi` respectively.
+Test the component before packaging with `wormation-server plugin test plugin.wasm --items items.json`.
+Pass `--config config.json` for node settings and `--kind <kind>` if the component exports multiple nodes.
+The local test feeds items into `main` and runs without HTTP grants or credentials.
+
+[#runtime-plugin-forms]
+== Configure a node without rebuilding the editor
+
+The plugin's `descriptors` export returns a JSON string in `config-schema`.
+The server exposes it through `ListNodeTypes`. The editor renders known field
+types. For example, the following schema shows a prefix only in Custom mode:
+
+[source,json]
+----
+{"fields":[
+  {"name":"mode","label":"Greeting mode","type":"select","default":"standard",
+   "options":[{"value":"standard","label":"Standard"},{"value":"custom","label":"Custom"}]},
+  {"name":"prefix","label":"Custom prefix","type":"string","showIf":{"mode":["custom"]}},
+  {"name":"uppercase","label":"Uppercase","type":"boolean","default":false}
+]}
+----
+
+Open or reload the editor after enabling the tenant version. Directory components
+require restarting the server and workers. A boolean renders as a switch.
+`keyValue` lets users add name/value rows. Hiding a field does not guarantee its
+value is erased: ignore inactive values and validate active ones in `execute`.
+The WIT interface has no callback for edit events, fetching choices or rendering
+arbitrary controls. `output-ports` changes connections, not the form.
+See https://github.com/wormation/wormation/tree/main/examples/plugins/format-greeting[Format greeting]
+for the compiled browser/worker probe, or the three standalone developer examples
+(https://github.com/wormation/plugin-hello-rust[Rust],
+https://github.com/wormation/plugin-hello-javascript[JavaScript],
+https://github.com/wormation/plugin-hello-python[Python]) for complete
+projects combining `select`, conditional `string`, `text`, `number`, `boolean`,
+`keyValue`, and dynamic output ports.
+
+[#write-a-component-in-rust]
+== Write a component in Rust
+
+This section details the Rust guest API; <<choose-a-language>> compares the three guest
+languages and their build commands. Use the `guest` feature of `wormation-plugin-sdk`
+to generate Rust bindings.
+Build a `cdylib` using `wasm32-unknown-unknown`, then run `wasm-tools component new`
+on the output. See xref:tutorials:plugin-tutorial.adoc[the tutorial] for a complete crate, or
+`examples/plugins/hello` for an example with config-dependent ports. Choose a unique,
+namespaced kind such as `acme.format`. The `core`, `trigger`, `ai`, `vector`, `tenantpkg`,
+and `integration` namespaces are reserved. The directory loader logs and skips
+components it cannot register, including ones with duplicate kinds.
+
+The descriptor's `icon` is shown in the palette and on the canvas. It can be a
+https://lucide.dev[Lucide] icon name in kebab-case that the Admin UI registers, such as
+`globe`, `code` or `message-square`, or a Wormation brand glyph such as `brand:slack`.
+The registered names are listed in `admin-ui/src/lib/icons.ts`, and the brand glyphs in
+`admin-ui/src/lib/brand-icons/svg/`. Any other name is shown as a box. A tenant package
+can also ship its own SVG icons and select one with `plugin:<name>`; see xref:development:manifest.adoc#plugin-icons[plugin icons].
+Directory plugins have no manifest, so `plugin:` names show a box there.
+
+[#javascript-and-python-templates]
+== Start from a JavaScript or Python template
+
+`just plugin-new javascript <directory>` and `just plugin-new python <directory>`
+copy the corresponding guest and manifest from `examples/plugins/` into a new directory.
+Edit the package ID, version, and node kind in the manifest before building.
+Update the guest descriptor and the manifest together so they list the same kind.
+<<choose-a-language>> has the build and local test commands.
+Follow xref:tutorials:plugin-tutorial.adoc[the tutorial] from the packaging step onward once your
+component passes the local test.

@@ -1,0 +1,16 @@
+= Plugin Marketplace
+
+Find a trusted source and preview the exact version before enabling a tenant package. Built-ins ship with Wormation. Local links are for testing; the flow Library distributes workflows.
+
+== Install and operate
+
+* xref:plugins.adoc[]
+* xref:setup:credentials.adoc[]
+* xref:development:flow-packages.adoc[]
+
+== Publish
+
+* xref:publish.adoc[]
+* xref:development:local-links.adoc[]
+* xref:tutorials:plugin-tutorial.adoc[]
+* xref:tutorials:plugin-credentials.adoc[]

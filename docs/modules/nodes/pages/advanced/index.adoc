@@ -1,0 +1,3 @@
+= Advanced
+
+* xref:nodes:advanced/shell.adoc[Shell Execute] (`core.shell`)

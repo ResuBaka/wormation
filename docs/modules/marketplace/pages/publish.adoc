@@ -1,0 +1,13 @@
+= Publish a plugin release
+
+. Build and test xref:development:local-links.adoc[locally]. Confirm credentials
+  and capabilities against the xref:development:manifest.adoc[manifest].
+. Pack the component using the xref:tutorials:plugin-tutorial.adoc[worked example].
+  Sign the release with your publisher key and share its trusted fingerprint
+  separately. Check the manifest ID, version, component digest and exports.
+. Choose the xref:plugins.adoc#_marketplace_and_private_sources[forge release path].
+  GitHub and Forgejo accept release assets; GitLab uses a Generic Package Registry
+  link. For a private Git source commit the distribution file before tagging.
+. Preview the exact tag in a test tenant. Verify the signature and requested
+  permissions, install and run the node. Retain the previous version for rollback.
+  Publish a new version for corrections; never replace the bytes of a used tag.

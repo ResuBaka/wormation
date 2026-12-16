@@ -1,4 +1,5 @@
 = Publish flows and manage environments
+:page-aliases: ROOT:versioning.adoc
 
 *Save draft* creates an immutable version. Editor executions use the canvas, and
 manual executions without a canvas use the saved draft. Webhook, schedule, and
@@ -29,7 +30,7 @@ Retention* changes it independently of the saved graph. The newest revisions,
 the draft and the current publication remain available. Restoring creates a
 new draft; version numbers are never reused. Older runs can still display
 the number of an expired revision and execute from their own snapshot.
-See xref:execution-data.adoc[Execution data] for inheritance and cleanup.
+See xref:development:execution-data.adoc[Execution data] for inheritance and cleanup.
 
 == Node behavior versions
 
@@ -172,7 +173,7 @@ imported together as inactive drafts. The export excludes environment
 variables and uses credential names and types; provision matching
 credentials in the destination tenant first. For full-instance recovery,
 including secrets, memberships, and execution history, use the
-xref:backup-restore.adoc[database backup and restore procedure].
+xref:setup:backup-restore.adoc[database backup and restore procedure].
 
 == Git sync
 

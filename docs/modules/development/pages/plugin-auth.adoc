@@ -1,0 +1,392 @@
+= Plugin authentication contracts
+
+[#plugin-credentials]
+== Plugin-defined credentials
+
+For a working example, follow xref:tutorials:plugin-credentials.adoc[Add authentication to a plugin].
+
+[cols="1,2",options="header"]
+|===
+|Use case |Manifest choice
+|Offline transform |Leave `hosts` empty and omit credential declarations.
+|Public API |Request the exact host in `hosts` without a credential.
+|Optional generic HTTP credential for every kind |Set `http_credential = true` and request the host.
+|Service-specific form, required selection or access for only some kinds
+|Declare `credential_types` and `credential_bindings` and request the host.
+Leave `http_credential` false or omit it.
+|Independent plugins that use one saved account
+|Define the types and destinations in a <<shared-provider,shared provider>>.
+Each consumer declares `requires_provider` and its own `credential_bindings`.
+|===
+
+Starting with v0.17.0, a tenant package can request one credential selection per
+node kind; from v0.22.0 that selection may be of one of several bound types (see
+<<connection-credentials>>). Directory plugins cannot request saved credentials.
+The host adds the picker and applies authentication to `http-fetch` without
+passing the secret or selection to the component. Keep `credential` out of
+the guest form. Credential declarations require no additional WIT imports.
+
+[source,toml]
+----
+id = "acme"
+version = "1.0.0"
+kinds = ["acme.contacts", "acme.orders", "acme.format"]
+hosts = ["api.acme.example"]
+
+[[credential_types]]
+id = "account"
+label = "Acme API"
+origin = "https://api.acme.example"
+fields = [{ name = "api_key", label = "Access token", secret = true }]
+auth = { kind = "bearer", token = "api_key" }
+test_path = "/v1/me"
+
+[[credential_bindings]]
+type = "account"
+kinds = ["acme.contacts", "acme.orders"]
+required = true
+----
+
+Only the two bound kinds get this picker. Set `required = false` to allow a
+node with no selection to run anonymously. A stale selection is an error.
+Do not set the authentication header in guest code. All authenticated calls
+must use the exact approved origin. Redirects and private networks are blocked.
+
+Declare up to 16 types. Each needs at least one binding. Use a unique local ID
+and field names of up to 32 lowercase letters, digits or underscores starting
+with a letter. Labels have a maximum of 80 characters. Declare every field the
+strategy references, with matching secrecy; those fields are required. Only
+strategy fields may be secret; see <<connection-credentials>> for additional
+public fields:
+
+* `auth = { kind = "bearer", token = "api_key" }` uses a secret `api_key`.
+* `auth = { kind = "header", name = "X-Api-Key", value = "api_key" }`
+uses a secret `api_key` and a fixed non-routing `X-` header.
+* `auth = { kind = "basic", username = "user", password = "password" }`
+uses a public `user` and secret `password`.
+* `auth = { kind = "oauth2_client_credentials", client_id = "client_id",
+client_secret = "client_secret", token_url = "https://auth.example.com/token",
+scope = "read" }` uses a public `client_id` and secret `client_secret`. See
+<<connection-credentials>>.
+
+For example, replace the `fields` and `auth` lines inside `[[credential_types]]`
+with the following pair for Basic authentication:
+
+[source,toml]
+----
+fields = [
+  { name = "user", label = "Username", secret = false },
+  { name = "password", label = "Password", secret = true }
+]
+auth = { kind = "basic", username = "user", password = "password" }
+----
+
+[#connection-credentials]
+=== Connection credentials
+
+A credential can describe a whole connection to a service, like a connection
+profile in a CLI: the destination, connection settings and the authentication.
+A node then only selects the connection. This needs Wormation v0.22.0 or later.
+
+[source,toml]
+----
+id = "shop"
+version = "2.0.0"
+kinds = ["shop.api"]
+hosts = ["ims.example.com"]          # token URL host
+hosts_from_credentials = true        # each credential stores its Service URL
+
+[[credential_types]]
+id = "connection"
+label = "Shop connection"
+expose = true
+test_path = "/rest/V1/store/storeViews"
+fields = [
+  { name = "client_id", label = "Client ID", secret = false },
+  { name = "client_secret", label = "Client secret", secret = true },
+  { name = "platform", label = "Platform", secret = false, default = "paas", options = [
+      { value = "paas", label = "Self-hosted" },
+      { value = "saas", label = "Cloud service" } ] },
+  { name = "store_code", label = "Store code", secret = false, required = false },
+]
+auth = { kind = "oauth2_client_credentials", client_id = "client_id",
+         client_secret = "client_secret",
+         token_url = "https://ims.example.com/token/v3", scope = "commerce" }
+
+[[credential_bindings]]
+type = "connection"
+kinds = ["shop.api"]
+----
+
+*Connection fields.* Besides the fields its strategy uses, a type may declare
+up to eight public fields. `required` defaults to `true`; `default` prefills new
+credentials; `options` (1 to 32 `value`/`label` pairs) turns the field into a
+select, and the stored value must be one of them. Values are at most 1 KiB.
+Connection fields cannot be secret.
+
+*Help texts.* Every field may have a `description` (shown below the input) and a
+`placeholder`. For a type without `origin`, `service_url = { label = "…",
+description = "…", placeholder = "…" }` renames and explains the *Service URL*
+field, for example to tell users which part of a vendor's endpoint to copy.
+Descriptions are at most 300 characters. Add `path = true` to accept a base path
+after the host, such as a tenant or a subdirectory (`https://api.example.com/t1`):
+segments of letters, digits and `-._~`, no query or fragment. Authentication still
+applies to the whole origin; the guest receives the full address as `url`.
+
+*Connection data for the guest.* With `expose = true`, a node with a selected
+credential of this type receives its public data in the config, in place of the
+host-owned selection:
+
+[source,json]
+----
+{"credential": {"type": "connection", "origin": "https://shop.example.com",
+                "url": "https://shop.example.com",
+                "fields": {"client_id": "…", "platform": "paas", "store_code": "default"}}}
+----
+
+`type` is the local ID of the selected credential type, `origin` the fixed
+`origin` or the credential's *Service URL*. Secrets, tokens,
+the credential ID and its name are never passed. Without `expose` the guest sees
+no `credential` key, as before. Guests build request URLs from `origin`; the host
+still applies authentication only there.
+
+*OAuth 2 client credentials.* The worker exchanges the client ID and secret at
+the publisher's fixed `token_url`, keeps the access token sealed on the credential,
+refreshes it before it expires and sends it as a Bearer token on the credential's
+origin. The token URL must be HTTPS on a host listed in `hosts`; the administrator
+approves that host together with the type, and the worker contacts the token URL
+only while an enabled version may use the credential. Connection tests obtain a
+token and then probe `test_path`. Tokens never reach the guest.
+
+*Several connection types per node.* Bind a kind to more than one type, with one
+`[[credential_bindings]]` entry per type and the same `required` flag, to offer
+for example a token connection and an OAuth connection on one node. The picker
+lists credentials of every bound type, and the guest tells them apart by
+`config.credential.type`.
+
+Changing fields, options, `required`, `expose` or the strategy creates a new
+compatibility fingerprint for <<reuse-credentials>>; labels and defaults don't.
+
+[#configurable-destinations]
+=== Destinations that depend on the installation
+
+A plugin for self-hosted software, such as a shop system, cannot name its
+destination when it is published. Two manifest options solve this; a package can
+set either or both:
+
+[cols="1,2,2",options="header"]
+|===
+|Option |Where the destination comes from |Use it when
+
+|`hosts_from_credentials = true`
+|Each credential stores a *Service URL*, which can be any public HTTPS origin.
+On each run the plugin may call the URL of the credential selected on the node.
+|Every request goes to the service the credential belongs to, for example one
+shop per credential. Nothing to approve per host.
+
+|`tenant_hosts = true`
+|The administrator lists exact host names under *Manage capabilities*. The plugin
+may call all of them, with or without a credential.
+|The plugin needs fixed, known hosts besides or instead of a credential, or the
+administrator wants to restrict credentials to a list of hosts.
+|===
+
+Both options need a credential type without `origin` for credential-supplied
+URLs. A credential type with a fixed `origin` still requires that exact host in
+`hosts`. `origin` is reserved as a credential field name.
+
+[#hosts-from-credentials]
+==== Destinations from credentials
+
+[source,toml]
+----
+id = "shop"
+version = "1.0.0"
+kinds = ["shop.api"]
+hosts_from_credentials = true
+
+[[credential_types]]
+id = "token"
+label = "Shop access token"
+fields = [{ name = "token", label = "Access token", secret = true }]
+auth = { kind = "bearer", token = "token" }
+test_path = "/rest/V1/store/storeViews"
+
+[[credential_bindings]]
+type = "token"
+kinds = ["shop.api"]
+----
+
+The administrator approves the credential type under *Manage capabilities*; no
+host list is involved. Users then create one credential per service, for example
+*Service URL* `https://shop-a.example.com` and its token, and select it on the
+node. During that run the plugin may call `shop-a.example.com` in addition to any
+approved hosts, and the worker applies the token only there. The plugin cannot
+reach the URLs of other credentials or any other server, so it cannot send the
+items it processes elsewhere.
+
+The *Service URL* must be an `https://` origin without port, path, query or user
+information. Private networks stay blocked when a request is sent, and redirects
+are not followed. To move a credential to another service, create a new one.
+Without a selected credential, for example on an optional binding, the plugin can
+reach only approved hosts.
+
+[#tenant-hosts]
+==== Hosts approved by the administrator
+
+Replace `hosts_from_credentials = true` with `tenant_hosts = true` in the example
+above. Under *Manage capabilities* the administrator adds the exact host names the
+plugin may call, such as `shop.example.com`, then approves the credential type.
+Each *Service URL* must be on one of the approved hosts. The worker checks it
+against the current approval on every use: removing a host blocks credentials that
+point to it. `tenant_hosts` also works with `http_credential`, for example for
+OAuth 2 client credentials, whose origin is part of the generic HTTP credential.
+
+`tenant_hosts` needs Wormation v0.18.0 or later, `hosts_from_credentials`
+v0.19.0 or later, on the packer, servers and workers.
+
+The optional `test_path` is an absolute path on that origin without a query,
+fragment, escapes or traversal. The worker performs a GET only when requested.
+Use a read-only endpoint. Test with dummy values in a test tenant. For example,
+build `examples/plugins/hello` with `--features contract-fixture`, package it
+with `manifest-credential.toml`, approve the host and type, and test with
+`dummy-token` only. Postman Echo is a public service that reflects requests.
+Offline `plugin test` has no credentials.
+
+Upgrade all server replicas and workers together before installing a package
+using these keys. Activation checks for a live worker and compatible capability
+reports from every live worker. Do not start older processes against active
+versions. Drain dependent runs and disable the versions before downgrading.
+
+[#reuse-credentials]
+=== Reuse credentials on upgrade
+
+Credential sharing requires Wormation v0.21.0 or later on all servers,
+workers and the Admin UI. Existing plugin manifests need no changes.
+
+Under *Installed*, each version shows how many nodes use it and in how many
+flows. These are configuration counts, not executions. The same node ID in
+the draft and published revision of one flow counts once per version. If you
+switch only the draft, both the old and new versions still show usage.
+
+The *Credentials* row shows how many accounts are selected
+in current drafts or published flows for this exact plugin version. Multiple
+nodes in one flow count once per account. The separate available count includes
+approved plugin accounts with no flows. Up to five names appear, most used
+first. Select one to inspect its flows. *Shared* means several enabled versions
+have access. Revoked accounts still selected by flows show as *Unavailable*.
+
+Install the new version and open *Manage capabilities*. Check its digest,
+signing identity, destinations and affected nodes. Approve the host (when
+required) and type, then select individual accounts under *Reuse existing
+credentials*. Confirm trust for unsigned versions. Uploading alone grants
+no access. All live workers must support credential reuse.
+
+Reuse requires the same tenant, package (or shared provider pin), signing identity, local type ID,
+field names and secrecy, authentication mapping, destination policy and test
+path. Labels, field order and unrelated types may change. Legacy installations
+without a recorded verification key cannot establish a match to a signed
+release. Create a separate credential if the contracts do not match.
+
+Reload the editor. On a credential-bound node choose *Switch draft to*
+for the target release. Review and test before publishing. Retain the previous
+version for pinned runs. A reinstall needs fresh links.
+
+Uncheck an account and save capabilities to revoke its link. A disabled
+version cannot use links, but disabling alone does not remove them.
+For automation, MCP `list_plugin_credentials` returns up to 50 candidates
+and a cursor. Pass the installation ID and reviewed revisions to
+`review_plugin_credentials` (up to 100 changes). Both require admin and
+credential read scopes. MCP cannot expand the target's capabilities.
+
+[#shared-provider]
+=== Share credentials between independent packages
+
+Use Wormation v0.23.0 or later for the packer, servers, workers and Admin UI.
+See xref:setup:credentials.adoc#embedded-and-shared[Embedded or shared?] to compare
+account ownership, rotation and the effect of revoking individual grants.
+
+The provider pin answers *which credential definitions does this plugin use?*
+The tenant grant answers *which saved accounts may this installation use?*
+Matching the pin is necessary but does not grant access.
+
+.What the packer includes and what the administrator grants
+[mermaid]
+----
+flowchart TD
+  P["Provider manifest: fields, authentication, destinations"] --> Pack["plugin pack"]
+  C["Consumer manifest: provider pin and node bindings"] --> Pack
+  Wasm["Consumer component"] --> Pack
+  Pack --> Bundle["Consumer bundle with pinned definitions"]
+  Bundle --> Install["Install alongside the matching provider"]
+  Install --> Review{"Grant access to this account?"}
+  Review -->|No| Blocked["Account unavailable to this installation"]
+  Review -->|Yes| Linked["Account selectable on approved nodes"]
+----
+
+A data-only provider declares `credential_provider = true`, `kinds = []`,
+one or more `credential_types` entries and their destination policy.
+It has no component, bindings, dependencies or runtime grants.
+For example, `provider.toml`:
+
+[source,toml]
+----
+id = "shop-accounts"
+version = "1.0.0"
+credential_provider = true
+kinds = []
+hosts_from_credentials = true
+
+[[credential_types]]
+id = "account"
+label = "Shop account"
+fields = [{ name = "token", label = "Access token", secret = true }]
+auth = { kind = "bearer", token = "token" }
+----
+
+Each consumer declares one provider and binds every imported type to its own
+exports. Leave the types and destination policy to the provider.
+
+[source,toml]
+----
+id = "orders"
+version = "1.0.0"
+kinds = ["orders.list"]
+requires_provider = "shop-accounts@1.0.0"
+
+[[credential_bindings]]
+type = "account"
+kinds = ["orders.list"]
+required = true
+----
+
+[source,shell]
+----
+wormation-server plugin pack --manifest provider.toml --output accounts.wormation-plugin
+wormation-server plugin pack --manifest orders.toml --component orders.wasm \
+  --provider-manifest provider.toml --output orders.wormation-plugin
+----
+
+The packer prints `id@version#sha256`. Use the full value in `requires_provider`
+to check the pin at build time too. The consumer bundle includes the exact
+pin and a snapshot of the definitions and host policy covered by its signature.
+Installation recomputes the digest. Use the same signing key for the provider
+and consumers. Changing any definition or destination policy requires a new
+provider release and updated consumer pins. Links do not cross pins.
+
+Install the provider first. Under *Manage credential types*, approve the
+destinations (including any OAuth token host) and types, then select
+*Save approvals*. This uses `SetPluginActivation` with `enabled=false`,
+`hosts` and `approved_types`; enabling a data-only package is rejected.
+Create accounts under *Credentials → New credential → Credential providers*.
+The host stores values in the tenant credential store. You can create, edit
+and, when the type declares a test path, test accounts without any consumer.
+
+Install consumers in the same tenant. Each package counts toward the tenant
+limit. Development links cannot use these bundles. Review the source provider
+and follow <<reuse-credentials>> on *each* consumer. An installed dependency
+alone never grants access. Removing a consumer leaves provider accounts intact.
+Withdrawing a provider approval suspends affected accounts; restoring it resumes
+unrevoked links. Provider removal is blocked while an installed consumer or
+retained credential references it. Accounts previously created on a consumer
+keep their original ownership and approvals.

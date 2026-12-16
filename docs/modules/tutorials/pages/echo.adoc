@@ -1,0 +1,10 @@
+= Acknowledge a webhook with fixture 11
+
+Allow ten minutes. Complete xref:first-flow.adoc[] first. Use a disposable
+tenant with flow edit and execute access. Review xref:nodes:triggers/webhook.adoc[] and xref:nodes:network/respond.adoc[].
+
+. xref:attachment$11-webhook-and-respond-to-webhook.json[Download fixture 11]. Import the JSON in Flows and open the draft.
+. Select *Listen for test event* on Webhook. Send a real request to the copied one-use URL: `curl -i -H "Content-Type: application/json" -d '{"fixture":"webhook"}' "$TEST_URL"`.
+. Expect HTTP 202, the same JSON and `X-Wormation-Test: fixture`.
+. A second call cannot reuse the listener. Start a fresh listener and check POST and the ten-second response timeout. Do not publish this unauthenticated echo.
+. Once all runs finish, remove the draft. See xref:use-cases:echo.adoc[when to use this pattern].

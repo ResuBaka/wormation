@@ -1,4 +1,5 @@
 = Triggers
+:page-aliases: ROOT:triggers.adoc
 
 A flow can have several trigger nodes. Each execution starts at one trigger and skips the others.
 To run a draft manually, select its trigger and click *Execute*. With no trigger selected, the editor uses the first trigger on the canvas.

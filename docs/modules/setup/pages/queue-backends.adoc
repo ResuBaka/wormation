@@ -1,4 +1,5 @@
 = Queue and execution backends
+:page-aliases: ROOT:queue-backends.adoc
 
 Leave `WORMATION_QUEUE_BACKEND=postgres` for the built-in scheduler.
 The server stores runs in PostgreSQL and workers claim them using the database

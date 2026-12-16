@@ -1,0 +1,15 @@
+= Use Cases
+
+Choose an outcome, review the failure path, then run its tutorial.
+
+== Receive data
+
+* xref:echo.adoc[]
+
+== Check changes
+
+* xref:compare.adoc[]
+
+== Involve a reviewer
+
+* xref:approval.adoc[]

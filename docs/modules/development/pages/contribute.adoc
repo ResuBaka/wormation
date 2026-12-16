@@ -1,0 +1,53 @@
+= Contribute to Wormation
+
+Start with xref:source.adoc[]. Run `just test` for fast feedback and
+`just test-db` for Postgres-backed cases. `just lint` checks Rust formatting,
+Clippy, protobuf, ESLint, icons and Vue types. CI also checks browser flows
+(`just test-e2e`), licenses and secrets. Keep `.github/workflows/ci.yml`
+and the local recipes in sync.
+
+== Add a built-in node
+
+. Implement `Node` under `crates/nodes/src/builtin`. Describe the editor fields,
+  credential types, inputs and outputs. Resolve dynamic outputs from the saved
+  configuration. Register it in `builtin::register` and test validation and execution.
+. Add an importable flow under `examples/node-smoke-tests/`. Run `just icons`.
+  For an API change edit `proto/wormation/v1/` and run `just proto`; Rust
+  regenerates at compile time. Never edit generated clients directly.
+. Document the behavior where users encounter it in the English in-app guide.
+  Add a node contract and link to provider setup rather than copying it.
+
+== Publish documentation
+
+Choose the module by the task, not the crate. Setup owns installation commands,
+Development owns authoring and SDK instructions, Architecture owns design,
+Marketplace owns distribution and grants, Nodes owns contracts and AI owns
+provider guidance. Pair a use case (decision) with a tutorial (steps).
+Add links from the module index and its navigation. Keep node lists inside
+category indexes. Use a page alias when moving a whole page; for split pages
+retain the original IDs in a routing page and update `docs/legacy-pages.json`.
+
+[source,asciidoc]
+----
+= Verb and object
+
+State the goal, prerequisites and first action.
+
+== Verify
+
+Give an observable result, a failure checkpoint and cleanup.
+Link to xref:setup:index.adoc[installation].
+----
+
+Generate node contracts from the registry and smoke inputs at repository root:
+
+[source,shell]
+----
+WORMATION_DOCS_INVENTORY="$PWD/target/registry.json" cargo test -p wormation-integrations --test node_icons
+python3 docs/node-reference.py target/registry.json
+----
+
+Fetch all tags (`git fetch --tags`), run `just docs` and inspect `next`.
+Run `just docs-ci` to check the published layout, old bookmarks and attachment
+copies. The latest patch tag per minor supplies its own pages and fixtures.
+Promote with a normal stable release tag, then check `latest` and one earlier minor.

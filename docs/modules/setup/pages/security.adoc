@@ -1,4 +1,5 @@
 = Security
+:page-aliases: ROOT:security.adoc
 
 == Authentication
 
@@ -10,9 +11,9 @@ after their last use.
 Passwords are hashed with Argon2id.
 Login attempts are limited to ten per email address per five minutes on each server instance.
 
-See xref:team-access.adoc[] for tenant roles, OpenID Connect, and MCP authorization.
+See xref:setup:team-access.adoc[] for tenant roles, OpenID Connect, and MCP authorization.
 
-Webhook authentication and legacy per-flow bearer secrets are described in xref:triggers.adoc[].
+Webhook authentication and legacy per-flow bearer secrets are described in xref:nodes:triggers.adoc[].
 Disable a published flow using the *Active* switch to stop receiving production webhooks.
 
 == Shell Execute

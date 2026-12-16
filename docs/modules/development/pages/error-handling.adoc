@@ -1,4 +1,5 @@
 = Error handling and retries
+:page-aliases: ROOT:error-handling.adoc
 
 Open the *Settings* tab on a node to configure what happens when it fails.
 
@@ -41,7 +42,7 @@ The error flow runs in the same tenant. Failures of error-triggered executions d
 
 A run whose worker disappears is also a terminal failure: after the recovery attempt cap
 is exhausted it fails with `worker lost (too many attempts)` and starts the error flow.
-See xref:deployment.adoc#stale-run-recovery[Stale-run recovery] for the timing and the
+See xref:setup:deployment.adoc#stale-run-recovery[Stale-run recovery] for the timing and the
 `WORMATION_MAX_RUN_ATTEMPTS` setting.
 
 == Retry a failed execution

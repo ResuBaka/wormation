@@ -1,0 +1,224 @@
+= Install and manage plugins
+
+== Marketplace and private sources
+
+In *Admin settings → Plugins → Marketplace*, select GitHub (the default) or a configured instance and search using literal words.
+Discovery uses the self-applied `wormation-plugin` repository topic.
+Check the publisher: the topic is not an endorsement and a tag does not prove which sources produced a binary.
+Search pages contain up to 20 results. Only public GitHub searches are cached (ten minutes).
+
+In *Marketplace instances → Add instance*, enter a unique name, provider and HTTPS installation root,
+such as `https://git.example.org/tools` (omit the API suffix). Repeat for each Forgejo or GitLab installation.
+Anonymous searches show public projects. For private projects, select a *Forgejo API* or *GitLab API* credential.
+For authenticated GitHub.com searches, add a named *GitHub.com* instance using a *GitHub API* credential
+for `https://api.github.com`. The built-in GitHub option remains anonymous.
+Use *+* to create a credential or the pencil to edit it in place.
+The instance inherits the credential URL. Prefer a separate xref:setup:credentials.adoc#_forge_api_credentials[read-only credential].
+Choose *Test connection*, then *Save instance*. Tests run on workers and can succeed with zero matches.
+Only the selected instance receives searches. Forgejo filters literal terms within each topic page.
+Edit to rename, rotate credentials or disable. Changes and removal invalidate pending reviews,
+not installed packages. To change provider or root, register a new instance.
+
+For example, publish `format-1.2.0.wormation-plugin` as the only plugin asset on
+the published `v1.2.0` release of `acme/format` with manifest ID `format` and version `1.2.0`.
+Use https://github.com/wormation/plugin-release-action[the release workflow] or attach the output of `plugin pack` yourself.
+Drafts and build metadata are excluded. Prereleases require explicit opt-in.
+
+On Forgejo attach the bundle directly to the release. On GitLab publish to the project's
+Generic Package Registry and add a release link named `format-1.2.0.wormation-plugin`
+with URL `https://git.example.org/api/v4/projects/42/packages/generic/format/1.2.0/format-1.2.0.wormation-plugin`
+(replace `42` with the numeric project ID or URL-encoded project path, such as `acme%2Fformat`, and include any installation subpath).
+Use direct downloads: custom instances do not follow redirects to external object storage.
+Repository IDs are local to an instance. A package version cannot be overwritten by a different host.
+
+Alternatively, commit `dist/plugin.wormation-plugin` as a regular file before tagging `v1.2.0`.
+In *Private sources → Add Git source* enter `Acme`, `https://git.example.org/acme/format.git`
+and `format`. Select an optional read-only HTTP Basic credential bound to
+`https://git.example.org` (use a read token as password). Create or edit it inline with *+* or the pencil, test access, save and refresh versions.
+This path uses HTTPS Git, even on GitHub. It never falls back to release assets or builds source.
+Changing credentials or removing a registration invalidates pending previews but leaves installed versions intact.
+
+Choose *Preview* on the exact tag. Compare signature, component and bundle hashes,
+exports and permissions. Confirm any source change and choose *Install version* within 15 minutes.
+After installation, review optional permissions and choose *Enable* to add the nodes to the palette.
+Choose *Not now* to leave the version disabled until you enable it in *Manage capabilities*. *Check for updates*
+uses only the recorded source. Replace the node in a draft, reconnect, test and publish.
+Roll back by republishing with the retained version. Execution uses local package bytes.
+
+Upgrade workers before submitting new marketplace jobs.
+Set `WORMATION_PLUGIN_DISCOVERY=false` on servers and workers to disable marketplace discovery including connection tests.
+Workers deny internal Git and marketplace destinations unless listed as comma-separated exact HTTPS origins
+in `WORMATION_PLUGIN_GIT_ORIGINS`. Set `WORMATION_GIT_CA_FILE` to a trusted PEM certificate if needed.
+Fetches allow 60 seconds and 64 MiB total, including the shallow Git pack. Keep repositories small.
+The preview shows queue, download and validation progress. Compilation and validation
+have a separate ten-minute budget because JavaScript and Python bundles can include
+large runtimes. The worker renews its lease during validation. The 15-minute review
+window starts when validation succeeds. Elapsed time is not an estimate of time remaining.
+The *Validation log* timestamps host checks from the end of the download and shows
+compiler waits, memory cache hits and export validation. During long steps the worker
+reports activity every 25 seconds. The log excludes guest output and raw errors.
+The limits are 33 MiB per bundle, 96 KiB per manifest, 24 MiB per component, two concurrent fetches,
+four staged previews and 16 installed versions per tenant. Manual upload works offline.
+
+== Kinds of plugins
+
+Install a reusable custom node as a directory plugin or a tenant package.
+Both use the same component interface. Use the built-in *Code* node for JavaScript
+written inside an individual flow.
+
+[cols="1,2,2",options="header"]
+|===
+|Kind |How it is provided |Who can use it
+
+|Directory plugin
+|Drop a `.wasm` component into `WORMATION_PLUGIN_DIR` on the server and every worker
+(see xref:development:local-links.adoc#build-and-run-the-example[build and run the example]). No manifest is needed; the node kind is exactly what
+the component declares, for example `example.hello`. HTTP hosts are granted per kind with
+`WORMATION_PLUGIN_HTTP_ALLOW` (see <<limits-and-capabilities>>).
+|Every tenant of the installation. Installed by the operator.
+
+|Tenant plugin package
+|Build a `.wormation-plugin` bundle (manifest plus component) and upload it under *Admin settings* → *Plugins*
+(see <<install-a-plugin-for-one-tenant>>). The manifest declares the node kinds, requested
+HTTP hosts and credential access; a tenant administrator approves them under *Manage capabilities*.
+Node kinds are qualified as `tenantpkg.<package>.<kind>@<version>:<sha256-of-component>`.
+The *Installed* tab shows the short kind for each exported node, including disabled
+versions. Enabled versions also show names and descriptions from the editor catalog.
+Expand *Package details* to copy the full qualified IDs.
+|Only the tenant that uploaded it. Installed and enabled by a tenant administrator.
+
+|Code node
+|Set `WORMATION_CODE_COMPONENT` to a component that runs JavaScript with the Boa engine
+(see xref:nodes:code.adoc#code-node[code node]). Docker images ship the component; build your own from
+`examples/plugins/code` with `just plugin-code`.
+|Every tenant, as the built-in *Code* node (`core.code`). Not a custom node type — the
+JavaScript source is written per flow in the node config.
+|===
+
+A component is written in Rust, JavaScript, or Python; see xref:development:sdk.adoc#choose-a-language[choose a language].
+
+.How the editor and worker use an enabled plugin
+[mermaid]
+----
+flowchart TD
+  Component["WASM component<br/>Exports descriptors, output-ports, and execute"]
+  Component --> Server["Server reads descriptors and resolves port names"]
+  Server --> Editor["Flow editor displays fields and ports"]
+  Component --> Worker["Worker calls execute in a fresh instance"]
+  Input["Input items by port and node config"] --> Worker
+  Worker --> Output["Output items by port, a wait deadline, or a node error"]
+----
+
+== Observe a plugin
+
+These spans require Wormation v0.23.0 or later. Existing guests get operation and HTTP spans without recompilation. The Rust helpers require the v0.23.0 or newer guest SDK.
+
+The worker creates a `plugin.operation` span automatically. An `operation` select field with static string options supplies the operation label (letters, digits, dot, underscore or hyphen, up to 64 bytes). Unknown values become `other`.
+HTTP sends are children of the operation. See xref:architecture:system/performance.adoc[Performance] for collector settings and propagation.
+
+In the Rust guest SDK, call `guest::telemetry::batch()`, `once()` or `fallback()` to annotate the current operation. Keep `let _item = guest::telemetry::item();` in scope while processing one target. The guard closes on return. Use `WORMATION_PLUGIN_ITEM_SPANS=true` on workers to export individual item spans.
+Use `let _phase = guest::telemetry::phase(guest::telemetry::Phase::Transform);` to time part of an operation or item. A phase can contain HTTP calls. Close the guard before starting another phase.
+Telemetry v1 uses the existing trace log import: `wormation:telemetry@1 ` followed by `item`, `end`, `batch`, `once`, `fallback`, `paas`, `saas`, `validate`, `prepare`, `transform`, `decode`, `serialize` or `phase-end`. Older workers log these at trace level. The host accepts up to 64 events per execution, one active item and one phase at a time, and drops unfinished spans when the execution ends. Do not send free-form data.
+
+[#limits-and-capabilities]
+== Limits and capabilities
+
+The host provides logging and an optional HTTP function. It links no WASI services,
+so guests have no direct filesystem, process, network, or credential access.
+Metadata calls have a separate, smaller time and fuel budget and cannot make
+HTTP requests. Every execution gets a fresh instance; a trap fails the node.
+
+[%header,cols="2,1"]
+|===
+| Setting | Default
+| `WORMATION_PLUGIN_TIMEOUT_MS` | 30000 ms
+| `WORMATION_PLUGIN_MAX_MEMORY_MB` | 128 MiB
+| `WORMATION_PLUGIN_MAX_OUTPUT_MB` | 32 MiB
+|===
+
+These are the default host limits. The environment settings in the table override
+them for directory plugins and the *Code* node; tenant packages use the defaults.
+The worker's ordinary node output limit also applies.
+For directory plugins and the *Code* node, `WORMATION_PLUGIN_CACHE_CONFIG` can point
+at a Wasmtime disk cache configuration.
+
+For directory plugins and the *Code* node, grant HTTP access with
+`WORMATION_PLUGIN_HTTP_ALLOW`, a comma-separated list of `kind=host` entries
+such as `acme.lookup=api.example.com`. The worker respects
+`WORMATION_HTTP_DENY_PRIVATE_NETWORKS`.
+
+For a tenant package, request exact hostnames in the xref:development:manifest.adoc#plugin-manifest[manifest]
+and have a tenant administrator approve them before running the node.
+Private networks are always blocked for tenant packages. If the manifest requests
+`http_credential` and the administrator approves it, the node can select a saved
+xref:setup:credentials.adoc[HTTP credential]. The host applies it only on its exact allowed
+origin and redacts reflected secret values from text responses before returning them
+to the component. To see this end to end, install any of the three Hello World
+example repositories (https://github.com/wormation/plugin-hello-rust[Rust],
+https://github.com/wormation/plugin-hello-javascript[JavaScript], or
+https://github.com/wormation/plugin-hello-python[Python]), approve
+`postman-echo.com` and *HTTP credential* under *Manage capabilities*, attach
+a dummy HTTP credential for `https://postman-echo.com`, and enable *Send to
+Postman Echo*.
+
+An unlisted host is denied. The fetcher does not follow redirects or use environment
+proxies. Each call limits the request body and response body to 2 MiB each.
+
+[#install-a-plugin-for-one-tenant]
+== Install a plugin for one tenant
+
+Produce a `.wormation-plugin` bundle from the component and a manifest. This example starts with
+no network or credential access (see xref:development:manifest.adoc#plugin-manifest[plugin manifest] for every field):
+
+[source,toml]
+----
+id = "hello"
+version = "1.0.0"
+kinds = ["example.hello"]
+hosts = []
+http_credential = false
+----
+
+[source,bash]
+----
+wormation-server plugin pack --manifest manifest.toml --component hello.wasm --output hello.wormation-plugin
+wormation-server plugin test hello.wormation-plugin --items items.json
+----
+
+As a tenant administrator, open *Admin settings* → *Plugins* from the account menu
+and select *Upload package*. Choose the `hello.wormation-plugin` bundle; uploading the raw
+`hello.wasm` component causes a JSON parsing error. Open *Manage capabilities* on
+the installed version, approve the requested hosts and any credential access the node
+needs, then select *Enable*. For a walkthrough with sample inputs and expected
+outputs, see xref:tutorials:plugin-tutorial.adoc[].
+
+A saved flow refers to the package version and the component digest. To upgrade,
+install and enable the new version, then replace the node in the draft and reconnect
+it. Enabling another version does not change saved flows. Disabling a version stops
+new use of that version, including by flows that still refer to it.
+
+An operator can require Ed25519 signatures by setting `WORMATION_PLUGIN_SIGNING_KEY`
+to a hex public key on the server. Authors can add `--signing-key <seed-file>` to
+`plugin pack`. The signature covers the manifest and component digest. The server
+rejects unsigned bundles when a trusted key is configured.
+
+== Remove an unused version
+
+Choose the trash icon on the exact version to inspect drafts, publications,
+package releases, unfinished runs, consumers and saved credentials.
+Even with *No linked nodes*, an unused account can block removal.
+Choose *Review credential* to check its flow usage in a new tab.
+Viewing account names requires both administrator and credential read access.
+
+To keep an embedded account, choose *Manage capabilities* on a compatible
+release. Approve its type and destination, select the account under
+*Reuse existing credentials*, then save or enable the release.
+All live workers must support reuse. Sharing a provider account does not
+transfer ownership: retire dependent consumers and review the accounts first.
+Choose *Check again* after resolving blockers, then explicitly choose *Remove*.
+A failed check leaves grants intact.
+
+If historical revisions or finished runs still refer to the version,
+review the warning before confirming. Their snapshots remain. Restoring
+or retrying them requires reinstalling the same version and component
+digest and approving access again.

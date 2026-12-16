@@ -6,3 +6,11 @@ version:
 prerelease: true
 nav:
   - modules/ROOT/nav.adoc
+  - modules/setup/nav.adoc
+  - modules/development/nav.adoc
+  - modules/architecture/nav.adoc
+  - modules/marketplace/nav.adoc
+  - modules/nodes/nav.adoc
+  - modules/ai/nav.adoc
+  - modules/use-cases/nav.adoc
+  - modules/tutorials/nav.adoc

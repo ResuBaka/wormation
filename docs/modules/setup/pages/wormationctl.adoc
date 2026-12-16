@@ -1,4 +1,5 @@
 = Admin and developer CLI
+:page-aliases: ROOT:wormationctl.adoc
 
 Use `wormationctl` to check a Wormation installation, find workflows and their
 failed steps, and manage tenants and memberships. It connects to the same

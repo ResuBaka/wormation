@@ -1,0 +1,11 @@
+= Acknowledge a webhook
+
+A sender needs confirmation that its JSON arrived. Use this when the caller can wait for a reply; queue long-running work separately.
+
+*Flow:* Webhook → Respond to Webhook.
+
+Expect HTTP 202, the same JSON and `X-Wormation-Test: fixture`.
+
+A second call cannot reuse the listener. Start a fresh listener and check POST and the ten-second response timeout. Do not publish this unauthenticated echo.
+
+Try xref:tutorials:echo.adoc[the exercise] or review xref:nodes:triggers/webhook.adoc[] and xref:nodes:network/respond.adoc[].

@@ -1,0 +1,13 @@
+* Tutorials
+** xref:index.adoc[Tutorials overview]
+** First flow
+*** xref:first-flow.adoc[]
+** Integrations and decisions
+*** xref:echo.adoc[]
+*** xref:compare.adoc[]
+*** xref:approval.adoc[]
+** AI
+*** xref:extract.adoc[]
+** Plugin development
+*** xref:plugin-tutorial.adoc[]
+*** xref:plugin-credentials.adoc[]

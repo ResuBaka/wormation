@@ -1,0 +1,48 @@
+= Local development links
+
+[#build-and-run-the-example]
+== Link a local plugin for development
+
+Use a trusted project checkout on the *server* and a development database.
+Only debug servers built with `plugin-dev-links` support links.
+`just dev` and `just server` enable the feature; release builds and the Docker stack do not.
+Set `WORMATION_PLUGIN_DEV_LINKS=true` in `.env` or the server environment and restart once.
+The switch defaults to off. Use the same setting and project paths on every server replica.
+An amber dot on the account avatar indicates *Dev Mode*. Administrators can select the dot or *Dev Mode* in the account menu to open *Linked directories*.
+
+[source,shell]
+----
+export WORMATION_PLUGIN_DEV_LINKS=true
+just dev
+----
+
+. Build the project with `sh build.sh` in its checkout.
+. Open *Admin settings → Plugins → Development → Linked directories*.
+Choose *Add plugin directory*, paste the absolute project directory on the server and choose *Save directory*.
+If validation fails, correct the path or build in the open dialog and try again.
+Repeat for other checkouts, even on different drives. No parent directory list or restart is needed.
+The server reads `manifest.toml` or `manifest.json` and `plugin.wasm`.
+Expand *Component path and tenant hosts* to specify a relative `.wasm` path or a `.wormation-plugin` bundle instead.
+Parent traversal and symlinks outside the project are rejected.
+. Add the *Dev* node to a draft. For Adobe Commerce, create a development access token credential with the shop's HTTPS Service URL and select it on the node.
+. Edit the code, rebuild and execute the same flow. Check the rebuild toast and the run's node panel for the SHA-256.
+The editor refreshes automatically. A running invocation keeps its build.
+If validation fails, the last good build stays active. Check *Linked directories* and use *Reload now* to force validation.
+
+From another shell with the same environment, use
+`just server plugin link "$(cd ../plugin-adobe-commerce && pwd -P)" --tenant default` to link a project,
+or `just server plugin unlink adobe-commerce --tenant default`.
+MCP administrators can call `reload_dev_plugin` with the manifest `id` after building.
+`list_node_types` marks linked nodes with `development: true`.
+
+The poll interval is `WORMATION_PLUGIN_DEV_POLL_MS` (default 1500 ms, minimum 250).
+Each tenant can link any number of distinct package IDs, separately from installed versions.
+Components are limited to 24 MiB. Workers read builds from PostgreSQL.
+`devlink.<package>.<kind>` floats across versions. Compatible development credentials survive rebuilds;
+replace incompatible credentials. Unlinking or disabling links makes dependent flows fail validation.
+Replace development nodes with installed versions before distributing a flow.
+
+WARNING: Enable this only on a trusted development installation. Every tenant administrator can link any plugin project readable by the server.
+Each linked directory is its own filesystem boundary. Links skip signature checks and automatically approve manifest hosts and credential capabilities on every rebuild.
+Enter additional exact hosts only for `tenant_hosts`; `hosts_from_credentials` uses the selected credential's origin.
+Unlike installed packages, links follow the worker's `WORMATION_HTTP_DENY_PRIVATE_NETWORKS` setting, so local mocks can be reachable. Redirects are disabled.

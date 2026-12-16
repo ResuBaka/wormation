@@ -1,0 +1,10 @@
+= Pause for approval with fixture 09
+
+Allow ten minutes. Complete xref:first-flow.adoc[] first. Use a disposable
+tenant with flow edit and execute access. Review xref:nodes:flow-control/wait.adoc[] and xref:nodes:flow-control/approval.adoc[].
+
+. xref:attachment$09-wait-and-approval.json[Download fixture 09]. Import the JSON in Flows and open the draft.
+. Replace the example approver with your tenant member email. Run without input. Wait parks for three seconds. Open Approvals and approve the synthetic request within 15 seconds.
+. Only the approved branch receives an item. Repeat and reject to verify the rejected branch.
+. Let the next request expire. Expect timeout instead of approval. If no task appears, check the selected member and tenant.
+. Once all runs finish, remove the draft. See xref:use-cases:approval.adoc[when to use this pattern].

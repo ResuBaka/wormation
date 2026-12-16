@@ -2,7 +2,7 @@
 
 Wormation is a self-hosted, low-code automation platform. Build workflows as graphs in the Vue Admin UI and run them manually, on a schedule, through webhooks, or in response to events. A Rust server manages flows and triggers, while Rust workers execute runs from a shared PostgreSQL queue. Add workers to increase execution capacity.
 
-**[Documentation](docs/modules/ROOT/pages/index.adoc)** · [Quick start](docs/modules/ROOT/pages/quick-start.adoc) · [Architecture](docs/modules/ROOT/pages/architecture.adoc)
+**[Documentation](docs/modules/ROOT/pages/index.adoc)** · [Quick start](docs/modules/ROOT/pages/quick-start.adoc) · [Architecture](docs/modules/architecture/pages/software/architecture.adoc)
 
 ## What you can do
 
@@ -28,7 +28,7 @@ Running `just dev` again stops your existing dev server, workers and Admin UI in
 
 If another application occupies a port, run `just dev-free-port 8080` (or `just dev-free-port 5173` for the Admin UI). This requires `lsof`, shows the listening process, and sends `SIGTERM` only after you confirm. If a Docker container owns the port, stop the container instead; for Wormation's dev Postgres, use `just dev-down`.
 
-Already running Rustmation? See [Upgrade from Rustmation](docs/modules/ROOT/pages/deployment.adoc#upgrade-from-rustmation) to reuse your database and settings.
+Already running Rustmation? See [Upgrade from Rustmation](docs/modules/setup/pages/deployment.adoc#upgrade-from-rustmation) to reuse your database and settings.
 
 To run the browser smoke test, install Chromium with `pnpm -C admin-ui exec playwright install chromium` and run `just test-e2e`. The test uses a fresh Postgres container and does not need the development stack.
 

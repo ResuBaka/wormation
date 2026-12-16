@@ -1,18 +1,19 @@
 = Node overview
+:page-aliases: ROOT:node-overview.adoc
 
 Use this catalog to choose a node for your flow. It follows the categories and
-order of the Admin UI's xref:editor-tools.adoc#_add_nodes[node palette].
+order of the Admin UI's xref:development:editor-tools.adoc#_add_nodes[node palette].
 Search the palette by the display name or the type ID shown in each row.
 Some nodes require installation settings or credentials. Installed
-xref:plugins.adoc[WASM plugins] can add their own nodes and categories.
+xref:marketplace:plugins.adoc[WASM plugins] can add their own nodes and categories.
 
 For port behavior, configuration details, and examples, see the
-xref:nodes.adoc[node reference].
+xref:nodes:catalog.adoc[node reference by kind].
 
 == Triggers
 
 Triggers decide when a flow starts and supply its first items. See
-xref:triggers.adoc[] and xref:integrations.adoc#_event_sources[Event sources].
+xref:nodes:triggers.adoc[] and xref:nodes:integrations.adoc#_event_sources[Event sources].
 
 [cols="2,3,5",options="header"]
 |===
@@ -36,7 +37,7 @@ xref:triggers.adoc[] and xref:integrations.adoc#_event_sources[Event sources].
 |*GitHub Issues Trigger* +
 `trigger.githubIssues`
 |Run issue triage when selected GitHub issues change.
-|Verifies signed Issues deliveries; filters by repository and issue action; suppresses repeated delivery IDs. See xref:integrations.adoc#_github_issues_trigger[GitHub setup].
+|Verifies signed Issues deliveries; filters by repository and issue action; suppresses repeated delivery IDs. See xref:nodes:integrations.adoc#_github_issues_trigger[GitHub setup].
 
 |*IMAP Trigger* +
 `trigger.imap`
@@ -76,7 +77,7 @@ xref:triggers.adoc[] and xref:integrations.adoc#_event_sources[Event sources].
 |*Sub-flow* +
 `trigger.subflow`
 |Make a workflow callable by another workflow.
-|Receives items from the caller; optional typed top-level input fields with required-field validation. See xref:subflows.adoc[].
+|Receives items from the caller; optional typed top-level input fields with required-field validation. See xref:development:subflows.adoc[].
 
 |*Webhook* +
 `trigger.webhook`
@@ -87,7 +88,7 @@ xref:triggers.adoc[] and xref:integrations.adoc#_event_sources[Event sources].
 == AI
 
 Use these nodes to work with models, prepare text for them, or retrieve relevant
-documents. See xref:ai-nodes.adoc[] for provider options and setup.
+documents. See xref:ai:ai-nodes.adoc[] for provider options and setup.
 
 [cols="2,3,5",options="header"]
 |===
@@ -142,7 +143,7 @@ documents. See xref:ai-nodes.adoc[] for provider options and setup.
 == Flow
 
 These nodes route items, join branches, or control when a run continues.
-See xref:nodes.adoc#_conditions[Conditions] for the shared rule editor.
+See xref:nodes:nodes.adoc#_conditions[Conditions] for the shared rule editor.
 
 [cols="2,3,5",options="header"]
 |===
@@ -151,7 +152,7 @@ See xref:nodes.adoc#_conditions[Conditions] for the shared rule editor.
 |*Approval* +
 `core.approval`
 |Wait for a person to review a batch before taking an action.
-|Assigned tenant reviewer, prompt, and deadline; releases the worker while waiting; routes the original items to `approved`, `rejected`, or `timeout`. See xref:nodes.adoc#approval[Approval details].
+|Assigned tenant reviewer, prompt, and deadline; releases the worker while waiting; routes the original items to `approved`, `rejected`, or `timeout`. See xref:nodes:nodes.adoc#approval[Approval details].
 
 |*Filter* +
 `core.filter`
@@ -166,7 +167,7 @@ See xref:nodes.adoc#_conditions[Conditions] for the shared rule editor.
 |*Merge* +
 `core.merge`
 |Join items from multiple branches.
-|Waits for connected inputs; appends, chooses one branch, or combines items by position or matching fields. See xref:nodes.adoc#merge-inputs[Merge modes].
+|Waits for connected inputs; appends, chooses one branch, or combines items by position or matching fields. See xref:nodes:nodes.adoc#merge-inputs[Merge modes].
 
 |*Switch* +
 `core.switch`
@@ -196,7 +197,7 @@ files in the current run.
 |*Compare Datasets* +
 `core.compareDatasets`
 |Find added, removed, unchanged, and changed records across two sources.
-|Matches records using one or more typed keys; can ignore fields during comparison; emits matched differences with both versions. See xref:nodes.adoc#compare-datasets[output ports and matching rules].
+|Matches records using one or more typed keys; can ignore fields during comparison; emits matched differences with both versions. See xref:nodes:nodes.adoc#compare-datasets[output ports and matching rules].
 
 |*Compute Metrics* +
 `core.computeMetrics`
@@ -226,7 +227,7 @@ files in the current run.
 |*Format Parser* +
 `core.parseDocument`
 |Read structured document text or convert it to another format.
-|Parses JSON, YAML, XML, HTML, and CSS; emits a structured value or converts to supported output text; offers an editor preview. See xref:nodes.adoc#_document_conversion[Document conversion].
+|Parses JSON, YAML, XML, HTML, and CSS; emits a structured value or converts to supported output text; offers an editor preview. See xref:nodes:nodes.adoc#_document_conversion[Document conversion].
 
 |*HTML to Markdown* +
 `core.htmlToMarkdown`
@@ -236,7 +237,7 @@ files in the current run.
 |*Internal Table* +
 `core.internal_table`
 |Store or look up workflow records inside Wormation.
-|Lists, gets, creates, updates, or deletes tenant-owned rows; supports filters and cursor pagination; needs no external database credential. See xref:internal-tables.adoc[].
+|Lists, gets, creates, updates, or deletes tenant-owned rows; supports filters and cursor pagination; needs no external database credential. See xref:development:internal-tables.adoc[].
 
 |*JSON and Base64 File* +
 `core.fileConvert`
@@ -325,7 +326,7 @@ files in the current run.
 |===
 
 For existing workflows with the older format-specific parser nodes, see
-xref:nodes.adoc#_format_parser[Format Parser compatibility].
+xref:nodes:nodes.adoc#_format_parser[Format Parser compatibility].
 
 == Network
 
@@ -341,13 +342,13 @@ xref:nodes.adoc#_format_parser[Format Parser compatibility].
 |*Respond to Webhook* +
 `core.respond`
 |Return a custom response to a waiting webhook caller.
-|Configurable status, headers, and body; builds the response from the first input item; the flow can continue after replying. See xref:triggers.adoc#_webhook[Webhook response modes].
+|Configurable status, headers, and body; builds the response from the first input item; the flow can continue after replying. See xref:nodes:triggers.adoc#_webhook[Webhook response modes].
 |===
 
 == Integrations
 
 Use these nodes for operations specific to an external service. See
-xref:integrations.adoc[] for setup and xref:credentials.adoc[] for authentication.
+xref:nodes:integrations.adoc[] for setup and xref:setup:credentials.adoc[] for authentication.
 
 [cols="2,3,5",options="header"]
 |===
@@ -533,12 +534,12 @@ xref:integrations.adoc[] for setup and xref:credentials.adoc[] for authenticatio
 |*Call Package Entry* +
 `core.callPackageEntry`
 |Reuse an entry in an installed flow package.
-|Pins an exact package release and named entry; accepts optional input mapping; waits for the result. See xref:flow-packages.adoc[].
+|Pins an exact package release and named entry; accepts optional input mapping; waits for the result. See xref:development:flow-packages.adoc[].
 
 |*Loop over items* +
 `core.loop`
 |Process a chain once per item or batch.
-|Nested inline steps, sequential or parallel waves, pauses, ordered rows or a summary. See xref:subflows.adoc[].
+|Nested inline steps, sequential or parallel waves, pauses, ordered rows or a summary. See xref:development:subflows.adoc[].
 
 |*Node group* +
 `core.group`
@@ -548,7 +549,7 @@ xref:integrations.adoc[] for setup and xref:credentials.adoc[] for authenticatio
 |*Execute Flow* +
 `core.executeFlow`
 |Delegate work to another flow in the same tenant.
-|Supports fixed targets or allowed aliases, input mapping, and serial batches; can wait for results or return child run IDs in nonwaiting mode. See xref:subflows.adoc[].
+|Supports fixed targets or allowed aliases, input mapping, and serial batches; can wait for results or return child run IDs in nonwaiting mode. See xref:development:subflows.adoc[].
 
 |*Log* +
 `core.log`
@@ -580,5 +581,5 @@ xref:integrations.adoc[] for setup and xref:credentials.adoc[] for authenticatio
 |*Shell Execute* +
 `core.shell`
 |Run a local command on the worker.
-|Runs once or once per item; returns exit code, stdout, and stderr; can continue on a nonzero exit code. This node is unsandboxed and xref:security.adoc[disabled by default].
+|Runs once or once per item; returns exit code, stdout, and stderr; can continue on a nonzero exit code. This node is unsandboxed and xref:setup:security.adoc[disabled by default].
 |===

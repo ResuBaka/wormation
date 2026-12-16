@@ -1,0 +1,29 @@
+= System Architecture
+
+For one host, start with the xref:software/architecture.adoc[runtime diagram]
+and xref:setup:install-docker.adoc[Docker installation]. Replicas share tenant
+data, leases and trigger registrations. Only expose the UI and API at the
+network edge. Workers need access to approved destinations and credential keys;
+see xref:setup:security.adoc[].
+
+[mermaid]
+----
+flowchart LR
+  Edge[Ingress] --> S[Server replicas]
+  S -->|enqueue| P[(PostgreSQL)]
+  W[Worker replicas] -->|default claim and heartbeat| P
+  P -. transactional outbox .-> R[Relay]
+  R -. optional .-> B[Valkey Redis or Kafka]
+  B -. dispatch ID .-> W
+----
+
+== Investigate a stalled run
+
+. Check whether the run is waiting for a deadline or an approval. Check queue
+  age and worker heartbeats before adding replicas. A worker competing for the
+  same database connections may increase latency; compare xref:system/performance.adoc[].
+. For a dead worker, follow xref:setup:deployment.adoc#stale-run-recovery[lease recovery].
+  A reclaimed run reuses completed nodes. Check external effects before retrying
+  an interrupted request, since the remote call may already have succeeded.
+. For broker lag, check the relay and use xref:setup:queue-backends.adoc[].
+  PostgreSQL still fences claims. For data loss use xref:setup:backup-restore.adoc[].

@@ -1,0 +1,17 @@
+= Run from source
+
+.Prerequisites
+* Rust (stable), Node.js 24, pnpm, `just`, Docker
+
+[source,shell]
+----
+cp .env.example .env   # set WORMATION_BOOTSTRAP_ADMIN_EMAIL / _PASSWORD
+just setup      # install UI deps, generate API client
+just dev-deps   # start Postgres in Docker
+just server     # terminal 1, applies migrations, creates the first user, listens on :8080
+just worker     # terminal 2
+just ui         # terminal 3, http://localhost:5173
+just dev-urls   # lists the URLs of all local services
+----
+
+Continue to xref:ROOT:quick-start.adoc#_first_login[first login] and xref:tutorials:first-flow.adoc[].

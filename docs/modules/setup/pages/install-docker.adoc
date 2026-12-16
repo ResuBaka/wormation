@@ -1,10 +1,12 @@
 = Install on a server with Docker
+:page-aliases: ROOT:install-docker.adoc
 
 Released Docker images run the full stack — Admin UI, API server, worker, and
 PostgreSQL — on a single Linux x86-64 Docker host.
 This is the fastest way to run your own Wormation server; no Rust or Node.js
 toolchain is needed on the host.
-For development from a source checkout, see xref:quick-start.adoc[] instead.
+For development from a source checkout, see xref:development:source.adoc[] instead.
+After installation, xref:ROOT:quick-start.adoc#_first_login[sign in] and verify xref:tutorials:first-flow.adoc[].
 
 Each `v*` release publishes three images to GitHub Container Registry, all tagged
 with the release tag:
@@ -15,7 +17,7 @@ with the release tag:
 
 Packages are private by default; pulling them requires `docker login ghcr.io` with a
 GitHub token that has `read:packages`. See
-xref:deployment.adoc#release-images[Release container images] for details.
+xref:setup:deployment.adoc#release-images[Release container images] for details.
 
 .Prerequisites
 * A Linux x86-64 host with Docker Engine and the Compose v2 plugin (`docker compose version`)
@@ -147,11 +149,11 @@ echo "WORMATION_CREDENTIALS_PRIVATE_KEY=$(cat keys/credentials.key)" >> .env
 
 The server reads only the public key; the worker reads the private key.
 Back up the private key separately from the database — see
-xref:credentials.adoc#_configure_keys[Configure keys] and xref:backup-restore.adoc[].
+xref:setup:credentials.adoc#_configure_keys[Configure keys] and xref:setup:backup-restore.adoc[].
 
 == Upgrade to a new release
 
-. Take a backup first (xref:backup-restore.adoc[]).
+. Take a backup first (xref:setup:backup-restore.adoc[]).
 . Point the three image tags in `compose.production.yml` at the new release:
 +
 [source,shell]
@@ -179,9 +181,9 @@ worker waits for the server. Keep the server and workers on the same release tag
   volume. `down --volumes` deletes all data — only use it with a backup.
 * Security defaults: the worker sets `WORMATION_HTTP_DENY_PRIVATE_NETWORKS=true`, so
   HTTP Request nodes cannot reach private networks; the Shell Execute node stays
-  disabled. See xref:security.adoc[] and xref:deployment.adoc[] for all settings.
+  disabled. See xref:setup:security.adoc[] and xref:setup:deployment.adoc[] for all settings.
 
 == Reference
 
 Image tags and visibility, every environment variable of the stack, the Helm chart,
-and scaling guidance: xref:deployment.adoc[Deployment and scaling].
+and scaling guidance: xref:setup:deployment.adoc[Deployment and scaling].

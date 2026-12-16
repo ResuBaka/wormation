@@ -1,7 +1,9 @@
 = Nodes
+:page-aliases: ROOT:nodes.adoc
 
 For a list of available nodes and when to use them, see the
-xref:node-overview.adoc[Node overview].
+xref:nodes:node-overview.adoc[Node overview]. Find individual options and
+examples in the xref:nodes:catalog.adoc[registry by kind].
 
 Nodes exchange lists of *items*; an item is a JSON object.
 A node has named input and output *ports*.
@@ -11,7 +13,7 @@ A node runs when at least one connected input received one or more items.
 A node whose inputs all stayed empty is *skipped*, and so are its successors (unless another path reaches them).
 Items arriving on several connections to the same `main` input are concatenated.
 
-Fields with a braces button accept xref:expressions.adoc[expressions], as do field values in Edit Fields and structured conditions.
+Fields with a braces button accept xref:development:expressions.adoc[expressions], as do field values in Edit Fields and structured conditions.
 
 [cols="1,1,3"]
 |===
@@ -19,7 +21,7 @@ Fields with a braces button accept xref:expressions.adoc[expressions], as do fie
 
 |Start (`trigger.start`)
 |– → `main`
-|Manual entry point. A flow can also have xref:triggers.adoc[Webhook and Schedule triggers].
+|Manual entry point. A flow can also have xref:nodes:triggers.adoc[Webhook and Schedule triggers].
 Emits the run input: a JSON array becomes one item per element, an object one item.
 The input comes from the *Run input* dialog in the editor or the API (`StartRun`).
 
@@ -83,7 +85,7 @@ See <<approval>> for how to assign a reviewer and notify them.
 |`main` → `main`
 |Runs a command with `sh -c` on the worker, once or once per item.
 Outputs `{ exitCode, stdout, stderr }` (each stream capped at 1 MiB); a non-zero exit code fails the node unless *Continue on non-zero exit code* is set.
-Disabled by default, see xref:security.adoc[].
+Disabled by default, see xref:setup:security.adoc[].
 
 |Log, No Operation
 |`main` → `main`
@@ -264,7 +266,7 @@ refresh the page. Copy only the details needed for the decision into the prompt
 or notification, since the prompt remains visible with the review history.
 
 For in-message decisions, use
-xref:integrations.adoc#discord-approvals[Discord Approval Request] upstream of
+xref:nodes:integrations.adoc#discord-approvals[Discord Approval Request] upstream of
 Approval. It requires a configured Discord application and an account linked to
 the assigned reviewer.
 
@@ -390,7 +392,7 @@ limited to 16 MiB per node execution.
 
 Choose *SSH* to configure a command and working directory, download a file,
 or upload a binary field directly in the flow editor. See
-xref:integrations.adoc#_data_and_files[SSH operations and credentials].
+xref:nodes:integrations.adoc#_data_and_files[SSH operations and credentials].
 Use *SSH Command* below for fixed, operator-approved operations.
 
 == SSH Command
@@ -414,7 +416,7 @@ interrupted command. Check the target's state before running it again.
   SSH account's username and password. Use a hostname or IP address reachable
   from every worker. Wormation does not resolve aliases from `~/.ssh/config`.
   Enter the verified SHA-256 host key fingerprint or use the
-  xref:integrations.adoc#_data_and_files[SFTP host key approval procedure].
+  xref:nodes:integrations.adoc#_data_and_files[SFTP host key approval procedure].
 . Get the tenant UUID from `AuthService.GetCurrentUser` (`user.tenantId`) and
   the credential UUID from `CredentialService.ListCredentials` (`credentials[].id`).
   Call both APIs while signed in to the target tenant.
@@ -498,7 +500,7 @@ to 1,000 matches and 2 MiB of match data per input; conversion accepts up to
 
 Read and edit bounded pages of tenant-owned rows without an external database
 credential. The node uses fixed table and column IDs, with optional expressions
-for row mappings and filters. See xref:internal-tables.adoc[] for operations,
+for row mappings and filters. See xref:development:internal-tables.adoc[] for operations,
 paging, permissions and how editor tests handle writes.
 
 == Remove Duplicates across runs
@@ -549,7 +551,6 @@ Both nodes support comma, semicolon, tab, and pipe delimiters. CSV files are
 limited to 8 MiB and 256 columns. A node execution processes up to 100,000 rows;
 *Read CSV* also limits the combined output to 16 MiB.
 
-[#parser-nodes]
 [[workspace-files]]
 == Workspace Files
 
@@ -613,7 +614,6 @@ Each calendar is limited to 1 MiB. A node invocation returns at most 1,000
 events and 16 MiB of JSON. Malformed calendars and over-limit documents follow
 the node's normal per-item error policy.
 
-[#map-fields]
 == Full-screen node editors
 
 Select *Expand editor* beside the Code node's JavaScript or under *Edit as JSON*.
@@ -621,6 +621,8 @@ The workspace opens with the current text, including incomplete JSON.
 Enter a JSON object and correct any errors before applying it.
 *Apply* updates the node in the draft. It does not save or run the flow.
 *Cancel*, *Close editor* and kbd:[Esc] discard changes made in the workspace.
+
+anchor:map-fields[]
 
 == Map Fields
 
@@ -687,6 +689,8 @@ MCP `preview_mapping` accepts `config` and `rows`; pass an empty list for valida
 `fields` containing `sources` and `targets` arrays of `path` and `type` only.
 For the example, configure PostgreSQL Upsert with *JSON* column values in *Expression* mode set to `{{ $json }}` and
 `customerId` as its unique key. Use separate batches for large migrations.
+
+anchor:parser-nodes[]
 
 == Document conversion
 

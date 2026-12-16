@@ -1,0 +1,9 @@
+* Architecture
+** xref:index.adoc[Architecture overview]
+** Software Architecture
+*** xref:software/index.adoc[]
+*** xref:software/architecture.adoc[]
+*** xref:software/execution-order.adoc[]
+** System Architecture
+*** xref:system/index.adoc[]
+*** xref:system/performance.adoc[]

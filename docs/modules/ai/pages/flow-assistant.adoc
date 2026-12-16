@@ -1,10 +1,11 @@
 = Flow assistant
+:page-aliases: ROOT:flow-assistant.adoc
 
 The Flow assistant is off for new tenants. A tenant administrator or owner can open
 *Admin settings → Flow assistant*, select a provider credential and *Default model*, turn
 on *Enable Flow assistant*, and save the settings. Use *Find models* to choose an available chat
 model or enter an exact model ID manually. Wormation does not pick a model automatically.
-See xref:ai-nodes.adoc[AI nodes] for provider setup.
+See xref:ai:ai-nodes.adoc[AI nodes] for provider setup.
 
 Turning the assistant off keeps its configuration and stops new requests for the tenant.
 Requests that were already accepted can finish. These settings do not control workflow AI nodes

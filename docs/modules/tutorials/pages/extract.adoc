@@ -1,0 +1,17 @@
+= Extract an order as JSON
+
+Allow ten minutes after xref:ai:ai-nodes.adoc[configuring a provider].
+Use a test credential and a model that supports structured responses.
+This sends synthetic text to an external provider and can incur charges.
+
+. Connect Start to xref:nodes:ai/extract.adoc[AI Extract]. Select the credential and model.
+. Enter `Order: PEN, quantity 2` as text. Set the output schema:
++
+[source,json]
+----
+{"type":"object","properties":{"sku":{"type":"string"},"qty":{"type":"integer"}},"required":["sku","qty"],"additionalProperties":false}
+----
+. Execute and check for `{"sku":"PEN","qty":2}`. Inspect the value types before using them.
+. Remove the closing brace from the schema. Validation must fail. Restore it.
+  If the model returns invalid output, the worker retries once before reporting failure.
+. Delete the draft and retire any temporary credential after checking its usage.

@@ -1,11 +1,12 @@
 = Sub-flows
+:page-aliases: ROOT:subflows.adoc
 
 Use *Execute Flow* to call a saved flow in the same tenant. The target needs a *Sub-flow*
 trigger. For a fixed target, manual runs use the child's saved draft. Production runs use
 the child's published version, even if the child's own production triggers are inactive.
 
 To share a stable contract backed by a versioned set of flows, use
-xref:flow-packages.adoc[Call Package Entry].
+xref:development:flow-packages.adoc[Call Package Entry].
 
 == Describe the input
 

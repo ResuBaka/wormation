@@ -1,4 +1,5 @@
 = Interactive Execution
+:page-aliases: ROOT:interactive-execution.adoc
 
 The *Execute* button in the editor runs the flow exactly as it is on the canvas, including unsaved changes.
 The run stores a snapshot of the definition it executed; the executions list marks runs of unsaved versions.
@@ -26,7 +27,7 @@ Select a node and open *Input* or *Output*.
 Data is loaded page by page (20 items) from the server when you open a tab, and only the current page is kept in the browser.
 Nodes with several outputs (If, Switch) or inputs (Merge, nodes with several incoming connections) offer a selector for the port or source.
 
-A xref:editor-tools.adoc#_disable_a_node[disabled node] is recorded as *skipped* with
+A xref:development:editor-tools.adoc#_disable_a_node[disabled node] is recorded as *skipped* with
 zero attempts. Its input items pass through unchanged, even if the draft has pinned
 data. The Output tab shows the forwarded items when the run's storage policy retained
 them; a skip without incoming items has no output.

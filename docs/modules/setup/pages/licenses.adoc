@@ -1,4 +1,5 @@
 = Open-source licenses
+:page-aliases: ROOT:licenses.adoc
 
 Open `/licenses` from Sign in or the Account menu. Search by copyright holder, filter by distribution or license, and expand a row to read its terms. Download the complete `/licenses/THIRD_PARTY_LICENSES.txt` even when filters are active. All three images carry this file and Wormation's MIT `/licenses/LICENSE`.
 

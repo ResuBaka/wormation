@@ -1,0 +1,5 @@
+* Use Cases
+** xref:index.adoc[Use Cases overview]
+** xref:echo.adoc[]
+** xref:compare.adoc[]
+** xref:approval.adoc[]

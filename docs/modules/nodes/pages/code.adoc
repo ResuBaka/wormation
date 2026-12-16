@@ -1,0 +1,26 @@
+= Code (core.code)
+
+[#code-node]
+== Code node
+
+*Code* runs JavaScript inside a dedicated WebAssembly component using Boa. It inherits
+the host's time, fuel, memory, and output limits. Docker images include the component.
+For local development, install the `wasm32-wasip2` Rust target, run `just plugin-code`,
+and set `WORMATION_CODE_COMPONENT=target/code.wasm` on both the server and worker.
+No saved credential is required. Input and output use `main`. The default
+source is `return items;`. Keep source within 64 KiB. A thrown exception or
+an invalid return shape fails execution. Use *Expand editor* for longer scripts.
+
+* *All items*: use `items` and return an array of objects.
+* *Each item*: use `$json` and `$index` and return an object for each input item.
+
+[source,javascript]
+----
+return items.map(item => ({ ...item, total: item.quantity * item.price }));
+----
+
+JavaScript has no Node.js package loader, filesystem, or process environment. Its
+`fetch(url)` helper makes a synchronous GET through the same HTTP host function
+and returns `{ status, body }`. Grant hosts with entries such as
+`WORMATION_PLUGIN_HTTP_ALLOW=core.code=api.example.com`.
+Use `expr(name, ...args)` to call a function from the xref:development:expressions.adoc[expression library].

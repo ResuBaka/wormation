@@ -1,4 +1,5 @@
 = Node execution order
+:page-aliases: ROOT:execution-order.adoc
 
 Wormation follows the connections between nodes. By default, it runs one node at a time
 within each run. Flows can opt into overlapping independent nodes; connected nodes still
@@ -87,7 +88,7 @@ execution view to distinguish pass-through from an empty branch.
 
 == Enable parallel execution
 
-. An administrator enables extra worker slots as described in xref:deployment.adoc#parallel-node-slots[].
+. An administrator enables extra worker slots as described in xref:setup:deployment.adoc#parallel-node-slots[].
 . In the editor, open *Flow settings* and enable *Run independent nodes in parallel*.
 . Apply the setting to the draft. Save and publish the flow to use it for production triggers.
 
@@ -108,4 +109,4 @@ reason when an opted-in run falls back.
 If a node fails with *Stop*, the worker stops starting new nodes and cancels in-flight
 siblings. A request already sent to another system may still take effect. On worker
 recovery, previously committed outputs are reused; interrupted work may run again.
-See xref:error-handling.adoc[] for the other error policies.
+See xref:development:error-handling.adoc[] for the other error policies.

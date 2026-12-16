@@ -1,4 +1,5 @@
 = Performance
+:page-aliases: ROOT:performance.adoc
 
 The benchmark suite measures trigger-to-completion latency, throughput, worker memory, persisted data, and editor page reads.
 Run it on the same host and Docker configuration before and after a performance change.

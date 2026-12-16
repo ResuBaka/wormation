@@ -1,0 +1,10 @@
+= Reconcile two datasets with fixture 05
+
+Allow ten minutes. Complete xref:first-flow.adoc[] first. Use a disposable
+tenant with flow edit and execute access. Review xref:nodes:flow-control/merge.adoc[] and xref:nodes:data/compare-datasets.adoc[].
+
+. xref:attachment$05-merge-and-compare-datasets.json[Download fixture 05]. Import the JSON in Flows and open the draft.
+. Execute without input. Inspect the two simulated arrays: left L/E/C and right E/C/R. Both split into three items. Compare uses `row.id` on each side.
+. Merge appends six items. Compare emits L on `leftOnly`, E on `equal`, C on `changed` (3 versus 4) and R on `rightOnly`.
+. If counts differ, verify both key paths and input order. Restore the original fixture before wiring a write.
+. Once all runs finish, remove the draft. See xref:use-cases:compare.adoc[when to use this pattern].

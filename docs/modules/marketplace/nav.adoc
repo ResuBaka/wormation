@@ -1,0 +1,4 @@
+* Plugin Marketplace
+** xref:index.adoc[Plugin Marketplace overview]
+** xref:plugins.adoc[]
+** xref:publish.adoc[]

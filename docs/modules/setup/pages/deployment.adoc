@@ -1,10 +1,11 @@
 = Deployment and scaling
+:page-aliases: ROOT:deployment.adoc
 
 For a small installation, `wormation-server all` runs the API, scheduler and worker
 in one process. It accepts the usual server and worker environment variables. Leave out
 `all` to run the API separately, and start as many `wormation-worker` processes as needed.
 Co-located runs use the same queue configuration. PostgreSQL is the default.
-See xref:queue-backends.adoc[] for Valkey, Redis and Kafka, connection budgets,
+See xref:setup:queue-backends.adoc[] for Valkey, Redis and Kafka, connection budgets,
 readiness checks and cutover instructions.
 
 Installation administrators can open *Admin settings → Installation → Deployment environment*
@@ -78,7 +79,7 @@ see <<stale-run-recovery>>.
 |`WORMATION_SSH_COMMANDS_FILE`
 |Unset (SSH Command disabled)
 |Server and worker. Path to the operator-managed JSON file loaded at startup.
-See xref:nodes.adoc#configure-ssh-command[Configure SSH Command].
+See xref:nodes:nodes.adoc#configure-ssh-command[Configure SSH Command].
 |===
 
 [#upgrade-from-rustmation]
@@ -114,7 +115,7 @@ and points to the settings that need attention. Open *Workers* to identify indiv
 processes. An older worker can appear as *Not reported* until it is updated.
 
 The check compares loaded keys; it does not connect to external services. Use *Test*
-on a saved credential to check that service's connection. See xref:credentials.adoc[]
+on a saved credential to check that service's connection. See xref:setup:credentials.adoc[]
 for key setup and rotation.
 
 == Worker versions
@@ -135,7 +136,7 @@ to include the source commit. Builds made directly from a Git checkout capture i
 
 === Rolling out plugin-defined credentials
 
-Before enabling a package with xref:plugins.adoc#plugin-credentials[plugin-defined credentials],
+Before enabling a package with xref:development:plugin-auth.adoc#plugin-credentials[plugin-defined credentials],
 upgrade all server replicas, workers and the Admin UI to v0.17.0 or later.
 Let the server apply the database migration. Activation requires at least one
 online worker and a plugin credential capability report from every online worker.
@@ -205,7 +206,7 @@ job for the original tag. Deploy only after all three digests have been verified
 `docker/compose.production.yml` runs the server, worker, Admin UI, and PostgreSQL on
 a single Linux x86-64 Docker host and pulls the release images above without building
 from source. For a guided setup — downloading the files, filling in `.env`, first
-login, TLS reverse proxy, upgrades — see xref:install-docker.adoc[Install on a server
+login, TLS reverse proxy, upgrades — see xref:setup:install-docker.adoc[Install on a server
 with Docker]. From the repository root, the same stack starts with:
 
 [source,shell]
@@ -219,7 +220,7 @@ Reference for the Compose stack:
 
 * The `wormation-prod` project keeps PostgreSQL data in its `pgdata` volume across
   container replacements. `docker compose ... down` keeps the volume; `down --volumes`
-  deletes all data. Back up the database with `pg_dump` (xref:backup-restore.adoc[]).
+  deletes all data. Back up the database with `pg_dump` (xref:setup:backup-restore.adoc[]).
 * Only the Admin UI publishes a host port: `WORMATION_HTTP_BIND:WORMATION_HTTP_PORT`
   (`127.0.0.1:8000` by default), and its nginx proxies the gRPC-Web API, `/hooks`,
   OAuth callbacks, and `/mcp` to the server. PostgreSQL and the server (`:8080`) have
@@ -234,7 +235,7 @@ Reference for the Compose stack:
   All variables are documented in `docker/.env.production.example`.
 * After the first login, clear the two bootstrap variables in the environment file and
   rerun `up`. To seal flow credentials, configure a matching key pair; see
-  xref:credentials.adoc#_configure_keys[Configure keys].
+  xref:setup:credentials.adoc#_configure_keys[Configure keys].
 * Upgrade by pointing the three image tags at the new release and rerunning `pull` +
   `up -d --wait`; the server applies migrations on startup before reporting healthy.
   Scale workers with `up -d --scale worker=N`; each container registers with its own
@@ -309,7 +310,7 @@ reused, and the run continues from where the lost worker stopped.
 
 A reclaimed run counts one attempt. After `WORMATION_MAX_RUN_ATTEMPTS` reclaims (default 5),
 the run ends as *failed* with the error `worker lost (too many attempts)` and, like any
-terminal failure, starts the configured xref:error-handling.adoc[error flow]. Set
+terminal failure, starts the configured xref:development:error-handling.adoc[error flow]. Set
 `WORMATION_MAX_RUN_ATTEMPTS` (or `--max-run-attempts`) on every worker to change the cap.
 A run cancelled while abandoned ends as *cancelled* instead.
 
@@ -333,7 +334,7 @@ execute across all of its runs. It is separate from `WORMATION_WORKER_CONCURRENC
 which caps the number of runs the worker claims. The default is `0`. After upgrading the
 worker fleet, start with `1` on each worker that should support this option. For Helm,
 set the variable under `worker.env`; the Docker Compose stack reads it from the shell or
-`.env`. Flows still need to opt in individually. See xref:execution-order.adoc[].
+`.env`. Flows still need to opt in individually. See xref:architecture:software/execution-order.adoc[].
 
 Setting the worker limit back to `0` keeps newly claimed opted-in runs ordered. Reclaimed
 runs keep their recorded mode but can only overlap nodes where a worker has an extra slot.
@@ -353,7 +354,7 @@ openssl rand -hex 32 > /srv/wormation/oidc/key
 
 Give the server process read access. Use `WORMATION_OIDC_KEY_DIRECTORY=/srv/wormation/oidc` with Compose, or set `WORMATION_OIDC_KEY_FILE` to the key file outside Compose. Only server containers mount this directory. Use the same key on every replica. Back it up separately from Postgres. Never use the worker credential key. A missing or incorrect key prevents confidential login; it does not switch the provider or password policy.
 
-Use xref:team-access.adoc[Team access] to test and activate the provider. To rotate a client secret, save a new draft with the new secret, test it, activate, then retire the old secret at the provider. To rotate the file key, first restore password access and verify an installation administrator can sign in locally. Back up the database and old key, stop servers, replace the key on every replica, restart, then re-enter the client secret in a new draft, test and activate. Confidential login is unavailable until activation. Restore the original key and matching backup if necessary.
+Use xref:setup:team-access.adoc[Team access] to test and activate the provider. To rotate a client secret, save a new draft with the new secret, test it, activate, then retire the old secret at the provider. To rotate the file key, first restore password access and verify an installation administrator can sign in locally. Back up the database and old key, stop servers, replace the key on every replica, restart, then re-enter the client secret in a new draft, test and activate. Confidential login is unavailable until activation. Restore the original key and matching backup if necessary.
 
 === Offline recovery
 

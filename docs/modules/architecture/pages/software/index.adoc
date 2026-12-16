@@ -1,0 +1,45 @@
+= Software Architecture
+
+Trace a run from the editor to the worker in xref:software/architecture.adoc[].
+Use xref:software/execution-order.adoc[] to predict branch ordering.
+
+[mermaid]
+----
+flowchart TD
+  Vue[Vue editor] -->|generated gRPC-Web client| Server
+  Agent -->|MCP| Server
+  Server --> MCP[crates/mcp]
+  MCP --> App[crates/app]
+  Server --> App
+  App --> DB[crates/db]
+  Worker --> DB
+  Worker --> Registry[crates/nodes]
+  Registry --> Expressions[crates/expr]
+  App --> Engine[crates/engine]
+  DB --> Engine
+----
+
+The server authenticates the request and scopes the operation to the current
+tenant. The application validates the graph against the node catalog and queues
+a snapshot. The worker claims it, resolves each node's input from its parents'
+persisted outputs and evaluates expressions in item scope. It writes status
+and output per port. The editor watches status and pages the selected node's data.
+
+[mermaid]
+----
+sequenceDiagram
+  participant Editor
+  participant Server
+  participant Postgres
+  participant Worker
+  Editor->>Server: StartRun
+  Server->>Postgres: Enqueue validated snapshot
+  Server-->>Editor: Run ID
+  Worker->>Postgres: Claim due run
+  loop Runnable nodes
+    Worker->>Postgres: Read inputs and persist results
+  end
+  Worker->>Postgres: Complete run
+  Server-->>Editor: WatchRun status
+  Editor->>Server: GetNodeData for selected port
+----

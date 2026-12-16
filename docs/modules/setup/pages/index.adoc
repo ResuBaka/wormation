@@ -1,0 +1,23 @@
+= Setup
+
+Install a release with Docker, then sign in and verify the worker.
+
+== Install
+
+* xref:install-docker.adoc[]
+* xref:ROOT:quick-start.adoc[]
+* xref:tutorials:first-flow.adoc[]
+
+== Secure access
+
+* xref:team-access.adoc[]
+* xref:credentials.adoc[]
+* xref:security.adoc[]
+
+== Operate
+
+* xref:wormationctl.adoc[]
+* xref:deployment.adoc[]
+* xref:queue-backends.adoc[]
+* xref:backup-restore.adoc[]
+* xref:licenses.adoc[]

@@ -1,1016 +1,128 @@
 = WASM plugins
 
-For a complete worked example, start with xref:plugin-tutorial.adoc[Build your first WASM plugin].
-In the Admin UI, open *Admin settings → Plugins → Development* for starter repositories,
-copyable build and release commands, and public and private distribution instructions.
-This reference covers the component interface, language templates, and installation options.
-
-A plugin is a WebAssembly component implementing the `plugin` world in
-`crates/plugin-sdk/wit/node.wit` (`wormation:node@0.2.0`). A component can export
-several node types. A node declares its editor fields, input and output ports, and
-whether output ports depend on config. Execution receives JSON items by port and
-can return output items or suspend the run until an RFC 3339 timestamp.
-
-Wormation v0.17.1 and later support both this namespace and existing binaries
-built against `rustmation:node@0.2.0`.
-Upgrade servers, workers and local packaging tools before deploying new components.
-When rebuilding, regenerate bindings from the new WIT and update namespace references
-in Rust (`guest::wormation` and `guest::exports::wormation`), Python
-(`wit.imports.wormation` and `wit.exports.wormation`) or JavaScript
-(`wormation:node/host@0.2.0`). Publish rebuilt packages under a new manifest version.
-
-== Marketplace and private sources
-
-In *Admin settings → Plugins → Marketplace*, select GitHub (the default) or a configured instance and search using literal words.
-Discovery uses the self-applied `wormation-plugin` repository topic.
-Check the publisher: the topic is not an endorsement and a tag does not prove which sources produced a binary.
-Search pages contain up to 20 results. Only public GitHub searches are cached (ten minutes).
-
-In *Marketplace instances → Add instance*, enter a unique name, provider and HTTPS installation root,
-such as `https://git.example.org/tools` (omit the API suffix). Repeat for each Forgejo or GitLab installation.
-Anonymous searches show public projects. For private projects, select a *Forgejo API* or *GitLab API* credential.
-For authenticated GitHub.com searches, add a named *GitHub.com* instance using a *GitHub API* credential
-for `https://api.github.com`. The built-in GitHub option remains anonymous.
-Use *+* to create a credential or the pencil to edit it in place.
-The instance inherits the credential URL. Prefer a separate xref:credentials.adoc#_forge_api_credentials[read-only credential].
-Choose *Test connection*, then *Save instance*. Tests run on workers and can succeed with zero matches.
-Only the selected instance receives searches. Forgejo filters literal terms within each topic page.
-Edit to rename, rotate credentials or disable. Changes and removal invalidate pending reviews,
-not installed packages. To change provider or root, register a new instance.
-
-For example, publish `format-1.2.0.wormation-plugin` as the only plugin asset on
-the published `v1.2.0` release of `acme/format` with manifest ID `format` and version `1.2.0`.
-Use https://github.com/wormation/plugin-release-action[the release workflow] or attach the output of `plugin pack` yourself.
-Drafts and build metadata are excluded. Prereleases require explicit opt-in.
-
-On Forgejo attach the bundle directly to the release. On GitLab publish to the project's
-Generic Package Registry and add a release link named `format-1.2.0.wormation-plugin`
-with URL `https://git.example.org/api/v4/projects/42/packages/generic/format/1.2.0/format-1.2.0.wormation-plugin`
-(replace `42` with the numeric project ID or URL-encoded project path, such as `acme%2Fformat`, and include any installation subpath).
-Use direct downloads: custom instances do not follow redirects to external object storage.
-Repository IDs are local to an instance. A package version cannot be overwritten by a different host.
-
-Alternatively, commit `dist/plugin.wormation-plugin` as a regular file before tagging `v1.2.0`.
-In *Private sources → Add Git source* enter `Acme`, `https://git.example.org/acme/format.git`
-and `format`. Select an optional read-only HTTP Basic credential bound to
-`https://git.example.org` (use a read token as password). Create or edit it inline with *+* or the pencil, test access, save and refresh versions.
-This path uses HTTPS Git, even on GitHub. It never falls back to release assets or builds source.
-Changing credentials or removing a registration invalidates pending previews but leaves installed versions intact.
-
-Choose *Preview* on the exact tag. Compare signature, component and bundle hashes,
-exports and permissions. Confirm any source change and choose *Install version* within 15 minutes.
-After installation, review optional permissions and choose *Enable* to add the nodes to the palette.
-Choose *Not now* to leave the version disabled until you enable it in *Manage capabilities*. *Check for updates*
-uses only the recorded source. Replace the node in a draft, reconnect, test and publish.
-Roll back by republishing with the retained version. Execution uses local package bytes.
-
-Upgrade workers before submitting new marketplace jobs.
-Set `WORMATION_PLUGIN_DISCOVERY=false` on servers and workers to disable marketplace discovery including connection tests.
-Workers deny internal Git and marketplace destinations unless listed as comma-separated exact HTTPS origins
-in `WORMATION_PLUGIN_GIT_ORIGINS`. Set `WORMATION_GIT_CA_FILE` to a trusted PEM certificate if needed.
-Fetches allow 60 seconds and 64 MiB total, including the shallow Git pack. Keep repositories small.
-The preview shows queue, download and validation progress. Compilation and validation
-have a separate ten-minute budget because JavaScript and Python bundles can include
-large runtimes. The worker renews its lease during validation. The 15-minute review
-window starts when validation succeeds. Elapsed time is not an estimate of time remaining.
-The *Validation log* timestamps host checks from the end of the download and shows
-compiler waits, memory cache hits and export validation. During long steps the worker
-reports activity every 25 seconds. The log excludes guest output and raw errors.
-The limits are 33 MiB per bundle, 96 KiB per manifest, 24 MiB per component, two concurrent fetches,
-four staged previews and 16 installed versions per tenant. Manual upload works offline.
-
-== Kinds of plugins
-
-Install a reusable custom node as a directory plugin or a tenant package.
-Both use the same component interface. Use the built-in *Code* node for JavaScript
-written inside an individual flow.
-
-[cols="1,2,2",options="header"]
-|===
-|Kind |How it is provided |Who can use it
-
-|Directory plugin
-|Drop a `.wasm` component into `WORMATION_PLUGIN_DIR` on the server and every worker
-(see <<build-and-run-the-example>>). No manifest is needed; the node kind is exactly what
-the component declares, for example `example.hello`. HTTP hosts are granted per kind with
-`WORMATION_PLUGIN_HTTP_ALLOW` (see <<limits-and-capabilities>>).
-|Every tenant of the installation. Installed by the operator.
-
-|Tenant plugin package
-|Build a `.wormation-plugin` bundle (manifest plus component) and upload it under *Admin settings* → *Plugins*
-(see <<install-a-plugin-for-one-tenant>>). The manifest declares the node kinds, requested
-HTTP hosts and credential access; a tenant administrator approves them under *Manage capabilities*.
-Node kinds are qualified as `tenantpkg.<package>.<kind>@<version>:<sha256-of-component>`.
-The *Installed* tab shows the short kind for each exported node, including disabled
-versions. Enabled versions also show names and descriptions from the editor catalog.
-Expand *Package details* to copy the full qualified IDs.
-|Only the tenant that uploaded it. Installed and enabled by a tenant administrator.
-
-|Code node
-|Set `WORMATION_CODE_COMPONENT` to a component that runs JavaScript with the Boa engine
-(see <<code-node>>). Docker images ship the component; build your own from
-`examples/plugins/code` with `just plugin-code`.
-|Every tenant, as the built-in *Code* node (`core.code`). Not a custom node type — the
-JavaScript source is written per flow in the node config.
-|===
-
-A component is written in Rust, JavaScript, or Python; see <<choose-a-language>>.
-
-.How the editor and worker use an enabled plugin
-[mermaid]
-----
-flowchart TD
-  Component["WASM component<br/>Exports descriptors, output-ports, and execute"]
-  Component --> Server["Server reads descriptors and resolves port names"]
-  Server --> Editor["Flow editor displays fields and ports"]
-  Component --> Worker["Worker calls execute in a fresh instance"]
-  Input["Input items by port and node config"] --> Worker
-  Worker --> Output["Output items by port, a wait deadline, or a node error"]
-----
-
-[#build-and-run-the-example]
-== Link a local plugin for development
-
-Use a trusted project checkout on the *server* and a development database.
-Only debug servers built with `plugin-dev-links` support links.
-`just dev` and `just server` enable the feature; release builds and the Docker stack do not.
-Set `WORMATION_PLUGIN_DEV_LINKS=true` in `.env` or the server environment and restart once.
-The switch defaults to off. Use the same setting and project paths on every server replica.
-An amber dot on the account avatar indicates *Dev Mode*. Administrators can select the dot or *Dev Mode* in the account menu to open *Linked directories*.
-
-[source,shell]
-----
-export WORMATION_PLUGIN_DEV_LINKS=true
-just dev
-----
-
-. Build the project with `sh build.sh` in its checkout.
-. Open *Admin settings → Plugins → Development → Linked directories*.
-Choose *Add plugin directory*, paste the absolute project directory on the server and choose *Save directory*.
-If validation fails, correct the path or build in the open dialog and try again.
-Repeat for other checkouts, even on different drives. No parent directory list or restart is needed.
-The server reads `manifest.toml` or `manifest.json` and `plugin.wasm`.
-Expand *Component path and tenant hosts* to specify a relative `.wasm` path or a `.wormation-plugin` bundle instead.
-Parent traversal and symlinks outside the project are rejected.
-. Add the *Dev* node to a draft. For Adobe Commerce, create a development access token credential with the shop's HTTPS Service URL and select it on the node.
-. Edit the code, rebuild and execute the same flow. Check the rebuild toast and the run's node panel for the SHA-256.
-The editor refreshes automatically. A running invocation keeps its build.
-If validation fails, the last good build stays active. Check *Linked directories* and use *Reload now* to force validation.
-
-From another shell with the same environment, use
-`just server plugin link "$(cd ../plugin-adobe-commerce && pwd -P)" --tenant default` to link a project,
-or `just server plugin unlink adobe-commerce --tenant default`.
-MCP administrators can call `reload_dev_plugin` with the manifest `id` after building.
-`list_node_types` marks linked nodes with `development: true`.
-
-The poll interval is `WORMATION_PLUGIN_DEV_POLL_MS` (default 1500 ms, minimum 250).
-Each tenant can link any number of distinct package IDs, separately from installed versions.
-Components are limited to 24 MiB. Workers read builds from PostgreSQL.
-`devlink.<package>.<kind>` floats across versions. Compatible development credentials survive rebuilds;
-replace incompatible credentials. Unlinking or disabling links makes dependent flows fail validation.
-Replace development nodes with installed versions before distributing a flow.
-
-WARNING: Enable this only on a trusted development installation. Every tenant administrator can link any plugin project readable by the server.
-Each linked directory is its own filesystem boundary. Links skip signature checks and automatically approve manifest hosts and credential capabilities on every rebuild.
-Enter additional exact hosts only for `tenant_hosts`; `hosts_from_credentials` uses the selected credential's origin.
-Unlike installed packages, links follow the worker's `WORMATION_HTTP_DENY_PRIVATE_NETWORKS` setting, so local mocks can be reachable. Redirects are disabled.
-
-== Observe a plugin
-
-These spans require Wormation v0.23.0 or later. Existing guests get operation and HTTP spans without recompilation. The Rust helpers require the v0.23.0 or newer guest SDK.
-
-The worker creates a `plugin.operation` span automatically. An `operation` select field with static string options supplies the operation label (letters, digits, dot, underscore or hyphen, up to 64 bytes). Unknown values become `other`.
-HTTP sends are children of the operation. See xref:performance.adoc[Performance] for collector settings and propagation.
-
-In the Rust guest SDK, call `guest::telemetry::batch()`, `once()` or `fallback()` to annotate the current operation. Keep `let _item = guest::telemetry::item();` in scope while processing one target. The guard closes on return. Use `WORMATION_PLUGIN_ITEM_SPANS=true` on workers to export individual item spans.
-Use `let _phase = guest::telemetry::phase(guest::telemetry::Phase::Transform);` to time part of an operation or item. A phase can contain HTTP calls. Close the guard before starting another phase.
-Telemetry v1 uses the existing trace log import: `wormation:telemetry@1 ` followed by `item`, `end`, `batch`, `once`, `fallback`, `paas`, `saas`, `validate`, `prepare`, `transform`, `decode`, `serialize` or `phase-end`. Older workers log these at trace level. The host accepts up to 64 events per execution, one active item and one phase at a time, and drops unfinished spans when the execution ends. Do not send free-form data.
-
-== Build and run the example
-
-Install the `wasm32-unknown-unknown` Rust target and `wasm-tools`, then run:
-
-[source,bash]
-----
-just plugin-example
-----
-
-The recipe builds `target/plugins/hello.wasm`. Set `WORMATION_PLUGIN_DIR=target/plugins`
-on the server and each worker, then start or restart them. The default stack in
-`docker/compose.yml` mounts this directory read-only; set
-`WORMATION_PLUGIN_HOST_DIRECTORY` to use a different local directory for that stack.
-The same components must be available on every server and worker.
-
-Open the node palette, add *Hello Plugin*, and connect it after Start. It adds a
-`greeting` field to each input object. Its *Output port* setting demonstrates
-config-dependent ports.
-
-[#use-the-agent-skill]
-== Use the agent skill
-
-For standalone plugin projects, install the
-https://github.com/wormation/agent-skills[Wormation Agent Skills] for development,
-configuration forms and packaging. Copy the skill directories into your plugin
-project's `.agents/skills/` or `.claude/skills/` directory.
-
-The `wormation-plugins` skill guides coding agents through creating, building,
-testing, packaging, signing, installing, and troubleshooting WASM plugins. Use a
-Wormation checkout that matches the target runtime and contains
-`.agents/skills/wormation-plugins/SKILL.md`.
-
-* https://opencode.ai/docs/skills[OpenCode] discovers the skill automatically when
-  you open the checkout. Mention `@wormation-plugins` in your prompt to load it explicitly.
-* https://code.claude.com/docs/en/skills[Claude Code] reads project skills from
-  `.claude/skills/`. From the checkout root, copy the skill directory there:
-+
-[source,bash]
-----
-mkdir -p .claude/skills
-cp -R .agents/skills/wormation-plugins .claude/skills/
-----
-+
-For a personal installation, use `~/.claude/skills/` in place of `.claude/skills/`.
-Open Claude Code in the Wormation checkout and invoke `/wormation-plugins`.
-
-[#choose-a-language]
-== Choose a language
-
-For a standalone project outside this checkout, start from one of the three
-Hello World GitHub Template repositories. Each repository works both as a
-one-click GitHub template (*Use this template*) and as an installable example
-plugin publishing verified `.wormation-plugin` assets on GitHub Releases:
-
-[cols="1,2,2",options="header"]
-|===
-|Language |Template & example repository |What it demonstrates
-
-|Rust
-|https://github.com/wormation/plugin-hello-rust[wormation/plugin-hello-rust]
-|Host-rendered fields (`select`, `string` with `showIf`, `text`, `number`, `boolean`, `keyValue`), dynamic output ports, `host::log`, and an optional Postman Echo call with a dummy HTTP credential.
-
-|JavaScript
-|https://github.com/wormation/plugin-hello-javascript[wormation/plugin-hello-javascript]
-|Same node contract and Postman Echo example in JavaScript compiled with `jco --disable all`.
-
-|Python
-|https://github.com/wormation/plugin-hello-python[wormation/plugin-hello-python]
-|Same node contract and Postman Echo example in Python compiled with `componentize-py --stub-wasi`.
-|===
-
-Clone a template or click *Use this template* on GitHub, then run `sh build.sh`
-and `python3 check.py` with `wormation-server` on your path. Each repository's
-README includes a rename checklist, local test/pack commands, and a
-tag-triggered GitHub Release workflow. The in-checkout examples below also work
-offline from the Wormation repository.
-
-Every plugin component exports the same three functions from the `node` interface,
-whatever the guest language:
-
-* `descriptors()` — one record per node type the component provides: `kind`,
-  `displayName`, `category`, `description`, `icon`, `inputs`, `outputs`,
-  `dynamicOutputs`, and `configSchema` (a JSON string with a `fields` array that
-  drives the editor form).
-* `output_ports(kind, config)` — the output port names for a config, when
-  `dynamicOutputs` is set. Use the same names in `execute()`; the host rejects
-  results sent to an undeclared port.
-* `execute(kind, context)` — receives the run ID, run input, config, and the items per
-  input port; returns `output` (items per port) or `suspend` (an RFC 3339 deadline
-  that parks the run), or a `config`/`execution` error.
-
-The only host imports are `log(level, message)` and `http-fetch(request)`; see
-<<limits-and-capabilities>> for what they can do.
-
-[cols="1,2,2",options="header"]
-|===
-|Language |Start from |Build
-
-|Rust
-|`examples/plugins/hello` (`just plugin-example` builds it). Implement the `Guest`
-trait from the `guest` feature of `wormation-plugin-sdk`; see <<write-a-component-in-rust>>.
-|`cargo build --target wasm32-unknown-unknown --release`, then
-`wasm-tools component new <cdylib>.wasm -o plugin.wasm`.
-
-|JavaScript
-|`just plugin-new javascript my-plugin` copies `examples/plugins/javascript`
-(`guest.js` + `manifest.toml`). Implement `descriptors()`, `outputPorts()` and
-`execute()` as plain functions and export them as `node`.
-|`jco componentize my-plugin/guest.js --wit crates/plugin-sdk/wit --world-name plugin --disable all -o plugin.wasm`.
-Requires Node.js and `@bytecodealliance/jco`.
-
-|Python
-|`just plugin-new python my-plugin` copies `examples/plugins/python`
-(`guest.py` + `manifest.toml`). Implement a class decorated with `@node.guest`.
-|`componentize-py -d crates/plugin-sdk/wit -w plugin componentize -p my-plugin --stub-wasi guest -o plugin.wasm`.
-Requires `componentize-py`. The WASI stub also removes fresh system randomness, so use it
-for deterministic transforms, not for generating secrets.
-|===
-
-The host links no WASI services. The Rust target avoids WASI imports; the JavaScript
-and Python build commands use `--disable all` and `--stub-wasi` respectively.
-Test the component before packaging with `wormation-server plugin test plugin.wasm --items items.json`.
-Pass `--config config.json` for node settings and `--kind <kind>` if the component exports multiple nodes.
-The local test feeds items into `main` and runs without HTTP grants or credentials.
-
-[#runtime-plugin-forms]
-== Configure a node without rebuilding the editor
-
-The plugin's `descriptors` export returns a JSON string in `config-schema`.
-The server exposes it through `ListNodeTypes`. The editor renders known field
-types. For example, the following schema shows a prefix only in Custom mode:
-
-[source,json]
-----
-{"fields":[
-  {"name":"mode","label":"Greeting mode","type":"select","default":"standard",
-   "options":[{"value":"standard","label":"Standard"},{"value":"custom","label":"Custom"}]},
-  {"name":"prefix","label":"Custom prefix","type":"string","showIf":{"mode":["custom"]}},
-  {"name":"uppercase","label":"Uppercase","type":"boolean","default":false}
-]}
-----
-
-Open or reload the editor after enabling the tenant version. Directory components
-require restarting the server and workers. A boolean renders as a switch.
-`keyValue` lets users add name/value rows. Hiding a field does not guarantee its
-value is erased: ignore inactive values and validate active ones in `execute`.
-The WIT interface has no callback for edit events, fetching choices or rendering
-arbitrary controls. `output-ports` changes connections, not the form.
-See https://github.com/wormation/wormation/tree/main/examples/plugins/format-greeting[Format greeting]
-for the compiled browser/worker probe, or the three standalone developer examples
-(https://github.com/wormation/plugin-hello-rust[Rust],
-https://github.com/wormation/plugin-hello-javascript[JavaScript],
-https://github.com/wormation/plugin-hello-python[Python]) for complete
-projects combining `select`, conditional `string`, `text`, `number`, `boolean`,
-`keyValue`, and dynamic output ports.
-
-[#write-a-component-in-rust]
-== Write a component in Rust
-
-This section details the Rust guest API; <<choose-a-language>> compares the three guest
-languages and their build commands. Use the `guest` feature of `wormation-plugin-sdk`
-to generate Rust bindings.
-Build a `cdylib` using `wasm32-unknown-unknown`, then run `wasm-tools component new`
-on the output. See xref:plugin-tutorial.adoc[the tutorial] for a complete crate, or
-`examples/plugins/hello` for an example with config-dependent ports. Choose a unique,
-namespaced kind such as `acme.format`. The `core`, `trigger`, `ai`, `vector`, `tenantpkg`,
-and `integration` namespaces are reserved. The directory loader logs and skips
-components it cannot register, including ones with duplicate kinds.
-
-The descriptor's `icon` is shown in the palette and on the canvas. It can be a
-https://lucide.dev[Lucide] icon name in kebab-case that the Admin UI registers, such as
-`globe`, `code` or `message-square`, or a Wormation brand glyph such as `brand:slack`.
-The registered names are listed in `admin-ui/src/lib/icons.ts`, and the brand glyphs in
-`admin-ui/src/lib/brand-icons/svg/`. Any other name is shown as a box. A tenant package
-can also ship its own SVG icons and select one with `plugin:<name>`; see <<plugin-icons>>.
-Directory plugins have no manifest, so `plugin:` names show a box there.
+Start with xref:marketplace:index.adoc[installation] or xref:development:sdk.adoc[development].
 
 [#limits-and-capabilities]
 == Limits and capabilities
 
-The host provides logging and an optional HTTP function. It links no WASI services,
-so guests have no direct filesystem, process, network, or credential access.
-Metadata calls have a separate, smaller time and fuel budget and cannot make
-HTTP requests. Every execution gets a fresh instance; a trap fails the node.
-
-[%header,cols="2,1"]
-|===
-| Setting | Default
-| `WORMATION_PLUGIN_TIMEOUT_MS` | 30000 ms
-| `WORMATION_PLUGIN_MAX_MEMORY_MB` | 128 MiB
-| `WORMATION_PLUGIN_MAX_OUTPUT_MB` | 32 MiB
-|===
-
-These are the default host limits. The environment settings in the table override
-them for directory plugins and the *Code* node; tenant packages use the defaults.
-The worker's ordinary node output limit also applies.
-For directory plugins and the *Code* node, `WORMATION_PLUGIN_CACHE_CONFIG` can point
-at a Wasmtime disk cache configuration.
-
-For directory plugins and the *Code* node, grant HTTP access with
-`WORMATION_PLUGIN_HTTP_ALLOW`, a comma-separated list of `kind=host` entries
-such as `acme.lookup=api.example.com`. The worker respects
-`WORMATION_HTTP_DENY_PRIVATE_NETWORKS`.
-
-For a tenant package, request exact hostnames in the <<plugin-manifest,manifest>>
-and have a tenant administrator approve them before running the node.
-Private networks are always blocked for tenant packages. If the manifest requests
-`http_credential` and the administrator approves it, the node can select a saved
-xref:credentials.adoc[HTTP credential]. The host applies it only on its exact allowed
-origin and redacts reflected secret values from text responses before returning them
-to the component. To see this end to end, install any of the three Hello World
-example repositories (https://github.com/wormation/plugin-hello-rust[Rust],
-https://github.com/wormation/plugin-hello-javascript[JavaScript], or
-https://github.com/wormation/plugin-hello-python[Python]), approve
-`postman-echo.com` and *HTTP credential* under *Manage capabilities*, attach
-a dummy HTTP credential for `https://postman-echo.com`, and enable *Send to
-Postman Echo*.
-
-An unlisted host is denied. The fetcher does not follow redirects or use environment
-proxies. Each call limits the request body and response body to 2 MiB each.
-
-[#plugin-manifest]
-== The plugin manifest
-
-A tenant plugin package is a `.wormation-plugin` file: a JSON bundle containing a
-manifest and the Base64-encoded component. The Admin UI and `plugin test` still
-accept existing `.rmplugin` bundles. `plugin pack` accepts the source manifest as
-TOML or JSON. The manifest declares what the component is and what it wants to reach:
-
-[cols="1,1,3",options="header"]
-|===
-|Field |Required |Meaning
-
-|`id`
-|yes
-|Package identifier, up to 64 characters of letters, digits, `-` and `_`.
-
-|`version`
-|yes
-|Semantic version such as `1.0.0` (required by the format, max 64 characters).
-
-|`kinds`
-|yes
-|1 to 64 node kinds the component exports, each up to 100 characters. Use a unique
-namespace such as `acme.format`; see <<write-a-component-in-rust>> for reserved namespaces.
-
-|`hosts`
-|no
-|Up to 32 exact HTTPS host names (no wildcards, paths or ports) the plugin's
-`http-fetch` calls may reach, for example `["api.example.com"]`. Empty means no network
-access. A tenant administrator approves hosts under *Manage capabilities*.
-
-|`tenant_hosts`
-|no
-|Set to `true` when the destination depends on the installation, for example a
-self-hosted shop. A tenant administrator can then approve exact host names that are
-not in `hosts` (up to 32 in total). See <<tenant-hosts>>. Defaults to `false`.
-
-|`hosts_from_credentials`
-|no
-|Set to `true` to let each credential of a type without `origin` point to any public
-HTTPS origin. The plugin may then call the origin of the credential selected on the
-node. No host list is needed. See <<hosts-from-credentials>>. Defaults to `false`.
-
-|`http_credential`
-|no
-|Set to `true` to request use of a saved HTTP credential. Requires at least one requested
-host or `tenant_hosts = true`. Defaults to `false`.
-
-|`credential_types`, `credential_bindings`
-|no
-|Define service-specific credentials and the node kinds that use them.
-See <<plugin-credentials>>. Mutually exclusive with `http_credential = true`.
-
-|`icon`
-|no
-|Package icon on the *Plugins* page: a built-in icon name such as `server-cog`, a brand
-glyph such as `brand:github`, or `plugin:<name>` for one of `icons`. See <<plugin-icons>>.
-
-|`icons`
-|no
-|Up to 8 SVG icons by kebab-case name (at most 32 characters). In `manifest.toml` a value
-is a path relative to the manifest; `plugin pack` validates the file and embeds it.
-See <<plugin-icons>>.
-
-|`signature`
-|no
-|Hex Ed25519 signature over the manifest and component digest, added by
-`plugin pack --signing-key <seed-file>`. Required when the server sets
-`WORMATION_PLUGIN_SIGNING_KEY`.
-|===
-
-Limits: the manifest is at most 96 KiB including icons, the component 1 byte to 24 MiB, and a tenant can
-store up to 16 plugin versions. Uploading the same package ID and version again is
-rejected.
-
-[#plugin-icons]
-=== Package and node icons
-
-A package can ship up to eight SVG icons. Use one as the package icon and choose an
-icon per node: either one of the package's icons or a built-in icon.
-
-[source,toml]
-----
-id = "vash"
-version = "1.1.0"
-kinds = ["vash.app", "vash.request"]
-icon = "plugin:vash"          # package icon
-
-[icons]
-vash = "assets/vash.svg"      # relative to manifest.toml
-----
-
-In the component's descriptors, set `icon` to `plugin:vash` to use the package icon for a
-node, or to a built-in name such as `globe`. Packing and installation fail if a `plugin:`
-name is not declared under `[icons]`. The editor shows the icon in the palette, on the
-canvas and in the node panel; older clients show a generic package icon instead.
-
-Icons are part of the signed manifest, so a pinned node keeps the icon of its version.
-`plugin pack` reads each file, checks it and embeds a normalized copy in the bundle.
-Bundles always carry the SVG markup, never a path.
-
-Icons must be plain vector drawings. The server parses each icon without DTD support
-and keeps only an allowlist:
-
-* a root `<svg>` element in the SVG namespace with a `viewBox`;
-* the shapes `g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline` and `polygon`;
-* geometry attributes and the presentation attributes `fill`, `stroke`, `stroke-width`,
-  `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `stroke-dasharray`,
-  `stroke-dashoffset`, `fill-rule`, `clip-rule`, `opacity`, `fill-opacity`,
-  `stroke-opacity` and `transform`;
-* colours `none`, `currentColor` or hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`).
-
-`title`, `desc`, `metadata`, IDs, classes, ARIA attributes and editor metadata (for
-example Inkscape namespaces) are removed. Anything else, such as `script`, `style`
-elements or attributes, `image`, `use`, `defs`, gradients, `text`, event handlers or
-`url(…)` values, rejects the package. Each icon may have at most 8 KiB of markup,
-256 elements and eight nested groups.
-
-Brand colours are kept. Use `currentColor` for strokes and fills that should follow the
-light or dark theme like the built-in icons, for example a Lucide-style 24 × 24 glyph with
-`fill="none" stroke="currentColor" stroke-width="2"`.
-
-`icon` and `[icons]` need Wormation v0.20.0 or later on the packer, servers and workers.
-Older versions reject manifests that declare them.
-
-[#plugin-credentials]
-== Plugin-defined credentials
-
-For a working example, follow xref:plugin-credentials.adoc[Add authentication to a plugin].
-
-[cols="1,2",options="header"]
-|===
-|Use case |Manifest choice
-|Offline transform |Leave `hosts` empty and omit credential declarations.
-|Public API |Request the exact host in `hosts` without a credential.
-|Optional generic HTTP credential for every kind |Set `http_credential = true` and request the host.
-|Service-specific form, required selection or access for only some kinds
-|Declare `credential_types` and `credential_bindings` and request the host.
-Leave `http_credential` false or omit it.
-|Independent plugins that use one saved account
-|Define the types and destinations in a <<shared-provider,shared provider>>.
-Each consumer declares `requires_provider` and its own `credential_bindings`.
-|===
-
-Starting with v0.17.0, a tenant package can request one credential selection per
-node kind; from v0.22.0 that selection may be of one of several bound types (see
-<<connection-credentials>>). Directory plugins cannot request saved credentials.
-The host adds the picker and applies authentication to `http-fetch` without
-passing the secret or selection to the component. Keep `credential` out of
-the guest form. Credential declarations require no additional WIT imports.
-
-[source,toml]
-----
-id = "acme"
-version = "1.0.0"
-kinds = ["acme.contacts", "acme.orders", "acme.format"]
-hosts = ["api.acme.example"]
-
-[[credential_types]]
-id = "account"
-label = "Acme API"
-origin = "https://api.acme.example"
-fields = [{ name = "api_key", label = "Access token", secret = true }]
-auth = { kind = "bearer", token = "api_key" }
-test_path = "/v1/me"
-
-[[credential_bindings]]
-type = "account"
-kinds = ["acme.contacts", "acme.orders"]
-required = true
-----
-
-Only the two bound kinds get this picker. Set `required = false` to allow a
-node with no selection to run anonymously. A stale selection is an error.
-Do not set the authentication header in guest code. All authenticated calls
-must use the exact approved origin. Redirects and private networks are blocked.
-
-Declare up to 16 types. Each needs at least one binding. Use a unique local ID
-and field names of up to 32 lowercase letters, digits or underscores starting
-with a letter. Labels have a maximum of 80 characters. Declare every field the
-strategy references, with matching secrecy; those fields are required. Only
-strategy fields may be secret; see <<connection-credentials>> for additional
-public fields:
-
-* `auth = { kind = "bearer", token = "api_key" }` uses a secret `api_key`.
-* `auth = { kind = "header", name = "X-Api-Key", value = "api_key" }`
-uses a secret `api_key` and a fixed non-routing `X-` header.
-* `auth = { kind = "basic", username = "user", password = "password" }`
-uses a public `user` and secret `password`.
-* `auth = { kind = "oauth2_client_credentials", client_id = "client_id",
-client_secret = "client_secret", token_url = "https://auth.example.com/token",
-scope = "read" }` uses a public `client_id` and secret `client_secret`. See
-<<connection-credentials>>.
-
-For example, replace the `fields` and `auth` lines inside `[[credential_types]]`
-with the following pair for Basic authentication:
-
-[source,toml]
-----
-fields = [
-  { name = "user", label = "Username", secret = false },
-  { name = "password", label = "Password", secret = true }
-]
-auth = { kind = "basic", username = "user", password = "password" }
-----
-
-[#connection-credentials]
-=== Connection credentials
-
-A credential can describe a whole connection to a service, like a connection
-profile in a CLI: the destination, connection settings and the authentication.
-A node then only selects the connection. This needs Wormation v0.22.0 or later.
-
-[source,toml]
-----
-id = "shop"
-version = "2.0.0"
-kinds = ["shop.api"]
-hosts = ["ims.example.com"]          # token URL host
-hosts_from_credentials = true        # each credential stores its Service URL
-
-[[credential_types]]
-id = "connection"
-label = "Shop connection"
-expose = true
-test_path = "/rest/V1/store/storeViews"
-fields = [
-  { name = "client_id", label = "Client ID", secret = false },
-  { name = "client_secret", label = "Client secret", secret = true },
-  { name = "platform", label = "Platform", secret = false, default = "paas", options = [
-      { value = "paas", label = "Self-hosted" },
-      { value = "saas", label = "Cloud service" } ] },
-  { name = "store_code", label = "Store code", secret = false, required = false },
-]
-auth = { kind = "oauth2_client_credentials", client_id = "client_id",
-         client_secret = "client_secret",
-         token_url = "https://ims.example.com/token/v3", scope = "commerce" }
-
-[[credential_bindings]]
-type = "connection"
-kinds = ["shop.api"]
-----
-
-*Connection fields.* Besides the fields its strategy uses, a type may declare
-up to eight public fields. `required` defaults to `true`; `default` prefills new
-credentials; `options` (1 to 32 `value`/`label` pairs) turns the field into a
-select, and the stored value must be one of them. Values are at most 1 KiB.
-Connection fields cannot be secret.
-
-*Help texts.* Every field may have a `description` (shown below the input) and a
-`placeholder`. For a type without `origin`, `service_url = { label = "…",
-description = "…", placeholder = "…" }` renames and explains the *Service URL*
-field, for example to tell users which part of a vendor's endpoint to copy.
-Descriptions are at most 300 characters. Add `path = true` to accept a base path
-after the host, such as a tenant or a subdirectory (`https://api.example.com/t1`):
-segments of letters, digits and `-._~`, no query or fragment. Authentication still
-applies to the whole origin; the guest receives the full address as `url`.
-
-*Connection data for the guest.* With `expose = true`, a node with a selected
-credential of this type receives its public data in the config, in place of the
-host-owned selection:
-
-[source,json]
-----
-{"credential": {"type": "connection", "origin": "https://shop.example.com",
-                "url": "https://shop.example.com",
-                "fields": {"client_id": "…", "platform": "paas", "store_code": "default"}}}
-----
-
-`type` is the local ID of the selected credential type, `origin` the fixed
-`origin` or the credential's *Service URL*. Secrets, tokens,
-the credential ID and its name are never passed. Without `expose` the guest sees
-no `credential` key, as before. Guests build request URLs from `origin`; the host
-still applies authentication only there.
-
-*OAuth 2 client credentials.* The worker exchanges the client ID and secret at
-the publisher's fixed `token_url`, keeps the access token sealed on the credential,
-refreshes it before it expires and sends it as a Bearer token on the credential's
-origin. The token URL must be HTTPS on a host listed in `hosts`; the administrator
-approves that host together with the type, and the worker contacts the token URL
-only while an enabled version may use the credential. Connection tests obtain a
-token and then probe `test_path`. Tokens never reach the guest.
-
-*Several connection types per node.* Bind a kind to more than one type, with one
-`[[credential_bindings]]` entry per type and the same `required` flag, to offer
-for example a token connection and an OAuth connection on one node. The picker
-lists credentials of every bound type, and the guest tells them apart by
-`config.credential.type`.
-
-Changing fields, options, `required`, `expose` or the strategy creates a new
-compatibility fingerprint for <<reuse-credentials>>; labels and defaults don't.
-
-[#configurable-destinations]
-=== Destinations that depend on the installation
-
-A plugin for self-hosted software, such as a shop system, cannot name its
-destination when it is published. Two manifest options solve this; a package can
-set either or both:
-
-[cols="1,2,2",options="header"]
-|===
-|Option |Where the destination comes from |Use it when
-
-|`hosts_from_credentials = true`
-|Each credential stores a *Service URL*, which can be any public HTTPS origin.
-On each run the plugin may call the URL of the credential selected on the node.
-|Every request goes to the service the credential belongs to, for example one
-shop per credential. Nothing to approve per host.
-
-|`tenant_hosts = true`
-|The administrator lists exact host names under *Manage capabilities*. The plugin
-may call all of them, with or without a credential.
-|The plugin needs fixed, known hosts besides or instead of a credential, or the
-administrator wants to restrict credentials to a list of hosts.
-|===
-
-Both options need a credential type without `origin` for credential-supplied
-URLs. A credential type with a fixed `origin` still requires that exact host in
-`hosts`. `origin` is reserved as a credential field name.
-
-[#hosts-from-credentials]
-==== Destinations from credentials
-
-[source,toml]
-----
-id = "shop"
-version = "1.0.0"
-kinds = ["shop.api"]
-hosts_from_credentials = true
-
-[[credential_types]]
-id = "token"
-label = "Shop access token"
-fields = [{ name = "token", label = "Access token", secret = true }]
-auth = { kind = "bearer", token = "token" }
-test_path = "/rest/V1/store/storeViews"
-
-[[credential_bindings]]
-type = "token"
-kinds = ["shop.api"]
-----
-
-The administrator approves the credential type under *Manage capabilities*; no
-host list is involved. Users then create one credential per service, for example
-*Service URL* `https://shop-a.example.com` and its token, and select it on the
-node. During that run the plugin may call `shop-a.example.com` in addition to any
-approved hosts, and the worker applies the token only there. The plugin cannot
-reach the URLs of other credentials or any other server, so it cannot send the
-items it processes elsewhere.
-
-The *Service URL* must be an `https://` origin without port, path, query or user
-information. Private networks stay blocked when a request is sent, and redirects
-are not followed. To move a credential to another service, create a new one.
-Without a selected credential, for example on an optional binding, the plugin can
-reach only approved hosts.
-
-[#tenant-hosts]
-==== Hosts approved by the administrator
-
-Replace `hosts_from_credentials = true` with `tenant_hosts = true` in the example
-above. Under *Manage capabilities* the administrator adds the exact host names the
-plugin may call, such as `shop.example.com`, then approves the credential type.
-Each *Service URL* must be on one of the approved hosts. The worker checks it
-against the current approval on every use: removing a host blocks credentials that
-point to it. `tenant_hosts` also works with `http_credential`, for example for
-OAuth 2 client credentials, whose origin is part of the generic HTTP credential.
-
-`tenant_hosts` needs Wormation v0.18.0 or later, `hosts_from_credentials`
-v0.19.0 or later, on the packer, servers and workers.
-
-The optional `test_path` is an absolute path on that origin without a query,
-fragment, escapes or traversal. The worker performs a GET only when requested.
-Use a read-only endpoint. Test with dummy values in a test tenant. For example,
-build `examples/plugins/hello` with `--features contract-fixture`, package it
-with `manifest-credential.toml`, approve the host and type, and test with
-`dummy-token` only. Postman Echo is a public service that reflects requests.
-Offline `plugin test` has no credentials.
-
-Upgrade all server replicas and workers together before installing a package
-using these keys. Activation checks for a live worker and compatible capability
-reports from every live worker. Do not start older processes against active
-versions. Drain dependent runs and disable the versions before downgrading.
-
-[#reuse-credentials]
-=== Reuse credentials on upgrade
-
-Credential sharing requires Wormation v0.21.0 or later on all servers,
-workers and the Admin UI. Existing plugin manifests need no changes.
-
-Under *Installed*, each version shows how many nodes use it and in how many
-flows. These are configuration counts, not executions. The same node ID in
-the draft and published revision of one flow counts once per version. If you
-switch only the draft, both the old and new versions still show usage.
-
-The *Credentials* row shows how many accounts are selected
-in current drafts or published flows for this exact plugin version. Multiple
-nodes in one flow count once per account. The separate available count includes
-approved plugin accounts with no flows. Up to five names appear, most used
-first. Select one to inspect its flows. *Shared* means several enabled versions
-have access. Revoked accounts still selected by flows show as *Unavailable*.
-
-Install the new version and open *Manage capabilities*. Check its digest,
-signing identity, destinations and affected nodes. Approve the host (when
-required) and type, then select individual accounts under *Reuse existing
-credentials*. Confirm trust for unsigned versions. Uploading alone grants
-no access. All live workers must support credential reuse.
-
-Reuse requires the same tenant, package (or shared provider pin), signing identity, local type ID,
-field names and secrecy, authentication mapping, destination policy and test
-path. Labels, field order and unrelated types may change. Legacy installations
-without a recorded verification key cannot establish a match to a signed
-release. Create a separate credential if the contracts do not match.
-
-Reload the editor. On a credential-bound node choose *Switch draft to*
-for the target release. Review and test before publishing. Retain the previous
-version for pinned runs. A reinstall needs fresh links.
-
-Uncheck an account and save capabilities to revoke its link. A disabled
-version cannot use links, but disabling alone does not remove them.
-For automation, MCP `list_plugin_credentials` returns up to 50 candidates
-and a cursor. Pass the installation ID and reviewed revisions to
-`review_plugin_credentials` (up to 100 changes). Both require admin and
-credential read scopes. MCP cannot expand the target's capabilities.
-
-[#shared-provider]
-=== Share credentials between independent packages
-
-Use Wormation v0.23.0 or later for the packer, servers, workers and Admin UI.
-See xref:credentials.adoc#embedded-and-shared[Embedded or shared?] to compare
-account ownership, rotation and the effect of revoking individual grants.
-
-The provider pin answers *which credential definitions does this plugin use?*
-The tenant grant answers *which saved accounts may this installation use?*
-Matching the pin is necessary but does not grant access.
-
-.What the packer includes and what the administrator grants
-[mermaid]
-----
-flowchart TD
-  P["Provider manifest: fields, authentication, destinations"] --> Pack["plugin pack"]
-  C["Consumer manifest: provider pin and node bindings"] --> Pack
-  Wasm["Consumer component"] --> Pack
-  Pack --> Bundle["Consumer bundle with pinned definitions"]
-  Bundle --> Install["Install alongside the matching provider"]
-  Install --> Review{"Grant access to this account?"}
-  Review -->|No| Blocked["Account unavailable to this installation"]
-  Review -->|Yes| Linked["Account selectable on approved nodes"]
-----
-
-A data-only provider declares `credential_provider = true`, `kinds = []`,
-one or more `credential_types` entries and their destination policy.
-It has no component, bindings, dependencies or runtime grants.
-For example, `provider.toml`:
-
-[source,toml]
-----
-id = "shop-accounts"
-version = "1.0.0"
-credential_provider = true
-kinds = []
-hosts_from_credentials = true
-
-[[credential_types]]
-id = "account"
-label = "Shop account"
-fields = [{ name = "token", label = "Access token", secret = true }]
-auth = { kind = "bearer", token = "token" }
-----
-
-Each consumer declares one provider and binds every imported type to its own
-exports. Leave the types and destination policy to the provider.
-
-[source,toml]
-----
-id = "orders"
-version = "1.0.0"
-kinds = ["orders.list"]
-requires_provider = "shop-accounts@1.0.0"
-
-[[credential_bindings]]
-type = "account"
-kinds = ["orders.list"]
-required = true
-----
-
-[source,shell]
-----
-wormation-server plugin pack --manifest provider.toml --output accounts.wormation-plugin
-wormation-server plugin pack --manifest orders.toml --component orders.wasm \
-  --provider-manifest provider.toml --output orders.wormation-plugin
-----
-
-The packer prints `id@version#sha256`. Use the full value in `requires_provider`
-to check the pin at build time too. The consumer bundle includes the exact
-pin and a snapshot of the definitions and host policy covered by its signature.
-Installation recomputes the digest. Use the same signing key for the provider
-and consumers. Changing any definition or destination policy requires a new
-provider release and updated consumer pins. Links do not cross pins.
-
-Install the provider first. Under *Manage credential types*, approve the
-destinations (including any OAuth token host) and types, then select
-*Save approvals*. This uses `SetPluginActivation` with `enabled=false`,
-`hosts` and `approved_types`; enabling a data-only package is rejected.
-Create accounts under *Credentials → New credential → Credential providers*.
-The host stores values in the tenant credential store. You can create, edit
-and, when the type declares a test path, test accounts without any consumer.
-
-Install consumers in the same tenant. Each package counts toward the tenant
-limit. Development links cannot use these bundles. Review the source provider
-and follow <<reuse-credentials>> on *each* consumer. An installed dependency
-alone never grants access. Removing a consumer leaves provider accounts intact.
-Withdrawing a provider approval suspends affected accounts; restoring it resumes
-unrevoked links. Provider removal is blocked while an installed consumer or
-retained credential references it. Accounts previously created on a consumer
-keep their original ownership and approvals.
-
-=== Remove an unused version
-
-Choose the trash icon on the exact version to inspect drafts, publications,
-package releases, unfinished runs, consumers and saved credentials.
-Even with *No linked nodes*, an unused account can block removal.
-Choose *Review credential* to check its flow usage in a new tab.
-Viewing account names requires both administrator and credential read access.
-
-To keep an embedded account, choose *Manage capabilities* on a compatible
-release. Approve its type and destination, select the account under
-*Reuse existing credentials*, then save or enable the release.
-All live workers must support reuse. Sharing a provider account does not
-transfer ownership: retire dependent consumers and review the accounts first.
-Choose *Check again* after resolving blockers, then explicitly choose *Remove*.
-A failed check leaves grants intact.
-
-If historical revisions or finished runs still refer to the version,
-review the warning before confirming. Their snapshots remain. Restoring
-or retrying them requires reinstalling the same version and component
-digest and approving access again.
+xref:marketplace:plugins.adoc#limits-and-capabilities[Open the guide →]
 
 [#install-a-plugin-for-one-tenant]
 == Install a plugin for one tenant
 
-Produce a `.wormation-plugin` bundle from the component and a manifest. This example starts with
-no network or credential access (see <<plugin-manifest>> for every field):
+xref:marketplace:plugins.adoc#install-a-plugin-for-one-tenant[Open the guide →]
 
-[source,toml]
-----
-id = "hello"
-version = "1.0.0"
-kinds = ["example.hello"]
-hosts = []
-http_credential = false
-----
+[#use-the-agent-skill]
+== Use the agent skill
 
-[source,bash]
-----
-wormation-server plugin pack --manifest manifest.toml --component hello.wasm --output hello.wormation-plugin
-wormation-server plugin test hello.wormation-plugin --items items.json
-----
+xref:development:sdk.adoc#use-the-agent-skill[Open the guide →]
 
-As a tenant administrator, open *Admin settings* → *Plugins* from the account menu
-and select *Upload package*. Choose the `hello.wormation-plugin` bundle; uploading the raw
-`hello.wasm` component causes a JSON parsing error. Open *Manage capabilities* on
-the installed version, approve the requested hosts and any credential access the node
-needs, then select *Enable*. For a walkthrough with sample inputs and expected
-outputs, see xref:plugin-tutorial.adoc[].
+[#choose-a-language]
+== Choose a language
 
-A saved flow refers to the package version and the component digest. To upgrade,
-install and enable the new version, then replace the node in the draft and reconnect
-it. Enabling another version does not change saved flows. Disabling a version stops
-new use of that version, including by flows that still refer to it.
+xref:development:sdk.adoc#choose-a-language[Open the guide →]
 
-An operator can require Ed25519 signatures by setting `WORMATION_PLUGIN_SIGNING_KEY`
-to a hex public key on the server. Authors can add `--signing-key <seed-file>` to
-`plugin pack`. The signature covers the manifest and component digest. The server
-rejects unsigned bundles when a trusted key is configured.
+[#runtime-plugin-forms]
+== Runtime plugin forms
+
+xref:development:sdk.adoc#runtime-plugin-forms[Open the guide →]
+
+[#write-a-component-in-rust]
+== Write a component in rust
+
+xref:development:sdk.adoc#write-a-component-in-rust[Open the guide →]
+
+[#javascript-and-python-templates]
+== Javascript and python templates
+
+xref:development:sdk.adoc#javascript-and-python-templates[Open the guide →]
+
+[#build-and-run-the-example]
+== Build and run the example
+
+xref:development:local-links.adoc#build-and-run-the-example[Open the guide →]
+
+[#plugin-manifest]
+== Plugin manifest
+
+xref:development:manifest.adoc#plugin-manifest[Open the guide →]
+
+[#plugin-icons]
+== Plugin icons
+
+xref:development:manifest.adoc#plugin-icons[Open the guide →]
+
+[#plugin-credentials]
+== Plugin credentials
+
+xref:development:plugin-auth.adoc#plugin-credentials[Open the guide →]
+
+[#connection-credentials]
+== Connection credentials
+
+xref:development:plugin-auth.adoc#connection-credentials[Open the guide →]
+
+[#configurable-destinations]
+== Configurable destinations
+
+xref:development:plugin-auth.adoc#configurable-destinations[Open the guide →]
+
+[#hosts-from-credentials]
+== Hosts from credentials
+
+xref:development:plugin-auth.adoc#hosts-from-credentials[Open the guide →]
+
+[#tenant-hosts]
+== Tenant hosts
+
+xref:development:plugin-auth.adoc#tenant-hosts[Open the guide →]
+
+[#reuse-credentials]
+== Reuse credentials
+
+xref:development:plugin-auth.adoc#reuse-credentials[Open the guide →]
+
+[#shared-provider]
+== Shared provider
+
+xref:development:plugin-auth.adoc#shared-provider[Open the guide →]
 
 [#code-node]
 == Code node
 
-*Code* runs JavaScript inside a dedicated WebAssembly component using Boa. It inherits
-the host's time, fuel, memory, and output limits. Docker images include the component.
-For local development, install the `wasm32-wasip2` Rust target, run `just plugin-code`,
-and set `WORMATION_CODE_COMPONENT=target/code.wasm` on both the server and worker.
+xref:nodes:code.adoc#code-node[Open the guide →]
 
-* *All items*: use `items` and return an array of objects.
-* *Each item*: use `$json` and `$index` and return an object for each input item.
+[#_marketplace_and_private_sources]
+== Marketplace and private sources
 
-[source,javascript]
-----
-return items.map(item => ({ ...item, total: item.quantity * item.price }));
-----
+xref:marketplace:plugins.adoc#_marketplace_and_private_sources[Open the guide →]
 
-JavaScript has no Node.js package loader, filesystem, or process environment. Its
-`fetch(url)` helper makes a synchronous GET through the same HTTP host function
-and returns `{ status, body }`. Grant hosts with entries such as
-`WORMATION_PLUGIN_HTTP_ALLOW=core.code=api.example.com`.
-Use `expr(name, ...args)` to call a function from the xref:expressions.adoc[expression library].
+[#_kinds_of_plugins]
+== Kinds of plugins
 
-[#javascript-and-python-templates]
-== Start from a JavaScript or Python template
+xref:marketplace:plugins.adoc#_kinds_of_plugins[Open the guide →]
 
-`just plugin-new javascript <directory>` and `just plugin-new python <directory>`
-copy the corresponding guest and manifest from `examples/plugins/` into a new directory.
-Edit the package ID, version, and node kind in the manifest before building.
-Update the guest descriptor and the manifest together so they list the same kind.
-<<choose-a-language>> has the build and local test commands.
-Follow xref:plugin-tutorial.adoc[the tutorial] from the packaging step onward once your
-component passes the local test.
+[#_observe_a_plugin]
+== Observe a plugin
+
+xref:marketplace:plugins.adoc#_observe_a_plugin[Open the guide →]
+
+[#_remove_an_unused_version]
+== Remove an unused version
+
+xref:marketplace:plugins.adoc#_remove_an_unused_version[Open the guide →]
+
+[#credential_types]
+== Credential types
+
+xref:development:plugin-auth.adoc#credential_types[Open the guide →]
+
+[#credential_bindings]
+== Credential bindings
+
+xref:development:plugin-auth.adoc#credential_bindings[Open the guide →]
+
+[#_build_and_run_the_example]
+== Build and run the example
+
+xref:development:sdk.adoc#_build_and_run_the_example[Open the guide →]

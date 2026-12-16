@@ -1,4 +1,5 @@
 = Flow packages and Library
+:page-aliases: ROOT:flow-packages.adoc
 
 Use *Library* to share a set of related flows as one package. A release contains
 the member flows, their folder tree, and the entry points that other flows can call.
@@ -26,7 +27,7 @@ also appears in search results when one of its older installed titles matches.
 . Choose *New entry point*. Give it a stable key and choose a member's *Sub-flow*
   trigger, then a result node and port reachable from that trigger. The trigger
   provides the input fields. Use *Output fields* to describe the fields the result
-  returns. Both use the same rules as xref:subflows.adoc[Sub-flow input].
+  returns. Both use the same rules as xref:development:subflows.adoc[Sub-flow input].
 . Under *Required environment variables*, select each variable your flows use in
   `$vars` expressions. You can also declare a name whose value will be configured
   later. Set its value in the environment you use for the test or release.
@@ -108,7 +109,7 @@ the release atomically, without starting runs or registering triggers. Reimporti
 identical content preserves the existing bindings. A different file cannot replace
 the same release version.
 
-Draft bundles, xref:versioning.adoc#_published_fleet[published flow exports], and Git sync
+Draft bundles, xref:development:versioning.adoc#_published_fleet[published flow exports], and Git sync
 keep package references in the caller's graph. When restoring callers into an empty tenant, install the package releases
 first, then import the caller flows. Use the package export to transfer member flows
 and their folders. A full database backup includes installed packages and local bindings.

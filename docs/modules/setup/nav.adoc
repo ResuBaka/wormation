@@ -1,0 +1,11 @@
+* Setup
+** xref:index.adoc[Setup overview]
+** xref:install-docker.adoc[]
+** xref:team-access.adoc[]
+** xref:credentials.adoc[]
+** xref:security.adoc[]
+** xref:wormationctl.adoc[]
+** xref:deployment.adoc[]
+** xref:queue-backends.adoc[]
+** xref:backup-restore.adoc[]
+** xref:licenses.adoc[]

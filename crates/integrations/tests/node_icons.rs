@@ -38,6 +38,12 @@ async fn icon_manifest_is_current() {
     .unwrap();
     wormation_integrations::register(&mut registry, pool, ssh_commands, &Default::default());
 
+    if let Some(path) = std::env::var_os("WORMATION_DOCS_INVENTORY") {
+        let mut descriptors = registry.descriptors();
+        descriptors.sort_by(|a, b| a.kind.cmp(&b.kind));
+        std::fs::write(path, serde_json::to_string(&descriptors).unwrap()).unwrap();
+    }
+
     let mut nodes: Vec<Value> = registry
         .descriptors()
         .into_iter()

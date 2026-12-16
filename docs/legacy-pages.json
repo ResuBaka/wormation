@@ -1,0 +1,459 @@
+{
+  "ai-agents": {
+    "page": "ai/ai-agents",
+    "fragments": [
+      "_claude_code_cli",
+      "_claude_desktop",
+      "_connect_a_client",
+      "_create_an_api_token",
+      "_google_antigravity",
+      "_opencode",
+      "_other_mcp_capable_editors",
+      "_stdio_only_clients",
+      "_vibe_mistral_vibe_cli",
+      "_work_with_flows_and_runs"
+    ]
+  },
+  "ai-nodes": {
+    "page": "ai/ai-nodes",
+    "fragments": [
+      "_ai_agent_tools",
+      "_call_an_external_agent_from_a_workflow",
+      "_check_text_before_a_model_call",
+      "_connect_directly_to_gemini_deepseek_or_mistral",
+      "_discover_and_pin_an_mcp_tool",
+      "_http_request_and_reply_contract",
+      "_ingest_documents_and_retrieve_excerpts",
+      "_reusable_skills",
+      "_structured_ai_agent_results",
+      "_trace_usage_and_memory",
+      "_vector_store"
+    ]
+  },
+  "architecture": {
+    "page": "architecture/software/architecture",
+    "fragments": [
+      "_flows",
+      "_nodes",
+      "_the_grpc_api"
+    ]
+  },
+  "backup-restore": {
+    "page": "setup/backup-restore",
+    "fragments": [
+      "_restore_in_isolation",
+      "_resume_production",
+      "_take_a_backup"
+    ]
+  },
+  "credentials": {
+    "page": "setup/credentials",
+    "fragments": [
+      "_configure_keys",
+      "_connect_openbao_or_hashicorp_vault",
+      "_edit_and_test_plugin_credentials",
+      "_find_credentials_and_their_flows",
+      "_forge_api_credentials",
+      "_oauth_2",
+      "_operator_managed_deployment_aliases",
+      "_plugin_credentials",
+      "_recover_a_credential_saved_under_another_key",
+      "_set_up_a_shared_account",
+      "_switch_from_embedded_to_shared_credentials",
+      "_use_an_ai_gateway_credential",
+      "_use_an_external_secret_manager",
+      "_use_an_http_credential",
+      "embedded-and-shared",
+      "rotate-keys"
+    ]
+  },
+  "deployment": {
+    "page": "setup/deployment",
+    "fragments": [
+      "_automatic_update_checks",
+      "_capacity",
+      "_check_the_installed_release",
+      "_configuration_checks",
+      "_dispatch_and_admission",
+      "_installation_single_sign_on",
+      "_kubernetes",
+      "_offline_recovery",
+      "_process_environment_variables",
+      "_production_docker_compose",
+      "_rolling_out_plugin_defined_credentials",
+      "_tenant_storage",
+      "_worker_versions",
+      "parallel-node-slots",
+      "release-images",
+      "stale-run-recovery",
+      "upgrade-from-rustmation"
+    ]
+  },
+  "editor-tools": {
+    "page": "development/editor-tools",
+    "fragments": [
+      "_add_nodes",
+      "_arrange_and_organize",
+      "_disable_a_node",
+      "_edit_connections",
+      "_find_slow_parts_of_an_execution",
+      "_inspect_execution_errors",
+      "_map_and_inspect_data",
+      "_navigate_the_canvas",
+      "_organize_and_find_flows",
+      "_pause_an_interactive_test_at_a_breakpoint",
+      "_reuse_a_historical_execution",
+      "_test_part_of_a_flow",
+      "_watch_log_nodes"
+    ]
+  },
+  "error-handling": {
+    "page": "development/error-handling",
+    "fragments": [
+      "_continue_after_an_empty_result",
+      "_error_flows",
+      "_retries_and_timeouts",
+      "_retry_a_failed_execution"
+    ]
+  },
+  "execution-data": {
+    "page": "development/execution-data",
+    "fragments": [
+      "_executions_overview",
+      "_measured_storage_impact",
+      "_node_data_policies",
+      "_retention_and_deletion",
+      "_tenant_defaults"
+    ]
+  },
+  "execution-order": {
+    "page": "architecture/software/execution-order",
+    "fragments": [
+      "_enable_parallel_execution",
+      "_example_a_branch_sends_no_items",
+      "_example_fetch_a_price_and_a_shipping_quote",
+      "_ordered_execution_default",
+      "_parallel_execution_opt_in"
+    ]
+  },
+  "expressions": {
+    "page": "development/expressions",
+    "fragments": [
+      "_editor_preview",
+      "_function_reference",
+      "_operators_and_functions",
+      "_referencing_earlier_nodes",
+      "_relative_dates_and_editor_help",
+      "_transform_collections"
+    ]
+  },
+  "flow-assistant": {
+    "page": "ai/flow-assistant",
+    "fragments": [
+      "_model_context_and_privacy"
+    ]
+  },
+  "flow-packages": {
+    "page": "development/flow-packages",
+    "fragments": [
+      "_author_a_package",
+      "_browse_library",
+      "_call_upgrade_and_roll_back",
+      "_delete_a_deprecated_release",
+      "_export_install_and_restore"
+    ]
+  },
+  "index": {
+    "page": "ROOT/index",
+    "fragments": []
+  },
+  "install-docker": {
+    "page": "setup/install-docker",
+    "fragments": [
+      "_1_download_the_compose_file_and_the_environment_template",
+      "_2_fill_in_env",
+      "_3_start_the_stack",
+      "_4_first_login",
+      "_day_2_operations",
+      "_expose_the_installation_with_tls",
+      "_reference",
+      "_upgrade_to_a_new_release",
+      "_what_runs_where",
+      "seal-flow-credentials"
+    ]
+  },
+  "integrations": {
+    "page": "nodes/integrations",
+    "fragments": [
+      "_choose_how_to_connect",
+      "_create_and_read_todoist_tasks",
+      "_data_and_files",
+      "_event_sources",
+      "_github_issues_trigger",
+      "_http_services",
+      "_list_create_and_update_google_calendar_events",
+      "_list_liked_youtube_videos",
+      "_list_objects_in_s3_storage",
+      "_mailbox_automation",
+      "_mqtt_protocol_versions",
+      "_read_and_write_nocodb_records",
+      "_read_home_assistant_entity_state",
+      "_review_approvals_in_discord",
+      "_rss_feed_read",
+      "_schedule_a_text_post_with_postiz",
+      "_upload_files_to_google_drive",
+      "_wordpress",
+      "_write_to_a_capacities_space",
+      "database-nodes",
+      "discord-approvals"
+    ]
+  },
+  "interactive-execution": {
+    "page": "development/interactive-execution",
+    "fragments": [
+      "_execution_history",
+      "_inspecting_data",
+      "_live_status",
+      "_run_input",
+      "_why_runs_are_not_kept_in_memory"
+    ]
+  },
+  "internal-tables": {
+    "page": "development/internal-tables",
+    "fragments": [
+      "_access_and_limits",
+      "_combine_row_filters",
+      "_configure_ratings_colors_checkboxes_and_choices",
+      "_manage_tables_and_rows",
+      "_organize_tables_in_folders",
+      "_use_tables_from_a_workflow"
+    ]
+  },
+  "licenses": {
+    "page": "setup/licenses",
+    "fragments": [
+      "_container_boundaries",
+      "_reproduce_the_inventory",
+      "_source_and_asset_review"
+    ]
+  },
+  "node-overview": {
+    "page": "nodes/node-overview",
+    "fragments": [
+      "_advanced",
+      "_ai",
+      "_data",
+      "_flow",
+      "_integrations",
+      "_network",
+      "_triggers",
+      "_utility"
+    ]
+  },
+  "nodes": {
+    "page": "nodes/nodes",
+    "fragments": [
+      "_conditions",
+      "_document_conversion",
+      "_format_parser",
+      "_html_extraction_and_markdown",
+      "_http_file_transfer_and_utf_8_text",
+      "_http_pagination",
+      "_internal_table",
+      "_json_and_base64_file",
+      "_map_fields",
+      "_remove_duplicates_across_runs",
+      "_ssh",
+      "_ssh_command",
+      "_write_document",
+      "_xml_output_formats",
+      "approval",
+      "compare-datasets",
+      "compute-metrics",
+      "configure-ssh-command",
+      "csv-nodes",
+      "data-operations",
+      "faker",
+      "lorem-ipsum",
+      "map-fields",
+      "merge-inputs",
+      "parse-icalendar",
+      "workflow-git",
+      "workspace-files"
+    ]
+  },
+  "performance": {
+    "page": "architecture/system/performance",
+    "fragments": [
+      "_baseline_results",
+      "_measurement_method",
+      "_observability"
+    ]
+  },
+  "plugin-credentials": {
+    "page": "tutorials/plugin-credentials",
+    "fragments": [
+      "_1_make_one_request_from_the_guest",
+      "_2_declare_the_credential_and_bind_it_to_the_node",
+      "_3_build_and_package",
+      "_4_approve_both_permissions",
+      "_5_create_test_and_use_the_credential",
+      "_connections_with_settings_and_oauth",
+      "_services_with_a_different_host_per_installation",
+      "_troubleshooting_and_upgrades"
+    ]
+  },
+  "plugin-tutorial": {
+    "page": "tutorials/plugin-tutorial",
+    "fragments": [
+      "_1_set_up_the_guest_crate",
+      "_2_declare_the_node_and_transform_its_items",
+      "_3_build_the_component_and_run_a_local_test",
+      "_4_package_the_component_for_a_tenant",
+      "_5_enable_the_package_and_run_a_flow",
+      "_6_iterate_on_the_plugin",
+      "_optional_give_the_package_its_own_icon",
+      "_start_from_a_template_and_release_on_github"
+    ]
+  },
+  "plugins": {
+    "page": "marketplace/plugins",
+    "fragments": [
+      "_build_and_run_the_example",
+      "_kinds_of_plugins",
+      "_marketplace_and_private_sources",
+      "_observe_a_plugin",
+      "_remove_an_unused_version",
+      "build-and-run-the-example",
+      "choose-a-language",
+      "code-node",
+      "configurable-destinations",
+      "connection-credentials",
+      "credential_bindings",
+      "credential_types",
+      "hosts-from-credentials",
+      "install-a-plugin-for-one-tenant",
+      "javascript-and-python-templates",
+      "limits-and-capabilities",
+      "plugin-credentials",
+      "plugin-icons",
+      "plugin-manifest",
+      "reuse-credentials",
+      "runtime-plugin-forms",
+      "shared-provider",
+      "tenant-hosts",
+      "use-the-agent-skill",
+      "write-a-component-in-rust"
+    ],
+    "routes": {
+      "limits-and-capabilities": "marketplace/plugins",
+      "install-a-plugin-for-one-tenant": "marketplace/plugins",
+      "use-the-agent-skill": "development/sdk",
+      "choose-a-language": "development/sdk",
+      "runtime-plugin-forms": "development/sdk",
+      "write-a-component-in-rust": "development/sdk",
+      "javascript-and-python-templates": "development/sdk",
+      "build-and-run-the-example": "development/local-links",
+      "plugin-manifest": "development/manifest",
+      "plugin-icons": "development/manifest",
+      "plugin-credentials": "development/plugin-auth",
+      "connection-credentials": "development/plugin-auth",
+      "configurable-destinations": "development/plugin-auth",
+      "hosts-from-credentials": "development/plugin-auth",
+      "tenant-hosts": "development/plugin-auth",
+      "reuse-credentials": "development/plugin-auth",
+      "shared-provider": "development/plugin-auth",
+      "code-node": "nodes/code",
+      "_marketplace_and_private_sources": "marketplace/plugins",
+      "_kinds_of_plugins": "marketplace/plugins",
+      "_observe_a_plugin": "marketplace/plugins",
+      "_remove_an_unused_version": "marketplace/plugins",
+      "credential_types": "development/plugin-auth",
+      "credential_bindings": "development/plugin-auth",
+      "_build_and_run_the_example": "development/sdk"
+    }
+  },
+  "queue-backends": {
+    "page": "setup/queue-backends",
+    "fragments": [
+      "_kafka",
+      "_sizing_and_monitoring",
+      "_switch_or_roll_back",
+      "_valkey_or_redis",
+      "_verify_a_development_installation",
+      "_what_moves_to_the_broker"
+    ]
+  },
+  "quick-start": {
+    "page": "ROOT/quick-start",
+    "fragments": [
+      "_first_login",
+      "_your_first_flow"
+    ]
+  },
+  "security": {
+    "page": "setup/security",
+    "fragments": [
+      "_authentication",
+      "_http_request_and_private_networks",
+      "_shell_execute"
+    ]
+  },
+  "subflows": {
+    "page": "development/subflows",
+    "fragments": [
+      "_call_it_from_another_flow",
+      "_choose_sequential_or_parallel_execution",
+      "_describe_the_input",
+      "_inline_loops_and_visual_groups",
+      "_process_items_in_serial_batches",
+      "_select_a_published_sub_flow_by_alias"
+    ]
+  },
+  "team-access": {
+    "page": "setup/team-access",
+    "fragments": [
+      "_appearance",
+      "_deployment_configuration",
+      "_mcp_authorization",
+      "_openid_connect",
+      "_publish_workflows_as_mcp_tools",
+      "_search_resources_in_the_active_tenant"
+    ]
+  },
+  "triggers": {
+    "page": "nodes/triggers",
+    "fragments": [
+      "_conversation_trigger",
+      "_event_trigger_health",
+      "_map_and_test_trigger_input",
+      "_schedule",
+      "_strava_activity_trigger",
+      "_webhook"
+    ]
+  },
+  "versioning": {
+    "page": "development/versioning",
+    "fragments": [
+      "_coordinated_cutover",
+      "_flow_archive",
+      "_flow_bundles",
+      "_flow_icons",
+      "_git_sync",
+      "_node_behavior_versions",
+      "_published_fleet",
+      "_retention_of_saved_versions",
+      "_variables"
+    ]
+  },
+  "wormationctl": {
+    "page": "setup/wormationctl",
+    "fragments": [
+      "_exit_codes_and_troubleshooting",
+      "_find_a_flow_and_inspect_executions",
+      "_install_and_connect",
+      "_manage_tenants_and_users",
+      "_output_for_scripts"
+    ]
+  }
+}

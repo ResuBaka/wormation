@@ -1,11 +1,16 @@
 = Build your first WASM plugin
+:page-aliases: ROOT:plugin-tutorial.adoc
+
+Allow about 30 minutes once the toolchain is installed. Use a disposable
+tenant. Verify with xref:development:local-links.adoc[] before following
+xref:marketplace:publish.adoc[]. Remove the development link after the exercise.
 
 Build a Rust node called *Greet a person*, test it from the command line, and run it in a Wormation flow.
 The node reads each item's `name`, adds a `greeting`, and preserves the other fields.
 It uses no network access or credentials.
 
 Prefer a ready-to-use GitHub template or downloadable example? Use the standalone
-xref:plugins.adoc#choose-a-language[Hello World plugin repositories] for
+xref:development:sdk.adoc#choose-a-language[Hello World plugin repositories] for
 https://github.com/wormation/plugin-hello-rust[Rust],
 https://github.com/wormation/plugin-hello-javascript[JavaScript], and
 https://github.com/wormation/plugin-hello-python[Python]. Each includes editor
@@ -13,7 +18,7 @@ fields, dynamic ports, host logging, an optional Postman Echo HTTP credential
 demo, build scripts, and a GitHub Release workflow. This walkthrough builds a
 minimal `greeting` node from scratch inside a Wormation checkout.
 
-If you work with a coding agent, see xref:plugins.adoc#use-the-agent-skill[how to use the `wormation-plugins` skill].
+If you work with a coding agent, see xref:development:sdk.adoc#use-the-agent-skill[how to use the `wormation-plugins` skill].
 
 .From source to a node in your flow
 [mermaid]
@@ -29,7 +34,7 @@ flowchart TD
 == 1. Set up the guest crate
 
 Start from the root of a Wormation checkout with Rust and `just` installed.
-You need a running xref:quick-start.adoc[local stack] and a tenant administrator account for step 5.
+You need a running xref:ROOT:quick-start.adoc[local stack] and a tenant administrator account for step 5.
 Building, testing, and packaging the component can all be done without a database.
 
 [source,bash]
@@ -190,7 +195,7 @@ just server plugin pack \
 ----
 
 `plugin pack` requires a new output file. If you rebuild before uploading, choose a fresh filename.
-For servers that require signed packages, see xref:plugins.adoc#plugin-manifest[the manifest reference].
+For servers that require signed packages, see xref:development:manifest.adoc#plugin-manifest[the manifest reference].
 
 === Optional: give the package its own icon
 
@@ -219,7 +224,7 @@ from step 2 and rebuild the component. Pack again to a new file: `plugin pack` c
 the drawing, embeds a cleaned copy in the bundle and fails if a `plugin:` name is not
 declared under `[icons]`. `plugin test` runs the new bundle as before. Icons with
 `currentColor` follow the light and dark theme. For the allowed shapes and colours,
-see xref:plugins.adoc#plugin-icons[Package and node icons].
+see xref:development:manifest.adoc#plugin-icons[Package and node icons].
 
 === Start from a template and release on GitHub
 
@@ -273,6 +278,6 @@ If you get stuck:
 * *Upload reports mismatched kinds:* compare `manifest.toml` with `descriptors()`. Use `tutorial.greeting`, without Wormation's tenant package prefix or version suffix.
 * *The node is missing from the palette:* check that the package is *Enabled* in the same tenant as the flow. Reopen the editor if it was open before enabling the package.
 
-Next, xref:plugin-credentials.adoc[add authentication to a plugin] using a copy
+Next, xref:tutorials:plugin-credentials.adoc[add authentication to a plugin] using a copy
 of this project. For JavaScript and Python templates, dynamic output ports and
-HTTP capabilities, see the xref:plugins.adoc[WASM plugin reference].
+HTTP capabilities, see the xref:marketplace:plugins.adoc[WASM plugin reference].

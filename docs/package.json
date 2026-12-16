@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "build": "antora --clean antora-playbook.yml"
+    "build": "node build.mjs"
   },
   "devDependencies": {
     "@antora/cli": "3.2.3",

@@ -1,4 +1,5 @@
 = Use Wormation from AI agents
+:page-aliases: ROOT:ai-agents.adoc
 
 Wormation serves Model Context Protocol over Streamable HTTP at `/mcp`. A client can discover
 node types, build or validate a graph, enqueue a run, and inspect its execution without opening
@@ -16,7 +17,7 @@ display the value again. Revocation applies to new requests.
 |Scope |Allows
 |`flows:read` |List and read flows, node types, expression docs, and validation.
 |`flows:write` |Create or edit drafts, publish when tenant policy permits it, and activate or deactivate production triggers.
-|`flows:purge` |Preview and permanently purge archived flows, including versions and execution history. See xref:versioning.adoc[Flow archive].
+|`flows:purge` |Preview and permanently purge archived flows, including versions and execution history. See xref:development:versioning.adoc[Flow archive].
 |`runs:execute` |Queue runs, including `POST /hooks/\{flow_id}` for an enabled flow.
 This also allows retries and cancellation. Draft runs require `flows:write` as well.
 |`runs:read` |List execution history and statistics, read statuses and retained input/output, read run traces, or wait for completion.
@@ -171,7 +172,7 @@ The tools below are the common starting points; they are not the full catalog. C
 * `list_node_types` and `describe_node_type` give the available kinds, ports, and field schema.
   Their AI node descriptors include the supported credential types, such as `opperApi` and
   `openRouterApi`. Use `list_credentials` to find an existing tenant credential ID, then set the
-  node's `credential` and, optionally, `model` fields. See xref:ai-nodes.adoc[AI nodes] for model setup.
+  node's `credential` and, optionally, `model` fields. See xref:ai:ai-nodes.adoc[AI nodes] for model setup.
 * `create_flow` starts with an inactive manual flow. `patch_flow` applies ordered operations in
 one validated save. Use `{"op":"set_node_disabled","node":"http1","disabled":true}` to skip
 a step and forward its items, or set `disabled` to `false` to re-enable it. Use `get_flow`
@@ -187,11 +188,11 @@ to inspect the result.
   external writes made before the original failure.
 * `list_executions` filters tenant-wide execution history by flow, status, trigger source, or
   creation time. The first page carries summary statistics; pass `next_cursor` with the same
-  filters to continue. See xref:execution-data.adoc[Execution data] for metric definitions.
+  filters to continue. See xref:development:execution-data.adoc[Execution data] for metric definitions.
 * `get_node_data` fetches one input or output page. An item above 2 KiB becomes a truncation
   marker. If retention discarded the outputs, the tool indicates that.
 * `list_run_trace` pages the recorded timing trace of one run (nodes, attempts, phases, waits).
-  It requires `runs:read`. See xref:editor-tools.adoc[Find slow parts of an execution].
+  It requires `runs:read`. See xref:development:editor-tools.adoc[Find slow parts of an execution].
 * `get_event_trigger_health` reports whether a flow is active and the last poll outcome and
   schedule for each registered polling trigger. It requires `flows:read`.
 * The `build-flow` and `debug-run` prompts provide a starting point. Clients with resource

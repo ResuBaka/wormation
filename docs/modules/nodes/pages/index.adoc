@@ -1,0 +1,17 @@
+= Node Reference
+
+Look up a display name or stable kind. Tenant-installed packages vary by installation. A documentation release is distinct from a built-in behavior version or a plugin version and digest.
+
+== Find a contract
+
+* xref:catalog.adoc[]
+* xref:node-overview.adoc[]
+* xref:code.adoc[]
+
+== Shared behavior
+
+* xref:nodes.adoc[]
+* xref:triggers.adoc[]
+* xref:integrations.adoc[]
+* xref:development:versioning.adoc[]
+* xref:development:error-handling.adoc[]

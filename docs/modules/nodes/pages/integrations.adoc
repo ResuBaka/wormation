@@ -1,4 +1,5 @@
 = Integrations
+:page-aliases: ROOT:integrations.adoc
 
 == Choose how to connect
 
@@ -20,16 +21,16 @@ flowchart TD
 ----
 
 * *Call an API:* put *HTTP Request* after *Start*, configure a read-only request,
-  and use xref:interactive-execution.adoc[Execute] to inspect the result.
+  and use xref:development:interactive-execution.adoc[Execute] to inspect the result.
   The node sends one request per incoming item and emits `status`, `headers`, and `body`.
   For a JSON response such as `{"id":42}`, a downstream *Edit Fields* node can
   map `+{{ $json.body.id }}+` into an `id` field.
-  Use a xref:credentials.adoc#_use_an_http_credential[saved HTTP credential] if the API requires one.
-* *Receive events:* use the xref:triggers.adoc[Webhook trigger] when a service pushes events to you,
+  Use a xref:setup:credentials.adoc#_use_an_http_credential[saved HTTP credential] if the API requires one.
+* *Receive events:* use the xref:nodes:triggers.adoc[Webhook trigger] when a service pushes events to you,
   or use one of the <<_event_sources,built-in event sources>> to poll or subscribe.
-* *Reuse a whole integration flow:* use a xref:subflows.adoc[sub-flow] or
-  xref:flow-packages.adoc[flow package]. To create a node with its own editor form
-  and runtime behavior, follow xref:plugin-tutorial.adoc[Build your first WASM plugin]
+* *Reuse a whole integration flow:* use a xref:development:subflows.adoc[sub-flow] or
+  xref:development:flow-packages.adoc[flow package]. To create a node with its own editor form
+  and runtime behavior, follow xref:tutorials:plugin-tutorial.adoc[Build your first WASM plugin]
   or start from the standalone Hello World developer examples for
   https://github.com/wormation/plugin-hello-rust[Rust],
   https://github.com/wormation/plugin-hello-javascript[JavaScript], and
@@ -57,7 +58,7 @@ their owners and are used only to show which service a node connects to.
 |Airtable |List or create records.
 |Google Sheets |Read cells or append rows. Use an OAuth 2 Authorization Code credential.
 |Gmail |List, get, or send messages. Use an OAuth 2 Authorization Code credential.
-|GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests. Forgejo also reads repository details, pull request details, and individual files. Selecting the matching xref:credentials.adoc#_forge_api_credentials[API credential] fills the base URL. Existing HTTP and OAuth credentials remain supported.
+|GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests. Forgejo also reads repository details, pull request details, and individual files. Selecting the matching xref:setup:credentials.adoc#_forge_api_credentials[API credential] fills the base URL. Existing HTTP and OAuth credentials remain supported.
 |Postiz |Schedule one text post on a connected account, optionally after an Approval.
 |Home Assistant |Read an entity's state, attributes, and timestamps.
 |Capacities |Append to a daily note, create an object from Markdown, or save a web link.
@@ -72,6 +73,8 @@ Use the service's JSON request body for write operations. For example, the Slack
 path parameters and request fields. List operations return one page, including
 the upstream body and headers. Pass the next cursor or token using *Query parameters*
 (or the JSON body for Notion Search).
+
+anchor:_review_approvals_in_discord[]
 
 [#discord-approvals]
 === Review approvals in Discord
@@ -99,7 +102,7 @@ role to Viewer also removes their ability to decide in Discord.
 
 Create an origin-bound *HTTP Header* credential with name `Authorization`
 and value `Bot <token>`. Connect *Discord Approval Request* before the
-xref:nodes.adoc#approval[Approval] node. Enter the Discord *Channel ID* and the
+xref:nodes:nodes.adoc#approval[Approval] node. Enter the Discord *Channel ID* and the
 *Approval node ID* shown below the Approval node's name in its side panel.
 Write a message with the information the reviewer needs. The node sends one
 message using the first item for expressions and passes all items through.
@@ -129,8 +132,8 @@ To expose a lookup to an *AI Agent*, use a typed *Sub-flow* with inputs such as
 `postId` (integer) or `search` (string). Map these to the corresponding node
 parameters. For an MCP workflow endpoint, use a *Start* trigger and declare the
 same inputs in the endpoint tool schema. Set the site and credential directly on
-the WordPress node. See xref:ai-nodes.adoc#_ai_agent_tools[AI Agent tools] and
-xref:team-access.adoc#_publish_workflows_as_mcp_tools[Publish workflows as MCP tools].
+the WordPress node. See xref:ai:ai-nodes.adoc#_ai_agent_tools[AI Agent tools] and
+xref:setup:team-access.adoc#_publish_workflows_as_mcp_tools[Publish workflows as MCP tools].
 
 For Telegram and GitLab inbound events, configure the provider to call an active
 *Webhook* trigger. Use a *Webhook Header* credential with `X-Telegram-Bot-Api-Secret-Token`
@@ -222,7 +225,7 @@ resets its health and delivery history.
 === Upload files to Google Drive
 
 Enable the Drive API for your OAuth client, register Wormation's callback,
-and create an xref:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential:
+and create an xref:setup:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential:
 
 * *API origin*: `https://www.googleapis.com`
 * *Authorization URL*: `https://accounts.google.com/o/oauth2/v2/auth?access_type=offline`
@@ -325,7 +328,7 @@ example, a read tool can expose just one filter value in an input schema with
 `additionalProperties: false`; map that value into the fixed List Records
 operation. Do not expose the base ID, table ID, operation, or credential.
 Select the read and write tools independently when publishing an
-xref:ai-agents.adoc[agent tool or MCP workflow endpoint].
+xref:ai:ai-agents.adoc[agent tool or MCP workflow endpoint].
 
 === Create and read Todoist tasks
 
@@ -352,7 +355,7 @@ response without a known UUID, check the project before creating the task again.
 === List liked YouTube videos
 
 Enable the YouTube Data API for your Google Cloud OAuth client and register
-Wormation's callback. Create an xref:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential with origin
+Wormation's callback. Create an xref:setup:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential with origin
 `https://youtube.googleapis.com`, authorization URL
 `https://accounts.google.com/o/oauth2/v2/auth?access_type=offline`, token URL
 `https://oauth2.googleapis.com/token`, and scope
@@ -378,7 +381,7 @@ city or IANA identifier. Clear it to leave it blank or switch to Expression
 for an identifier supplied by a previous step.
 
 Enable the Calendar API for your OAuth client, register Wormation's callback,
-and set up an xref:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential:
+and set up an xref:setup:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential:
 
 * *API origin*: `https://www.googleapis.com`
 * *Authorization URL*: `https://accounts.google.com/o/oauth2/v2/auth?access_type=offline`
@@ -412,11 +415,11 @@ Responses are bounded to 512 KiB per request and 2 MiB of output per node
 execution. Wormation does not retry interrupted Calendar requests automatically;
 check whether a write landed before rerunning it.
 
-To expose a read-only agent tool, publish a xref:subflows.adoc[Sub-flow] with
+To expose a read-only agent tool, publish a xref:development:subflows.adoc[Sub-flow] with
 required string inputs `from` and `to`. Map them into the list window, and fix
 the node's read-only credential, calendar, and operation in the graph. Use that
 sub-flow as an AI Agent tool, or call it from a Start workflow published as a
-xref:team-access.adoc#_publish_workflows_as_mcp_tools[workflow endpoint] with a
+xref:setup:team-access.adoc#_publish_workflows_as_mcp_tools[workflow endpoint] with a
 schema that rejects extra arguments.
 
 === List objects in S3 Storage

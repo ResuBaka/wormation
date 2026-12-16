@@ -1,0 +1,11 @@
+= Pause for approval
+
+A tenant member must decide before a request proceeds. A durable pause releases the worker, but the requester needs a timeout path.
+
+*Flow:* Start → Wait → Approval → approved, rejected or timeout.
+
+Only the approved branch receives an item. Repeat and reject to verify the rejected branch.
+
+Let the next request expire. Expect timeout instead of approval. If no task appears, check the selected member and tenant.
+
+Try xref:tutorials:approval.adoc[the exercise] or review xref:nodes:flow-control/wait.adoc[] and xref:nodes:flow-control/approval.adoc[].

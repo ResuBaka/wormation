@@ -1,0 +1,126 @@
+= Package manifest
+
+[#plugin-manifest]
+== The plugin manifest
+
+A tenant plugin package is a `.wormation-plugin` file: a JSON bundle containing a
+manifest and the Base64-encoded component. The Admin UI and `plugin test` still
+accept existing `.rmplugin` bundles. `plugin pack` accepts the source manifest as
+TOML or JSON. The manifest declares what the component is and what it wants to reach:
+
+[cols="1,1,3",options="header"]
+|===
+|Field |Required |Meaning
+
+|`id`
+|yes
+|Package identifier, up to 64 characters of letters, digits, `-` and `_`.
+
+|`version`
+|yes
+|Semantic version such as `1.0.0` (required by the format, max 64 characters).
+
+|`kinds`
+|yes
+|1 to 64 node kinds the component exports, each up to 100 characters. Use a unique
+namespace such as `acme.format`; see xref:development:sdk.adoc#write-a-component-in-rust[write a component in rust] for reserved namespaces.
+
+|`hosts`
+|no
+|Up to 32 exact HTTPS host names (no wildcards, paths or ports) the plugin's
+`http-fetch` calls may reach, for example `["api.example.com"]`. Empty means no network
+access. A tenant administrator approves hosts under *Manage capabilities*.
+
+|`tenant_hosts`
+|no
+|Set to `true` when the destination depends on the installation, for example a
+self-hosted shop. A tenant administrator can then approve exact host names that are
+not in `hosts` (up to 32 in total). See xref:development:plugin-auth.adoc#tenant-hosts[tenant hosts]. Defaults to `false`.
+
+|`hosts_from_credentials`
+|no
+|Set to `true` to let each credential of a type without `origin` point to any public
+HTTPS origin. The plugin may then call the origin of the credential selected on the
+node. No host list is needed. See xref:development:plugin-auth.adoc#hosts-from-credentials[hosts from credentials]. Defaults to `false`.
+
+|`http_credential`
+|no
+|Set to `true` to request use of a saved HTTP credential. Requires at least one requested
+host or `tenant_hosts = true`. Defaults to `false`.
+
+|`credential_types`, `credential_bindings`
+|no
+|Define service-specific credentials and the node kinds that use them.
+See xref:development:plugin-auth.adoc#plugin-credentials[plugin credentials]. Mutually exclusive with `http_credential = true`.
+
+|`icon`
+|no
+|Package icon on the *Plugins* page: a built-in icon name such as `server-cog`, a brand
+glyph such as `brand:github`, or `plugin:<name>` for one of `icons`. See <<plugin-icons>>.
+
+|`icons`
+|no
+|Up to 8 SVG icons by kebab-case name (at most 32 characters). In `manifest.toml` a value
+is a path relative to the manifest; `plugin pack` validates the file and embeds it.
+See <<plugin-icons>>.
+
+|`signature`
+|no
+|Hex Ed25519 signature over the manifest and component digest, added by
+`plugin pack --signing-key <seed-file>`. Required when the server sets
+`WORMATION_PLUGIN_SIGNING_KEY`.
+|===
+
+Limits: the manifest is at most 96 KiB including icons, the component 1 byte to 24 MiB, and a tenant can
+store up to 16 plugin versions. Uploading the same package ID and version again is
+rejected.
+
+[#plugin-icons]
+=== Package and node icons
+
+A package can ship up to eight SVG icons. Use one as the package icon and choose an
+icon per node: either one of the package's icons or a built-in icon.
+
+[source,toml]
+----
+id = "vash"
+version = "1.1.0"
+kinds = ["vash.app", "vash.request"]
+icon = "plugin:vash"          # package icon
+
+[icons]
+vash = "assets/vash.svg"      # relative to manifest.toml
+----
+
+In the component's descriptors, set `icon` to `plugin:vash` to use the package icon for a
+node, or to a built-in name such as `globe`. Packing and installation fail if a `plugin:`
+name is not declared under `[icons]`. The editor shows the icon in the palette, on the
+canvas and in the node panel; older clients show a generic package icon instead.
+
+Icons are part of the signed manifest, so a pinned node keeps the icon of its version.
+`plugin pack` reads each file, checks it and embeds a normalized copy in the bundle.
+Bundles always carry the SVG markup, never a path.
+
+Icons must be plain vector drawings. The server parses each icon without DTD support
+and keeps only an allowlist:
+
+* a root `<svg>` element in the SVG namespace with a `viewBox`;
+* the shapes `g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline` and `polygon`;
+* geometry attributes and the presentation attributes `fill`, `stroke`, `stroke-width`,
+  `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `stroke-dasharray`,
+  `stroke-dashoffset`, `fill-rule`, `clip-rule`, `opacity`, `fill-opacity`,
+  `stroke-opacity` and `transform`;
+* colours `none`, `currentColor` or hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`).
+
+`title`, `desc`, `metadata`, IDs, classes, ARIA attributes and editor metadata (for
+example Inkscape namespaces) are removed. Anything else, such as `script`, `style`
+elements or attributes, `image`, `use`, `defs`, gradients, `text`, event handlers or
+`url(…)` values, rejects the package. Each icon may have at most 8 KiB of markup,
+256 elements and eight nested groups.
+
+Brand colours are kept. Use `currentColor` for strokes and fills that should follow the
+light or dark theme like the built-in icons, for example a Lucide-style 24 × 24 glyph with
+`fill="none" stroke="currentColor" stroke-width="2"`.
+
+`icon` and `[icons]` need Wormation v0.20.0 or later on the packer, servers and workers.
+Older versions reject manifests that declare them.

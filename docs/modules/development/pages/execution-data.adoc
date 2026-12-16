@@ -1,4 +1,5 @@
 = Execution data
+:page-aliases: ROOT:execution-data.adoc
 
 == Executions overview
 

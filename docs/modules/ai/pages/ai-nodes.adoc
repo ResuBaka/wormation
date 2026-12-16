@@ -1,4 +1,5 @@
 = AI nodes
+:page-aliases: ROOT:ai-nodes.adoc
 
 Create an *Anthropic API*, *OpenAI-compatible API*, *Ollama*, *Opper AI*, or *OpenRouter*
 credential. The node references the credential by ID; the worker opens the encrypted key.

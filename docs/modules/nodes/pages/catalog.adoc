@@ -1,0 +1,139 @@
+= Find a node by kind
+
+Use the browser search to find a display name or kind. Open the category to compare related nodes.
+
+== xref:nodes:ai/index.adoc[AI]
+
+* xref:nodes:ai/agent.adoc[AI Agent] (`ai.agent`)
+* xref:nodes:ai/call-external-agent.adoc[Call External Agent] (`ai.callExternalAgent`)
+* xref:nodes:ai/chat.adoc[AI Chat] (`ai.chat`)
+* xref:nodes:ai/classify.adoc[AI Classify] (`ai.classify`)
+* xref:nodes:ai/document-chunks.adoc[Document Chunks] (`ai.documentChunks`)
+* xref:nodes:ai/embed.adoc[Embeddings] (`ai.embed`)
+* xref:nodes:ai/extract.adoc[AI Extract] (`ai.extract`)
+* xref:nodes:ai/screen-text.adoc[Screen Text] (`core.screenText`)
+* xref:nodes:ai/vector-store.adoc[Vector Store] (`ai.vectorStore`)
+
+== xref:nodes:advanced/index.adoc[Advanced]
+
+* xref:nodes:advanced/shell.adoc[Shell Execute] (`core.shell`)
+
+== xref:nodes:data/index.adoc[Data]
+
+* xref:nodes:data/aggregate.adoc[Aggregate] (`core.aggregate`)
+* xref:nodes:data/compare-datasets.adoc[Compare Datasets] (`core.compareDatasets`)
+* xref:nodes:data/compute-metrics.adoc[Compute Metrics] (`core.computeMetrics`)
+* xref:nodes:data/date-time.adoc[Date & Time] (`core.dateTime`)
+* xref:nodes:data/deduplicate.adoc[Remove Duplicates] (`core.deduplicate`)
+* xref:nodes:data/extract-html.adoc[Extract HTML] (`core.extractHtml`)
+* xref:nodes:data/faker.adoc[Faker] (`core.faker`)
+* xref:nodes:data/html-to-markdown.adoc[HTML to Markdown] (`core.htmlToMarkdown`)
+* xref:nodes:data/internal-table.adoc[Internal Table] (`core.internal_table`)
+* xref:nodes:data/limit.adoc[Limit] (`core.limit`)
+* xref:nodes:data/lorem-ipsum.adoc[Lorem Ipsum] (`core.loremIpsum`)
+* xref:nodes:data/map-fields.adoc[Map Fields] (`core.mapFields`)
+* xref:nodes:data/math.adoc[Math] (`core.math`)
+* xref:nodes:data/parse-css.adoc[Parse CSS] (`core.parseCss`)
+* xref:nodes:data/parse-document.adoc[Format Parser] (`core.parseDocument`)
+* xref:nodes:data/parse-html.adoc[Parse HTML] (`core.parseHtml`)
+* xref:nodes:data/parse-icalendar.adoc[Parse iCalendar] (`core.parseICalendar`)
+* xref:nodes:data/parse-json.adoc[Parse JSON] (`core.parseJson`)
+* xref:nodes:data/parse-xml.adoc[Parse XML] (`core.parseXml`)
+* xref:nodes:data/parse-yaml.adoc[Parse YAML] (`core.parseYaml`)
+* xref:nodes:data/regex.adoc[Regex] (`core.regex`)
+* xref:nodes:data/set.adoc[Edit Fields] (`core.set`)
+* xref:nodes:data/sort.adoc[Sort] (`core.sort`)
+* xref:nodes:data/split-out.adoc[Split Out] (`core.splitOut`)
+* xref:nodes:data/transform-text.adoc[Transform Text] (`core.transformText`)
+* xref:nodes:data/workflow-git.adoc[Workflow Git] (`core.workflowGit`)
+* xref:nodes:data/write-document.adoc[Write Document] (`core.writeDocument`)
+
+== xref:nodes:files/index.adoc[Files]
+
+* xref:nodes:files/file-convert.adoc[JSON and Base64 File] (`core.fileConvert`)
+* xref:nodes:files/read-csv.adoc[Read CSV] (`core.readCsv`)
+* xref:nodes:files/text-file.adoc[UTF-8 Text File] (`core.textFile`)
+* xref:nodes:files/workspace-files.adoc[Workspace Files] (`core.workspaceFiles`)
+* xref:nodes:files/write-csv.adoc[Write CSV] (`core.writeCsv`)
+
+== xref:nodes:flow-control/index.adoc[Flow control]
+
+* xref:nodes:flow-control/approval.adoc[Approval] (`core.approval`)
+* xref:nodes:flow-control/filter.adoc[Filter] (`core.filter`)
+* xref:nodes:flow-control/if.adoc[If] (`core.if`)
+* xref:nodes:flow-control/merge.adoc[Merge] (`core.merge`)
+* xref:nodes:flow-control/switch.adoc[Switch] (`core.switch`)
+* xref:nodes:flow-control/wait.adoc[Wait] (`core.wait`)
+
+== xref:nodes:integrations/index.adoc[Integrations]
+
+* xref:nodes:integrations/airtable.adoc[Airtable] (`integration.airtable`)
+* xref:nodes:integrations/capacities.adoc[Capacities] (`integration.capacities`)
+* xref:nodes:integrations/discord-approval.adoc[Discord Approval Request] (`integration.discordApproval`)
+* xref:nodes:integrations/discord.adoc[Discord] (`integration.discord`)
+* xref:nodes:integrations/forgejo.adoc[Forgejo] (`integration.forgejo`)
+* xref:nodes:integrations/github.adoc[GitHub] (`integration.github`)
+* xref:nodes:integrations/gitlab.adoc[GitLab] (`integration.gitlab`)
+* xref:nodes:integrations/gmail.adoc[Gmail] (`integration.gmail`)
+* xref:nodes:integrations/google-calendar.adoc[Google Calendar] (`integration.googleCalendar`)
+* xref:nodes:integrations/google-drive.adoc[Google Drive] (`integration.googleDrive`)
+* xref:nodes:integrations/graphql.adoc[GraphQL] (`integration.graphql`)
+* xref:nodes:integrations/home-assistant.adoc[Home Assistant] (`integration.homeAssistant`)
+* xref:nodes:integrations/imap.adoc[IMAP Email] (`integration.imap`)
+* xref:nodes:integrations/kafka.adoc[Kafka Produce] (`integration.kafka`)
+* xref:nodes:integrations/mariadb.adoc[MariaDB] (`integration.mariadb`)
+* xref:nodes:integrations/mqtt.adoc[MQTT Publish] (`integration.mqtt`)
+* xref:nodes:integrations/mysql.adoc[MySQL] (`integration.mysql`)
+* xref:nodes:integrations/noco-db.adoc[NocoDB] (`integration.nocoDb`)
+* xref:nodes:integrations/notion.adoc[Notion] (`integration.notion`)
+* xref:nodes:integrations/postgres.adoc[PostgreSQL] (`integration.postgres`)
+* xref:nodes:integrations/postiz.adoc[Postiz] (`integration.postiz`)
+* xref:nodes:integrations/redis.adoc[Redis / Valkey] (`integration.redis`)
+* xref:nodes:integrations/rss.adoc[RSS Feed Read] (`integration.rss`)
+* xref:nodes:integrations/s3.adoc[S3 Storage] (`integration.s3`)
+* xref:nodes:integrations/sftp.adoc[SFTP] (`integration.sftp`)
+* xref:nodes:integrations/sheets.adoc[Google Sheets] (`integration.sheets`)
+* xref:nodes:integrations/slack.adoc[Slack] (`integration.slack`)
+* xref:nodes:integrations/smtp.adoc[Send Email] (`integration.smtp`)
+* xref:nodes:integrations/ssh-command.adoc[SSH Command] (`integration.sshCommand`)
+* xref:nodes:integrations/ssh.adoc[SSH] (`integration.ssh`)
+* xref:nodes:integrations/telegram.adoc[Telegram] (`integration.telegram`)
+* xref:nodes:integrations/todoist.adoc[Todoist] (`integration.todoist`)
+* xref:nodes:integrations/wordpress.adoc[WordPress] (`integration.wordpress`)
+* xref:nodes:integrations/youtube.adoc[YouTube] (`integration.youtube`)
+
+== xref:nodes:network/index.adoc[Network]
+
+* xref:nodes:network/http.adoc[HTTP Request] (`core.http`)
+* xref:nodes:network/respond.adoc[Respond to Webhook] (`core.respond`)
+
+== xref:nodes:triggers/index.adoc[Triggers]
+
+* xref:nodes:triggers/conversation.adoc[Conversation Trigger] (`trigger.conversation`)
+* xref:nodes:triggers/cron.adoc[Schedule] (`trigger.cron`)
+* xref:nodes:triggers/error.adoc[Error Trigger] (`trigger.error`)
+* xref:nodes:triggers/file.adoc[File Trigger] (`trigger.file`)
+* xref:nodes:triggers/github-issues.adoc[GitHub Issues Trigger] (`trigger.githubIssues`)
+* xref:nodes:triggers/imap.adoc[IMAP Trigger] (`trigger.imap`)
+* xref:nodes:triggers/kafka.adoc[Kafka Trigger] (`trigger.kafka`)
+* xref:nodes:triggers/mqtt.adoc[MQTT Trigger] (`trigger.mqtt`)
+* xref:nodes:triggers/rss.adoc[RSS Feed] (`trigger.rss`)
+* xref:nodes:triggers/start.adoc[Start] (`trigger.start`)
+* xref:nodes:triggers/strava-activity.adoc[Strava Activity Trigger] (`trigger.stravaActivity`)
+* xref:nodes:triggers/subflow.adoc[Sub-flow] (`trigger.subflow`)
+* xref:nodes:triggers/webhook.adoc[Webhook] (`trigger.webhook`)
+
+== xref:nodes:utility/index.adoc[Utility]
+
+* xref:nodes:utility/call-package-entry.adoc[Call Package Entry] (`core.callPackageEntry`)
+* xref:nodes:utility/conversation-reply.adoc[Reply to Conversation] (`core.conversationReply`)
+* xref:nodes:utility/execute-flow.adoc[Execute Flow] (`core.executeFlow`)
+* xref:nodes:utility/group.adoc[Node group] (`core.group`)
+* xref:nodes:utility/log.adoc[Log] (`core.log`)
+* xref:nodes:utility/loop.adoc[Loop over items] (`core.loop`)
+* xref:nodes:utility/noop.adoc[No Operation] (`core.noop`)
+* xref:nodes:utility/note.adoc[Sticky Note] (`core.note`)
+
+== Optional runtime
+
+* xref:nodes:code.adoc[Code] (`core.code`)

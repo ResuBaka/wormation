@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation now groups installation, development, architecture, plugins, nodes, AI, use cases and tutorials by task. Existing page bookmarks still work.
+
 ### Added
 
 - Expand Map Fields, JavaScript and raw node JSON into a full-screen editor with a separate draft.
@@ -418,7 +422,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Use icon-only Flow assistant and Version history buttons to save space in the editor toolbar.
 - Map upstream data beside the node editor. **Load input** stops before the open node; **Test this node** reuses retained input and runs only the open node.
 - Edit fixed values in **Plain** mode or use **Expression** mode for syntax highlighting, nested field and function completion, and input-sample previews.
-- Renamed Rustmation to Wormation. The binaries, container images, configuration prefix (`WORMATION_`), and gRPC namespace (`wormation.v1`) use the new name. See [Upgrade from Rustmation](docs/modules/ROOT/pages/deployment.adoc#upgrade-from-rustmation) for existing installations.
+- Renamed Rustmation to Wormation. The binaries, container images, configuration prefix (`WORMATION_`), and gRPC namespace (`wormation.v1`) use the new name. See [Upgrade from Rustmation](docs/modules/setup/pages/deployment.adoc#upgrade-from-rustmation) for existing installations.
 - Updated the Wormation logo and icons in the Admin UI and documentation.
 - Rename the **Set** node to **Edit Fields** in the editor. Existing flows keep working.
 - Credential tests show a green checkmark on success and a red error panel with details on failure.

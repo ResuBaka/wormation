@@ -1,4 +1,5 @@
 = Editor tools
+:page-aliases: ROOT:editor-tools.adoc
 
 == Organize and find flows
 
@@ -52,7 +53,7 @@ The node palette on the left groups node types by category. Groups start collaps
 group to open it, and the editor remembers which groups you opened. *Recently used* lists
 the last node types you added in this browser. Hover a node to see its description and type
 ID. Click a node to add it, connected to the selected node, or drag it onto the canvas.
-See the xref:node-overview.adoc[Node overview] to compare what each node can do.
+See the xref:nodes:node-overview.adoc[Node overview] to compare what each node can do.
 Drag the palette's right edge to resize it (double-click the edge to reset the width).
 Collapse the palette to a strip of category icons with its toggle button or Ctrl+B / Cmd+B,
 then click a category icon to pick a node from it.

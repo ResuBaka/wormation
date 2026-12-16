@@ -1,4 +1,5 @@
 = Expressions
+:page-aliases: ROOT:expressions.adoc
 
 Text fields of node parameters may contain placeholders in double curly braces:
 

@@ -1,0 +1,18 @@
+= AI
+
+Choose the assistant for drafting, nodes for model calls during execution, or MCP for an external client. Check tenant permissions before granting tools.
+
+== In the editor
+
+* xref:flow-assistant.adoc[]
+
+== In a workflow
+
+* xref:ai-nodes.adoc[]
+* xref:nodes:ai/index.adoc[]
+* xref:tutorials:extract.adoc[]
+
+== From an external agent
+
+* xref:ai-agents.adoc[]
+* xref:setup:team-access.adoc[]

@@ -38,7 +38,7 @@ export function databaseCatalog(props: {
     retry.value = undefined
   }
 
-  async function load(offset = 0) {
+  async function load(offset = 0, restoredSearch?: string) {
     const { credential, namespace, relation } = props
     if (!credential || props.readonly) return
     request?.abort()
@@ -56,7 +56,8 @@ export function databaseCatalog(props: {
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
     retry.value = undefined
     onPage?.([])
-    if (offset === 0) activeSearch = search.value
+    if (restoredSearch !== undefined) search.value = activeSearch = restoredSearch
+    else if (offset === 0) activeSearch = search.value
     names.value = []
     nextOffset.value = undefined
     loading.value = true
@@ -97,5 +98,6 @@ export function databaseCatalog(props: {
 
   return {
     search, names, currentOffset, nextOffset, loading, message, retry, reset, load,
+    position: () => ({ search: activeSearch, offset: currentOffset.value }),
   }
 }

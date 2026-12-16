@@ -128,6 +128,11 @@ function change(patch: Partial<Config>) {
 }
 
 const database = computed(() => all.value.some((field) => field.type === 'databaseTarget'))
+const databaseCredential = ref<{ id: string; database?: string }>()
+function resolveDatabase(field: string, credential?: Credential) {
+  if (field !== 'credential' || !dialect.value) return
+  databaseCredential.value = credential && { id: credential.id, database: credential.publicMeta.database }
+}
 const dialect = computed(() => {
   switch (props.nodeType?.type) {
     case 'integration.postgres': return 'PostgreSQL'
@@ -383,6 +388,7 @@ function applyExpanded() {
             :model-value="stringValue(field.name)"
             :base-url="stringValue('baseUrl')"
             @picked="setCredential(field.name, $event)"
+            @resolved="resolveDatabase(field.name, $event)"
             @edited="credentialRevision++"
           />
           <SubflowField
@@ -509,6 +515,8 @@ function applyExpanded() {
             :example="field.placeholder"
             :dialect="dialect"
             :credential="stringValue('credential')"
+            :namespace="parameterExpression(config, 'namespace') === undefined ? stringValue('namespace') : undefined"
+            :connection-database="databaseCredential?.id === stringValue('credential') ? databaseCredential?.database : undefined"
             :readonly="readonly"
             :model-value="stringValue('sql') ?? ''"
             @update:model-value="set('sql', $event)"

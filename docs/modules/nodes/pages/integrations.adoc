@@ -587,8 +587,16 @@ aborts the batch without publishing partial results. A retry can repeat
 committed external changes.
 
 Use *Expand editor* to edit a statement. Press Ctrl+Space
-for dialect keywords and loaded names. Choose *Browse schema* to see schemas or
-databases available to your credential. Expand a table or view for columns.
+for dialect keywords and loaded names. With a credential selected, *Browse schema*
+opens alongside the editor on desktop and loads in the background. On narrow
+screens, choose *Browse schema* to open it.
+
+The browser first tries the node's configured schema or database, then the
+last one browsed, then `public` for PostgreSQL or the connection database for
+MySQL/MariaDB. If only one namespace is visible, it opens automatically.
+Expand a table or view to see its columns. The editor remembers open branches
+and whether you hid the desktop pane while editing the same node and credential.
+Choose *Refresh schema browser* to reload metadata without losing your SQL.
 Keep multiple branches open. Use the magnifying glass in the toolbar or next
 to an expanded name to search that list. Press Enter to apply the filter or
 Escape to dismiss the search. Choose × on the filter to clear it.

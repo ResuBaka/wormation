@@ -275,7 +275,9 @@ export default {
       title: 'Write a parameterized SQL statement',
       steps: [
         'Choose either Run SQL operation. SQL is literal. For PostgreSQL enter SELECT $1::text AS value. For MySQL or MariaDB enter SELECT ? AS value. Set Bound parameters to ["{{ $json.value }}"]. PostgreSQL positions start at one; each ? takes the next value.',
-        'Choose Expand editor and press Ctrl+Space for suggestions. Choose Browse schema and expand a schema or database, then a table or view. Use the magnifying glass to search that list.',
+        'Choose Expand editor and press Ctrl+Space for suggestions. With a credential selected, Browse schema opens alongside the editor on desktop. On narrow screens, open it from the toolbar.',
+        'The browser tries the configured schema, the last one you browsed, then public for PostgreSQL or the connection database for MySQL and MariaDB. Expand a table or view for columns. Use the magnifying glass in the toolbar or beside an expanded name to search that list. Press Enter to apply and use × on the filter to clear it.',
+        'Choose Refresh schema browser to reload metadata. The editor remembers open branches and whether you hid the desktop pane while editing this node.',
         'Drag a name to its place in the SQL, or select it and choose Insert to replace selected text or insert at the caret. Use arrow keys to navigate and Enter to insert. The editor quotes names and includes the schema or database for tables and views.',
         'In a standalone flow, choose Execute to try the entire draft statement with the selected credential. Test input is one JSON object for $json in Bound parameters, for example {"value":"sample"}. Other flow nodes do not run. Inspect rows or rowsAffected under Results. Stop requests cancellation.',
         'Execution creates a run in history and writes can commit. Cancel discards your edits, not database changes. Apply to node changes only the SQL. For actual workflow input, use Load input and Test this node. Legacy statements keep their behavior until you choose Enable direct SQL.',

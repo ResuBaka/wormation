@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 
 - Release builds generate architecture-specific license notices and verify the downloads and all three images before publication.
-- Browse several database tables together and drag quoted names into the full-screen SQL editor.
+- The full-screen SQL editor opens the working schema on desktop, remembers open branches and lets you refresh metadata or drag quoted names into a statement.
 
 ## [0.26.0] - 2026-12-16
 

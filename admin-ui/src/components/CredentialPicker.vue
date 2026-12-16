@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { KeyRound, Pencil, Plus } from '@lucide/vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import { credentialClient, errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -20,7 +20,11 @@ const props = defineProps<{
   baseUrl?: string
   fixedBaseUrl?: string
 }>()
-const emit = defineEmits<{ picked: [credential: Credential | undefined]; edited: [credential: Credential] }>()
+const emit = defineEmits<{
+  picked: [credential: Credential | undefined]
+  edited: [credential: Credential]
+  resolved: [credential: Credential | undefined]
+}>()
 const model = defineModel<string>()
 const auth = useAuthStore()
 const credentials = ref<Credential[]>([])
@@ -38,6 +42,7 @@ const options = computed(() => {
   return items
 })
 const selected = computed(() => credentials.value.find((item) => item.id === model.value))
+watch(selected, credential => emit('resolved', credential))
 const missing = computed(() => !loading.value && !!model.value && !options.value.some((item) => item.value === model.value))
 const oauthNotice = computed(() => {
   if (!selected.value) return undefined

@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { ChevronRight, Columns3, Database, Search, Table2, X } from '@lucide/vue'
-import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef } from 'vue'
+import { ChevronRight, Columns3, Database, RefreshCw, Search, Table2, X } from '@lucide/vue'
+import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { databaseCatalog } from './databaseCatalog'
-import { identifier, sqlDragType, type Dialect } from './sql'
+import { identifier, sqlDragType, type Dialect, type SqlBrowserState } from './sql'
 
 const props = defineProps<{
-  credential: string; dialect: Dialect
+  credential: string; dialect: Dialect; namespace?: string; connectionDatabase?: string; previous?: SqlBrowserState
 }>()
 const emit = defineEmits<{ insert: [text: string] }>()
 const tree = ref<HTMLElement>()
@@ -51,16 +51,78 @@ function applySearch(page: Branch, value: string) {
   page.search = value
   load(page)
 }
+const lookup = databaseCatalog({ credential: props.credential })
 onScopeDispose(() => release([]))
 
-async function expand(path: string[]) {
+function snapshot(): SqlBrowserState {
+  return {
+    namespace: selected.value[0],
+    expanded: Array.from(branches.values(), page => ({ path: page.path, ...page.position() }))
+      .filter(entry => entry.path.length > 0 || entry.search || entry.offset),
+  }
+}
+
+async function preferredNamespace(page: Branch, previous?: SqlBrowserState) {
+  const fallback = props.dialect === 'PostgreSQL' ? 'public' : props.connectionDatabase
+  for (const name of new Set([props.namespace, previous?.namespace, fallback])) {
+    if (!name) continue
+    if (page.names.includes(name)) return name
+    if (page.nextOffset === undefined) continue
+    // A configured schema may sort beyond page one. Verify it by name
+    // without walking the catalog or replacing the user's unfiltered page.
+    lookup.search.value = name
+    if (!await lookup.load()) return
+    const visible = lookup.names.value.includes(name)
+    lookup.reset()
+    if (visible) return name
+  }
+  if (page.nextOffset === undefined && page.names.length === 1) return page.names[0]
+}
+
+async function expand(path: string[], previous?: SqlBrowserState) {
   const page = branch(path)
   branches.set(key(path), page)
-  await page.load()
+  const restore = previous?.expanded ?? []
+  const saved = restore.find(entry => key(entry.path) === key(path))
+  const loaded = await page.load(saved?.offset, saved?.search)
+  if (!loaded || branches.get(key(path)) !== page) return
+  // An explicit root search or page takes priority over automatic selection.
+  if (!path.length && !saved) {
+    const initialNames = page.names
+    const preferred = await preferredNamespace(page, previous)
+    if (branches.get('[]') !== page || page.names !== initialNames || selected.value.length) return
+    if (preferred) {
+      // Keep the working schema in view even with a long list.
+      page.names = [preferred, ...page.names.filter(name => name !== preferred)]
+      selected.value = [preferred]
+      void expand([preferred], previous)
+    }
+  }
+  for (const { path: child } of restore) {
+    if (child.length !== path.length + 1 || !path.every((name, i) => child[i] === name)) continue
+    if (page.names.includes(child[path.length]) && !branches.has(key(child))) void expand(child, previous)
+  }
 }
-void expand([])
+
+function refresh() {
+  const previous = snapshot()
+  drag = undefined
+  release([])
+  selected.value = []
+  void expand([], previous)
+}
+void expand([], props.previous)
+watch(() => props.connectionDatabase, name => {
+  const root = branches.get('[]')
+  if (name && props.dialect !== 'PostgreSQL' && root && !root.loading && !root.search
+    && !root.currentOffset && !selected.value.length && branches.size === 1 && root.names.includes(name)) {
+    selected.value = [name]
+    void expand([name])
+  }
+})
 
 function release(path: string[], includeSelf = true) {
+  if (!path.length) lookup.reset()
   for (const [id, page] of branches) {
     if (!includeSelf && page.path.length === path.length) continue
     if (path.every((name, i) => page.path[i] === name)) {
@@ -128,7 +190,7 @@ function takeDrop(token: string) {
   drag = undefined
   if (source?.token === token && rows.value.some(row => row.id === key(source.path))) return quote(source.path)
 }
-defineExpose({ names, takeDrop })
+defineExpose({ names, takeDrop, snapshot })
 
 function navigate(event: KeyboardEvent, path: string[]) {
   const items = Array.from(tree.value?.querySelectorAll<HTMLElement>('[role=treeitem]') ?? [])
@@ -165,6 +227,16 @@ function navigate(event: KeyboardEvent, path: string[]) {
       @click="toggleSearch($event, rootPage)"
     >
       <Search />
+    </Button>
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label="Refresh schema browser"
+      title="Refresh schema browser"
+      @mousedown.prevent
+      @click="refresh"
+    >
+      <RefreshCw />
     </Button>
     <Button
       size="sm"

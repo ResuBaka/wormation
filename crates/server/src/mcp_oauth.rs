@@ -21,15 +21,21 @@ use wormation_db::{
 use crate::{AppState, auth};
 
 const READ: &str = "flows:read";
-const SCOPES: [Scope; 8] = [
-    Scope::FlowsRead,
-    Scope::FlowsWrite,
-    Scope::RunsRead,
-    Scope::RunsExecute,
-    Scope::CredentialsRead,
-    Scope::TablesRead,
-    Scope::TablesWrite,
-    Scope::TablesManage,
+const SCOPES: [(Scope, &str); 8] = [
+    (Scope::FlowsRead, "Read and validate flows"),
+    (
+        Scope::FlowsWrite,
+        "Edit and publish flows and manage triggers",
+    ),
+    (Scope::RunsRead, "View run history, data and traces"),
+    (Scope::RunsExecute, "Start, retry and cancel runs"),
+    (
+        Scope::CredentialsRead,
+        "List credential metadata, not secrets",
+    ),
+    (Scope::TablesRead, "Read tables, rows and saved views"),
+    (Scope::TablesWrite, "Create, edit and delete rows"),
+    (Scope::TablesManage, "Change table schemas"),
 ];
 
 pub fn router() -> Router<AppState> {
@@ -82,7 +88,7 @@ async fn metadata(State(state): State<AppState>) -> Result<Json<Value>, StatusCo
         "grant_types_supported": ["authorization_code"],
         "token_endpoint_auth_methods_supported": ["none"],
         "code_challenge_methods_supported": ["S256"],
-        "scopes_supported": SCOPES.map(Scope::as_str)
+        "scopes_supported": SCOPES.map(|(scope, _)| scope.as_str())
     })))
 }
 
@@ -218,7 +224,7 @@ fn requested_scopes(
         .split_ascii_whitespace()
     {
         let scope = raw.parse::<Scope>().map_err(|_| StatusCode::BAD_REQUEST)?;
-        if !SCOPES.contains(&scope) || !principal.allows(scope) {
+        if !SCOPES.iter().any(|(allowed, _)| *allowed == scope) || !principal.allows(scope) {
             return Err(StatusCode::FORBIDDEN);
         }
         scopes.push(scope.as_str().to_owned());
@@ -283,26 +289,34 @@ async fn authorize(
     .into_iter()
     .find(|tenant| tenant.id == principal.tenant_id)
     .ok_or(StatusCode::UNAUTHORIZED)?;
+    let permissions: String = SCOPES
+        .iter()
+        .filter(|(scope, _)| scopes.iter().any(|name| name == scope.as_str()))
+        .map(|(scope, label)| {
+            format!(
+                "<li><span>{label}</span><code>{}</code></li>",
+                scope.as_str()
+            )
+        })
+        .collect();
+    let nonce = new_token();
     let body = format!(
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Authorize MCP client</title>\
-         <h1>Authorize MCP client</h1><p>Client: <b>{}</b></p><p>Redirect: {}</p>\
-         <p>Tenant: {} ({})</p><p>Permissions: {}</p><form method=\"post\">\
-         <input type=\"hidden\" name=\"csrf\" value=\"{}\">\
-         <input type=\"hidden\" name=\"tenant\" value=\"{}\">\
-         <button name=\"decision\" value=\"approve\">Authorize</button> \
-         <button name=\"decision\" value=\"deny\">Deny</button></form></html>",
-        html(&client.name),
-        html(&input.redirect_uri),
-        html(&tenant.name),
-        html(&tenant.slug),
-        html(&scopes.join(", ")),
-        html(csrf),
-        tenant.id,
+        include_str!("mcp_oauth/consent.html"),
+        nonce = nonce,
+        styles = include_str!("mcp_oauth/consent.css"),
+        client = html(&client.name),
+        redirect = html(&input.redirect_uri),
+        tenant = html(&tenant.name),
+        slug = html(&tenant.slug),
+        permissions = permissions,
+        csrf = html(csrf),
+        tenant_id = tenant.id,
     );
     // Chromium applies form-action to redirects after a form submission.
     let callback = Url::parse(&input.redirect_uri).map_err(|_| StatusCode::BAD_REQUEST)?;
     let policy = format!(
-        "default-src 'none'; form-action 'self' {}; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; style-src 'nonce-{nonce}'; img-src 'self'; \
+         form-action 'self' {}; frame-ancestors 'none'; base-uri 'none'",
         callback.origin().ascii_serialization()
     );
     Ok((

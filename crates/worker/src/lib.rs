@@ -4,6 +4,7 @@ mod credential_jobs;
 mod credential_resolver;
 mod executor;
 mod git_jobs;
+mod graphql;
 mod keys;
 mod managed;
 mod marketplace;
@@ -290,6 +291,12 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
             )),
         )
     };
+    let graphql_jobs = tokio::spawn(graphql::run(
+        pool.clone(),
+        credential_key.clone(),
+        services.clone(),
+        network.clone(),
+    ));
     let credential_jobs = credential_key.as_ref().map(|key| {
         tokio::spawn(credential_jobs::run(
             pool.clone(),
@@ -461,6 +468,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
 
     tracing::info!("waiting for in-flight runs");
     event_poller.abort();
+    graphql_jobs.abort();
     trigger_samples.abort();
     git_jobs.abort();
     for task in fetchers {

@@ -6,15 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-### Fixed
-
-- Discord v2 rejects message responses with missing or non-string content or an incorrect channel. Empty message text remains valid.
-- Network Diagnostics now reports TCP socket timeouts as `timeout` rather than `unreachable`, with `open: null`.
-- Discord v2 accepts expressions in React with Emoji and requires one Unicode emoji sequence or a custom `name:id` for both literals and rendered values.
-
-### Changed
-
-- The documentation now groups installation, development, architecture, plugins, nodes, AI, use cases and tutorials by task. Existing page bookmarks still work.
+## [0.26.0] - 2026-12-16
 
 ### Added
 
@@ -24,13 +16,23 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Render Markdown as HTML fragments with tables, strikethrough, escaped raw HTML and filtered links.
 - Chain up to eight expressions on each Map Fields v2 connection, preview the typed result and reorder steps before conversion.
 - Remember non-secret flow and tenant values across runs with Variable, and carry temporary JSON across steps with Stack. Manage test and live values separately.
-- Route original items by Record Exists with database node behavior v2 on PostgreSQL, MySQL and MariaDB.
-- Count, update or delete matching rows and invoke functions or procedures with ordered parameters on database nodes v2.
+- PostgreSQL, MySQL and MariaDB nodes v2 can route original items based on whether a matching record exists, count, update or delete matching rows, and call functions or procedures with ordered parameters.
 - Write SQL with PostgreSQL, MySQL and MariaDB highlighting, completion and a full-screen schema browser.
+- Explore GraphQL schemas, complete queries with field suggestions and run queries or mutations without running the rest of the flow. MCP clients can load schemas with `begin_graphql_schema` and `get_graphql_schema`.
 - Expand Map Fields, JavaScript and raw node JSON into a full-screen editor with a separate draft.
 - Filter, If and Switch now support typed comparisons, date and array operations, and optional per-rule type conversion.
 - Build minute, hourly, daily, weekly and monthly schedules without cron syntax. Search time zones in Schedule, Date & Time and Google Calendar.
+
+### Changed
+
 - Plugin removal now lists blocking accounts and compatible versions, with links to review usage and grant reuse before rechecking.
+- The documentation now groups installation, development, architecture, plugins, nodes, AI, use cases and tutorials by task. Existing page bookmarks still work.
+
+### Fixed
+
+- Discord v2 accepts expressions in React with Emoji and requires one Unicode emoji sequence or a custom `name:id` for both literals and rendered values.
+- Discord v2 rejects message responses with missing or non-string content or an incorrect channel. Empty message text remains valid.
+- Network Diagnostics now reports TCP socket timeouts as `timeout` rather than `unreachable`, with `open: null`.
 
 ### Changed
 
@@ -83,6 +85,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Plugin credentials can describe a whole connection. Credential types declare public connection fields, including selects with defaults, and with `expose = true` the plugin receives the credential's Service URL and public fields, never its secrets. A new `oauth2_client_credentials` strategy exchanges a client ID and secret at the publisher's approved token URL and refreshes the token on the worker. A node can accept several credential types, for example a token connection and an OAuth connection. Fields can carry help texts and placeholders, the Service URL of a plugin credential can be changed by entering its secrets again, and types can accept a base path in it, such as a tenant ID.
 - Installation administrators can preview light and dark color schemes in **Platform appearance** before saving them for everyone.
 - Installation administrators can set a default corner radius, starting at `0.375rem`. Users can override it and preview both color schemes and corners under **Account menu → Appearance** before saving their browser preferences.
+- Search the topic list when choosing an icon or emoji for a flow or table.
+
+### Changed
+
+- The active navigation underline now animates unless you prefer reduced motion. Settings pages, creation dialogs and changelog filters have more consistent spacing. Thanks to @ResuBaka for [PR #1](https://github.com/wormation/wormation/pull/1).
+- The default corner radius increased from 2px to 6px. Existing installations using 2px automatically switch to 6px.
 
 ### Fixed
 
@@ -539,7 +547,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.25.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.26.0...main
+[0.26.0]: https://github.com/wormation/wormation/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/wormation/wormation/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/wormation/wormation/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/wormation/wormation/compare/v0.23.0...v0.24.0

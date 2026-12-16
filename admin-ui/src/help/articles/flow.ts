@@ -22,6 +22,14 @@ export default {
       ],
       paragraphs: ['For operator-approved operations with an SFTP credential, use SSH Command instead.'],
     },
+    {
+      title: 'Explore a GraphQL API',
+      paragraphs: [
+        'Enter the endpoint and optionally select an HTTP credential. Load schema enables Ctrl+Space suggestions. Open playground also loads the schema. Browse Query or Mutation, follow a return type and click + beside a field to insert it. Replace argument placeholders with values or declare variables in the document.',
+        'Enter Variables as a JSON object. Select an operation if the document has several. Raw JSON payload is the entire POST body, including query, variables and operationName. Use it for custom templates. If introspection is disabled you can still write and run a document.',
+        'Run sends a real request and records an isolated draft run. Confirm mutations carefully: Cancel cannot reverse changes on the API. For expressions, choose Resolve with first input from a selected run or copy the request and supply concrete values. Apply to node keeps your original expressions; Cancel discards playground edits.',
+      ],
+    },
     { title: 'Match on multiple fields in Merge', paragraphs: ['Choose Combine by matching field and enter a field path for each input. Select Add field to enter another set of paths. For example, match customer_id first and order_id second to keep orders from different customers separate. All fields must match. Use the × beside an extra condition to remove it.'] },
     { title: 'Connect a plugin node', paragraphs: ['Use + beside the credential picker to create a credential for this package version. Verify the destination, test the connection if available, then save. A selection can be reused by other nodes bound to the same type. If access was revoked, restore the approval or clear an optional selection before running again.'] },
     { title: 'Choose how much history to keep', paragraphs: ['Open Flow settings → Retention. Override one field at a time or choose Use tenant default. Save retention separately from the graph. Changes apply to existing history on cleanup. A tenant using combined limits must adopt split limits first.', 'Version history keeps the newest saved revisions plus the current publication. A run can still show an expired revision number. Refresh history if a version disappears while you are comparing it.'] },

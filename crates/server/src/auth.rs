@@ -118,6 +118,13 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.CredentialService/WatchCredentialJob" => {
             session && scoped(Scope::CredentialsRead)
         }
+        "/wormation.v1.CredentialService/BeginGraphqlSchema"
+        | "/wormation.v1.CredentialService/GetGraphqlSchema" => {
+            session
+                && scoped(Scope::CredentialsRead)
+                && scoped(Scope::FlowsWrite)
+                && scoped(Scope::RunsExecute)
+        }
         "/wormation.v1.CredentialService/BeginDatabaseCatalog"
         | "/wormation.v1.CredentialService/GetDatabaseCatalog" => {
             session && scoped(Scope::CredentialsRead) && scoped(Scope::FlowsWrite)

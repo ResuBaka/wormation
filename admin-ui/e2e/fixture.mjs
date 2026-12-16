@@ -1,5 +1,15 @@
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { createServer } from 'node:http'
+import { buildSchema, graphql } from 'graphql'
+
+const schema = buildSchema(`
+  enum Color { RED BLUE }
+  type Product { name: String! related: Product price: Int @deprecated(reason: "Use amount") amount: Int }
+  type Query { product(color: Color!): Product greeting: String }
+  type Mutation { increment: Int! }
+`)
+let mutations = 0
+let introspections = 0
 
 const issuer = `http://127.0.0.1:${process.env.E2E_FIXTURE_PORT}/oidc`
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -10,6 +20,22 @@ const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 const items = Array.from({ length: 25 }, (_, index) => `fixture-row-${index + 1}`)
 
 createServer(async (request, response) => {
+  if (request.url === '/graphql/count') return response.end(JSON.stringify({ mutations, introspections }))
+  if (request.url === '/graphql') {
+    if (request.headers.authorization !== 'Bearer graphql-fixture') return response.writeHead(401).end()
+    let raw = ''
+    for await (const chunk of request) raw += chunk
+    const { query, operationName, variables } = JSON.parse(raw)
+    if (query.includes('__schema')) introspections++
+    const result = await graphql({
+      schema, source: query, operationName, variableValues: variables,
+      rootValue: {
+        product: ({ color }) => ({ name: `${color} shirt`, amount: () => { throw new Error('Unavailable') } }),
+        increment: () => ++mutations,
+      },
+    })
+    return response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
+  }
   if (request.url === '/CHANGELOG.md') {
     return response.end('## [99.0.0] - 2026-01-01\n### Fixed\n- Address CVE-2026-12345\n### Security\n- Tighten checks')
   }

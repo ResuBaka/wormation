@@ -32,6 +32,7 @@ const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptFi
 const SqlField = defineAsyncComponent(() => import('./fields/SqlField.vue'))
 const WorkflowVariables = defineAsyncComponent(() => import('@/components/WorkflowVariables.vue'))
 const DatabaseArguments = defineAsyncComponent(() => import('./fields/DatabaseArguments.vue'))
+const GraphqlField = defineAsyncComponent(() => import('./graphql/GraphqlField.vue'))
 const AgentLibrary = defineAsyncComponent(() => import('./fields/AgentLibrary.vue'))
 const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vue'))
 const MappingEditor = defineAsyncComponent(() => import('./fields/MappingEditor.vue'))
@@ -42,12 +43,15 @@ const emit = defineEmits<{ 'update:config': [Config]; 'flush-note': []; 'use-inl
 
 const all = computed(() => fields(props.nodeType))
 const scheduleZone = computed(() => props.nodeType?.type === 'trigger.cron' ? all.value.find(f => f.widget === 'timezone') : undefined)
+const graphql = computed(() => props.nodeType?.type === 'integration.graphql' && !props.readonly && parameterExpression(props.config, 'body') === undefined)
+const credentialRevision = ref(0)
 const isMerge = computed(() => props.nodeType?.type === 'core.merge')
 const visibilityConfig = computed(() => isMerge.value
   ? { ...props.config, combineInputCount: inputPorts(props.nodeType, props.config).length }
   : props.config)
 const visible = computed(() => all.value
   .filter(f => !(scheduleZone.value && (f.name === 'expression' || f === scheduleZone.value)))
+  .filter(f => !(graphql.value && f.name === 'operation'))
   .filter((f) => f.type !== 'subflowMapping' && isVisible(f, visibilityConfig.value, all.value))
   .map((field) => isMerge.value && field.name === 'branch'
     ? { ...field, options: field.options?.slice(0, inputPorts(props.nodeType, props.config).length) }
@@ -340,9 +344,9 @@ function applyExpanded() {
           :class="{ inline: field.type === 'boolean' && !field.runtimeType }"
         >
           <label
-            v-if="field.type !== 'mergeFields' && !field.type.startsWith('database') && !isSubflowInputSchema(field)"
+            v-if="!(graphql && field.name === 'body') && field.type !== 'mergeFields' && !field.type.startsWith('database') && !isSubflowInputSchema(field)"
             :for="`${nodeId}-${field.name}`"
-          >{{ field.label }}</label>
+          >{{ graphql && field.name === 'baseUrl' ? 'Endpoint' : field.label }}</label>
           <AgentLibrary
             v-if="!readonly && nodeType?.type === 'ai.agent' && (field.name === 'tools' || field.name === 'skills')"
             :key="nodeId"
@@ -351,8 +355,19 @@ function applyExpanded() {
             :field="field.name"
             @change="set(field.name, $event)"
           />
+          <GraphqlField
+            v-if="graphql && field.name === 'body'"
+            :key="`${nodeId}:${credentialRevision}`"
+            :endpoint="stringValue('baseUrl') || ''"
+            :node-id="nodeId"
+            :run-id="runId"
+            :credential="stringValue('credential')"
+            :parameters="config.query"
+            :model-value="stringValue('body') ?? '{}'"
+            @update:model-value="set('body', $event)"
+          />
           <MergeFields
-            v-if="field.type === 'mergeFields'"
+            v-else-if="field.type === 'mergeFields'"
             :count="inputPorts(nodeType, config).length"
             :model-value="value(field.name)"
             @update:model-value="set(field.name, $event)"
@@ -362,12 +377,13 @@ function applyExpanded() {
             :input-id="`${nodeId}-${field.name}`"
             :types="nodeType?.credentials.find((entry) => entry.field === field.name)?.types ?? []"
             :empty-label="nodeType?.type === 'integration.ssh' && field.name === 'jumpCredential' ? 'Direct connection' : undefined"
-            :anonymous="(nodeType?.type.startsWith('tenantpkg.') || nodeType?.type.startsWith('devlink.')) && nodeType.credentials.some(entry => entry.field === field.name && !entry.required)"
+            :anonymous="graphql || ((nodeType?.type.startsWith('tenantpkg.') || nodeType?.type.startsWith('devlink.')) && nodeType.credentials.some(entry => entry.field === field.name && !entry.required))"
             :node-type="nodeType?.type"
             :disabled="readonly"
             :model-value="stringValue(field.name)"
             :base-url="stringValue('baseUrl')"
             @picked="setCredential(field.name, $event)"
+            @edited="credentialRevision++"
           />
           <SubflowField
             v-else-if="field.type === 'subflow'"

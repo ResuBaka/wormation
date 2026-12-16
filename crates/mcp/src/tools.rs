@@ -674,6 +674,12 @@ struct UpdateFlowIcon {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct BeginGraphqlSchema {
+    endpoint: String,
+    credential_id: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct BeginDatabaseCatalog {
     credential_id: String,
     /// Omit this and relation to list PostgreSQL schemas or MySQL/MariaDB databases.
@@ -3280,6 +3286,47 @@ impl Mcp {
         .map_err(app_error)?;
         output(
             json!({"flows": page.flows, "flow_count": page.flow_count, "next_offset": page.next_offset}),
+        )
+    }
+
+    #[tool(
+        description = "Introspect a GraphQL endpoint. Poll get_graphql_schema with the returned ID."
+    )]
+    async fn begin_graphql_schema(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<BeginGraphqlSchema>,
+    ) -> Tool {
+        tenant(&parts, Scope::CredentialsRead)?;
+        let caller = sample_caller(&parts)?;
+        let job = wormation_app::graphql::begin(
+            &self.pool,
+            caller.tenant,
+            caller.actor,
+            &input.endpoint,
+            input.credential_id.as_deref().map(id).transpose()?,
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({"id": job}))
+    }
+
+    #[tool(
+        description = "Read a GraphQL introspection result. Both schema and error are null while pending."
+    )]
+    async fn get_graphql_schema(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<Id>,
+    ) -> Tool {
+        tenant(&parts, Scope::CredentialsRead)?;
+        let caller = sample_caller(&parts)?;
+        let page =
+            wormation_app::graphql::get(&self.pool, caller.tenant, caller.actor, id(&input.id)?)
+                .await
+                .map_err(app_error)?;
+        output(
+            json!({"schema":page.schema_json.and_then(|s| serde_json::from_str::<Value>(&s).ok()), "error":page.error}),
         )
     }
 

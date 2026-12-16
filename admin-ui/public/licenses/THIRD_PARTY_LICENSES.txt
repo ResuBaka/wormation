@@ -36,6 +36,7 @@ shadcn-vue vendored | MIT | admin-ui | text-69f84f4ad77be299
 @codemirror/lang-json 6.0.2 | MIT | admin-ui | text-05c6130cda97e760
 @codemirror/lang-sql 6.10.0 | MIT | admin-ui | text-05c6130cda97e760
 @codemirror/language 6.13.1 | MIT | admin-ui | text-05c6130cda97e760
+@codemirror/lint 6.9.8 | MIT | admin-ui | text-05c6130cda97e760
 @codemirror/state 6.7.6 | MIT | admin-ui | text-05c6130cda97e760
 @codemirror/streamparser 6.0.0 | MIT | admin-ui | text-05c6130cda97e760
 @codemirror/view 6.44.2 | MIT | admin-ui | text-05c6130cda97e760
@@ -87,6 +88,8 @@ shadcn-vue vendored | MIT | admin-ui | text-69f84f4ad77be299
 aria-hidden 1.2.6 | MIT | admin-ui | text-30f0cfddf483d112
 class-variance-authority 0.7.1 | Apache-2.0 | admin-ui | text-0ccbf956cffc8dcf
 clsx 2.1.1 | MIT | admin-ui | text-9a9edad7baae5262
+cm6-graphql 1.0.0 | MIT | admin-ui | text-77b45e50c9f1aabd
+crelt 1.0.7 | MIT | admin-ui | text-23852ebf6aef7fad
 d3-color 3.1.1 | ISC | admin-ui | text-2a6d2d5f32ba0b75
 d3-dispatch 3.0.2 | ISC | admin-ui | text-2a6d2d5f32ba0b75
 d3-drag 3.0.1 | ISC | admin-ui | text-2a6d2d5f32ba0b75
@@ -98,6 +101,8 @@ d3-transition 3.0.2 | ISC | admin-ui | text-2a6d2d5f32ba0b75
 d3-zoom 3.0.1 | ISC | admin-ui | text-2a6d2d5f32ba0b75
 defu 6.1.7 | MIT | admin-ui | text-46231df5a7733c3f
 dompurify 3.5.1 | (MPL-2.0 OR Apache-2.0) | admin-ui | text-39d187efaa1d625d
+graphql-language-service 6.0.2 | MIT | admin-ui | text-4b18fbe55c4e8f91
+graphql 16.15.0 | MIT | admin-ui | text-35a11da7e877009d
 linkifyjs 4.4.0 | MIT | admin-ui | text-58e6f3677452cca0
 marked 17.0.6 | MIT | admin-ui | text-8e3a3f82f59a6095
 marked 18.4.1 | MIT | admin-ui | text-8e3a3f82f59a6095
@@ -120,6 +125,7 @@ style-mod 4.1.5 | MIT | admin-ui | text-cb4474e265473971
 tailwind-merge 3.7.3 | MIT | admin-ui | text-d4c70c7ce38cea87
 tailwindcss 4.3.5 | MIT | admin-ui | text-60e0b68c0f35c078
 tw-animate-css 1.4.0 | MIT | admin-ui | text-039184dfa0a82239
+vscode-languageserver-types 3.18.6 | MIT | admin-ui | text-ec9ee83580841e8e
 vue-router 5.6.1 | MIT | admin-ui | text-91a2845c4db44e74
 vue-sonner 2.0.9 | MIT | admin-ui | text-c94aa6106139c6d7
 vue 3.5.47 | MIT | admin-ui | text-1bb85cc9b13b81ef
@@ -749,6 +755,10 @@ npm:@codemirror/language@6.13.1
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 https://code.haverbeke.berlin/codemirror/language
 
+npm:@codemirror/lint@6.9.8
+Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+https://code.haverbeke.berlin/codemirror/lint
+
 npm:@codemirror/state@6.7.6
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 https://code.haverbeke.berlin/codemirror/state
@@ -953,6 +963,14 @@ npm:clsx@2.1.1
 Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
 lukeed/clsx
 
+npm:cm6-graphql@1.0.0
+Copyright (C) 2021 by GraphQL Contributors
+https://github.com/graphql/graphiql
+
+npm:crelt@1.0.7
+Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
+https://code.haverbeke.berlin/marijn/crelt
+
 npm:d3-color@3.1.1
 Copyright 2010-2026 Mike Bostock
 https://github.com/d3/d3-color
@@ -996,6 +1014,14 @@ unjs/defu
 npm:dompurify@3.5.1
 copyright license to reproduce, prepare Derivative Works of,
 git://github.com/cure53/DOMPurify
+
+npm:graphql-language-service@6.0.2
+Copyright (c) 2021 GraphQL Contributors
+https://github.com/graphql/graphiql
+
+npm:graphql@16.15.0
+Copyright (c) GraphQL Contributors
+https://github.com/graphql/graphql-js
 
 npm:linkifyjs@4.4.0
 Copyright (c) 2024 Nick Frasser
@@ -1099,6 +1125,10 @@ https://github.com/tailwindlabs/tailwindcss
 npm:tw-animate-css@1.4.0
 Copyright (c) 2025 Wombosvideo
 Wombosvideo/tw-animate-css
+
+npm:vscode-languageserver-types@3.18.6
+Copyright (c) Microsoft Corporation
+https://github.com/Microsoft/vscode-languageserver-node
 
 npm:vue-router@5.6.1
 Copyright (c) 2019-present Eduardo San Martin Morote
@@ -10805,6 +10835,28 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+text-23852ebf6aef7fad
+Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
 text-23f18e03dc49df91
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -15319,6 +15371,30 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
+
+
+text-35a11da7e877009d
+MIT License
+
+Copyright (c) GraphQL Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 text-35db1d7142adc928
@@ -21946,6 +22022,30 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+text-4b18fbe55c4e8f91
+MIT License
+
+Copyright (c) 2021 GraphQL Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 text-4b88a5a177a8d9a0
@@ -31959,6 +32059,30 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+
+
+text-77b45e50c9f1aabd
+MIT License
+
+Copyright (C) 2021 by GraphQL Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 
 text-77c8c5997b71ce09
@@ -53764,6 +53888,20 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+text-ec9ee83580841e8e
+Copyright (c) Microsoft Corporation
+
+All rights reserved.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 
 text-eccdff156aafe5f0
                                  Apache License

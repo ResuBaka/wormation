@@ -1,0 +1,38 @@
+query IntrospectionQuery {
+  __schema {
+    queryType { name }
+    mutationType { name }
+    subscriptionType { name }
+    types {
+      kind name description
+      fields(includeDeprecated: true) {
+        name description args { ...Input } type { ...Ref }
+        isDeprecated deprecationReason
+      }
+      inputFields { ...Input }
+      interfaces { ...Ref }
+      enumValues(includeDeprecated: true) { name description isDeprecated deprecationReason }
+      possibleTypes { ...Ref }
+    }
+    directives { name description locations args { ...Input } }
+  }
+}
+fragment Input on __InputValue { name description type { ...Ref } defaultValue }
+fragment Ref on __Type {
+  kind name
+  ofType { kind name
+    ofType { kind name
+      ofType { kind name
+        ofType { kind name
+          ofType { kind name
+            ofType { kind name
+              ofType { kind name
+                ofType { kind name }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

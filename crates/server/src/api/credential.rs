@@ -995,6 +995,51 @@ impl CredentialService for CredentialApi {
 
     type WatchCredentialJobStream = ReceiverStream<Result<pb::WatchCredentialJobResponse, Status>>;
 
+    async fn begin_graphql_schema(
+        &self,
+        req: Request<pb::BeginGraphqlSchemaRequest>,
+    ) -> Result<Response<pb::BeginGraphqlSchemaResponse>, Status> {
+        let p = auth::principal(&req)?;
+        let actor = p
+            .user_id
+            .ok_or_else(|| Status::permission_denied("missing actor"))?;
+        let input = req.get_ref();
+        let id = wormation_app::graphql::begin(
+            &self.state.pool,
+            p.tenant_id,
+            actor,
+            &input.endpoint,
+            input.credential_id.as_deref().map(parse_id).transpose()?,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::BeginGraphqlSchemaResponse {
+            job_id: id.to_string(),
+        }))
+    }
+
+    async fn get_graphql_schema(
+        &self,
+        req: Request<pb::GetGraphqlSchemaRequest>,
+    ) -> Result<Response<pb::GetGraphqlSchemaResponse>, Status> {
+        let p = auth::principal(&req)?;
+        let actor = p
+            .user_id
+            .ok_or_else(|| Status::permission_denied("missing actor"))?;
+        let page = wormation_app::graphql::get(
+            &self.state.pool,
+            p.tenant_id,
+            actor,
+            parse_id(&req.get_ref().job_id)?,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::GetGraphqlSchemaResponse {
+            schema_json: page.schema_json.unwrap_or_default(),
+            error: page.error.unwrap_or_default(),
+        }))
+    }
+
     async fn begin_database_catalog(
         &self,
         req: Request<pb::BeginDatabaseCatalogRequest>,

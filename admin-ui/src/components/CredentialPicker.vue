@@ -20,7 +20,7 @@ const props = defineProps<{
   baseUrl?: string
   fixedBaseUrl?: string
 }>()
-const emit = defineEmits<{ picked: [credential: Credential | undefined] }>()
+const emit = defineEmits<{ picked: [credential: Credential | undefined]; edited: [credential: Credential] }>()
 const model = defineModel<string>()
 const auth = useAuthStore()
 const credentials = ref<Credential[]>([])
@@ -84,6 +84,7 @@ function onSaved(credential: Credential) {
   if (index >= 0) credentials.value[index] = credential
   else credentials.value.push(credential)
   if (!editing.value) pick(credential.id)
+  else emit('edited', credential)
 }
 
 function pick(value?: string) {

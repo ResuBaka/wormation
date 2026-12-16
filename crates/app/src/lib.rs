@@ -9,6 +9,7 @@ pub mod events;
 pub mod flow_directory;
 pub mod flows;
 pub mod git;
+pub mod graphql;
 pub mod history;
 pub mod internal_tables;
 pub mod mapping;

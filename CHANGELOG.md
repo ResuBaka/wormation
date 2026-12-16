@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- The MCP authorization page now shows the tenant, redirect URL and a plain-language description of each requested permission in a centered layout with light and dark modes.
+
 ## [0.25.0] - 2026-12-16
 
 ### Added

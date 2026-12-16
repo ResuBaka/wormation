@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-16
+
 ### Added
 
 - Configure SSH commands, working directories and file transfers in the flow editor with dedicated password or private-key credentials and an optional jump host.
@@ -507,7 +509,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.24.1...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.25.0...main
+[0.25.0]: https://github.com/wormation/wormation/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/wormation/wormation/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/wormation/wormation/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/wormation/wormation/compare/v0.22.0...v0.23.0

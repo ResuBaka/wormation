@@ -22,6 +22,7 @@ availability = {
     'integration.sshCommand': 'Requires an approved operation in `WORMATION_SSH_COMMANDS_FILE`.',
 }
 details = {
+    'core.mapFields': 'Behavior v2 requires `version: 2` and accepts `transforms` on each rule. See xref:nodes:nodes.adoc#map-fields[Map Fields] for expression scope and upgrade steps.',
     'core.variable': 'See xref:nodes:nodes.adoc#variable-stack[scope, lanes and revision checks].',
     'core.stack': 'See xref:nodes:nodes.adoc#variable-stack[run lifetime and stack limits].',
     'core.if': 'The true and false branches partition input items. Empty conditions match every item. See xref:nodes:nodes.adoc#_conditions[typed comparisons and regex limits].',

@@ -697,7 +697,7 @@ impl Page {
 
 #[derive(Deserialize, JsonSchema)]
 struct MappingPreview {
-    /// Map Fields version 1 configuration. Pass an empty rows list to validate.
+    /// Map Fields config v1 or v2. Each v2 rule may include transforms: ["{{ trim($value) }}", "{{ lower($value) }}"]. Up to eight steps before conversion. Pass empty rows to validate.
     config: Value,
     rows: Vec<Value>,
 }

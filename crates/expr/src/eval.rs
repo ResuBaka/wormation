@@ -126,6 +126,29 @@ impl<'a> CompiledExpression<'a> {
         self.evaluate_at(scope, chrono::Utc::now())
     }
 
+    /// Evaluate typed transformations with one clock and work budget.
+    /// Errors carry the one-based index of the failing expression.
+    pub fn chain(
+        steps: &[Self],
+        scope: &Scope<'_>,
+        mut value: Value,
+    ) -> Result<Value, (usize, ExprError)> {
+        let now = chrono::Utc::now();
+        let mut work = Work::default();
+        for (index, step) in steps.iter().enumerate() {
+            value = Eval {
+                now,
+                scope,
+                work: &mut work,
+                current: Some(&value),
+                element: None,
+            }
+            .evaluate(&step.0)
+            .map_err(|error| (index + 1, error))?;
+        }
+        Ok(value)
+    }
+
     pub(crate) fn evaluate_at(
         &self,
         scope: &Scope<'_>,
@@ -135,6 +158,7 @@ impl<'a> CompiledExpression<'a> {
             now,
             scope,
             work: &mut Work::default(),
+            current: None,
             element: None,
         }
         .evaluate(&self.0)
@@ -145,6 +169,30 @@ impl<'a> CompiledExpression<'a> {
 struct Work {
     steps: usize,
     bytes: usize,
+}
+
+#[test]
+fn chain_scopes_and_cumulative_budget() {
+    let scope = Scope::bare("", &Value::Null);
+    let parse = |s| CompiledExpression::parse(s).unwrap();
+    let outer = parse("$value.name");
+    assert!(outer.evaluate(&scope).is_err());
+    let steps = [parse(
+        "join(mapBy($value.names, $value + $index), ',') + $value.name",
+    )];
+    let input = serde_json::json!({"names":["a","b"],"name":"!"});
+    assert_eq!(
+        CompiledExpression::chain(&steps, &scope, input).unwrap(),
+        "a0,b1!"
+    );
+    assert!(CompiledExpression::chain(&[parse("$index")], &scope, Value::Null).is_err());
+    let identity = "mapBy($value, $value)";
+    let values = Value::Array(vec![Value::Null; 300]);
+    assert!(CompiledExpression::chain(&[parse(identity)], &scope, values.clone()).is_ok());
+    assert!(matches!(
+        CompiledExpression::chain(&[parse(identity), parse(identity)], &scope, values),
+        Err((2, ExprError::Limit(_)))
+    ));
 }
 
 impl Work {
@@ -169,6 +217,7 @@ struct Eval<'a, 's, 'w> {
     now: chrono::DateTime<chrono::Utc>,
     scope: &'a Scope<'s>,
     work: &'w mut Work,
+    current: Option<&'a Value>,
     element: Option<(&'a Value, usize)>,
 }
 
@@ -178,7 +227,13 @@ fn missing_element(name: &str) -> ExprError {
     ))
 }
 
-impl Eval<'_, '_, '_> {
+impl<'a> Eval<'a, '_, '_> {
+    fn bound_value(&self) -> Result<&'a Value, ExprError> {
+        self.element
+            .map(|(v, _)| v)
+            .or(self.current)
+            .ok_or_else(|| missing_element("$value"))
+    }
     fn copy(&mut self, value: &Value) -> Result<Value, ExprError> {
         self.work.charge(value)?;
         Ok(value.clone())
@@ -210,8 +265,7 @@ impl Eval<'_, '_, '_> {
             Expr::Variable("$now") => self.now.to_rfc3339().into(),
             Expr::Variable("$itemIndex") => self.scope.item_index.into(),
             Expr::Variable("$value") => {
-                let (value, _) = self.element.ok_or_else(|| missing_element("$value"))?;
-                return self.copy(value);
+                return self.copy(self.bound_value()?);
             }
             Expr::Variable("$index") => self
                 .element
@@ -311,6 +365,7 @@ impl Eval<'_, '_, '_> {
                 now: self.now,
                 scope: self.scope,
                 work: self.work,
+                current: self.current,
                 element: Some((&item, index)),
             }
             .evaluate(body)?;
@@ -353,10 +408,7 @@ impl Eval<'_, '_, '_> {
         let value = match receiver {
             Expr::Variable("$json") => key(self.scope.json, &property),
             Expr::Variable("$vars") => key(self.scope.variables, &property),
-            Expr::Variable("$value") => key(
-                self.element.ok_or_else(|| missing_element("$value"))?.0,
-                &property,
-            ),
+            Expr::Variable("$value") => key(self.bound_value()?, &property),
             Expr::Variable("$input") if accessor == Some("length") => {
                 return Ok(self.scope.input.len().into());
             }

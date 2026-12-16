@@ -66,7 +66,10 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
         .register_version(2, Arc::new(basic::Log { legacy: false }))
         .expect("unique Log v2");
     registry.register(Arc::new(set::Set));
-    registry.register(Arc::new(mapping::MapFields));
+    registry.register(Arc::new(mapping::MapFields(1)));
+    registry
+        .register_version(2, Arc::new(mapping::MapFields(2)))
+        .expect("Map Fields v2");
     registry.register(Arc::new(conditional::If));
     registry.register(Arc::new(conditional::Filter));
     registry.register(Arc::new(conditional::Switch));

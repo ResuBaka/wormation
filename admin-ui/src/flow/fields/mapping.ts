@@ -63,7 +63,7 @@ export function internalBindings(columns: readonly InternalColumn[], keys: Reado
   }
   return patch
 }
-export type Rule = { to: string[]; from?: string[]; expr?: string; literal?: unknown; type?: string; missing?: string; null?: string; fallback?: unknown }
+export type Rule = { to: string[]; from?: string[]; expr?: string; literal?: unknown; transforms?: string[]; type?: string; missing?: string; null?: string; fallback?: unknown }
 export type Candidate = { rule: Rule; reason: string; selected: boolean }
 export const casts = ['copy', 'string', 'integer', 'decimal-string', 'boolean']
 export function targetRuleDefaults(field: Field): Rule {
@@ -81,6 +81,7 @@ export function isField(v: unknown): v is Field {
 }
 export function isRule(v: unknown): v is Rule {
   return record(v) && path(v.to) && (v.from === undefined || path(v.from))
+    && (v.transforms === undefined || (Array.isArray(v.transforms) && v.transforms.length <= 8 && v.transforms.every(step => typeof step === 'string')))
     && ['type', 'missing', 'null', 'expr'].every(k => v[k] === undefined || typeof v[k] === 'string')
 }
 

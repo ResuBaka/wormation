@@ -14,7 +14,7 @@ async function open(page: Page, baseUrl: string | undefined, type: string, name:
       { id: 'start', type: 'trigger.start', configJson: '{}' },
       { id: 'edit', type, x: 300, configJson: JSON.stringify(config) },
     ], edges: [{ from: 'start', to: 'edit' }],
-  } }, { headers: { Authorization: `Bearer ${token}` } })
+  } }, { headers: { Authorization: `Bearer ${token}`, 'x-wormation-node-versions': '1' } })
   if (!flow) throw new Error('Missing flow')
   await page.goto(`/flows/${flow.id}`)
   await page.getByLabel('Email', { exact: true }).fill(account.email)
@@ -24,6 +24,49 @@ async function open(page: Page, baseUrl: string | undefined, type: string, name:
   await node.dblclick()
   return node
 }
+
+test('upgrade Map Fields and preview ordered transforms', async ({ page, baseURL }) => {
+  test.skip(process.env.E2E_VERSIONED !== '1', 'Requires worker capability activation')
+  const node = await open(page, baseURL, 'core.mapFields', 'Map Fields', { version: 1, rules: [
+    { from: ['email'], to: ['contact', 'email'] },
+    { from: ['tags'], to: ['tags'] },
+    { from: ['id'], to: ['customerId'] },
+  ] })
+  await page.getByText('Preview upgrade to v2').click()
+  await page.getByRole('button', { name: 'Upgrade draft' }).click()
+  await expect(page.getByText(/Behavior v2/)).toBeVisible()
+  await page.getByText('Edit field mapping').click()
+  const dialog = page.getByRole('dialog', { name: 'Map Fields' })
+  const add = dialog.getByLabel('Add transform')
+  await add.nth(0).selectOption({ label: 'Trim' })
+  await add.nth(0).selectOption({ label: 'Lowercase' })
+  await dialog.getByLabel('Move step 2 up').press('Enter')
+  await dialog.getByText('Undo', { exact: true }).click()
+  await add.nth(1).selectOption({ label: 'Split' })
+  await add.nth(1).selectOption({ label: 'Custom' })
+  const expression = dialog.getByLabel('tags transform 2')
+  await expression.press('ControlOrMeta+a')
+  await page.keyboard.insertText('{{ mapBy($value, lower(trim($value))) }}')
+  await dialog.getByText('Define fields or paste JSON').click()
+  await dialog.getByPlaceholder('Temporary sample records').fill('{"email":"  Ada@EXAMPLE.org ","tags":" Red, Blue ","id":"007"}')
+  await dialog.getByText('Read JSON').click()
+  await dialog.getByText('Use schema').click()
+  const preview = page.waitForResponse(r => r.url().endsWith('/PreviewMapping'))
+  await dialog.getByText('Preview 1 rows').click()
+  await preview
+  const output = dialog.locator('pre').filter({ hasText: /"ada@example\.org"/ })
+  expect(JSON.parse(await output.innerText())).toEqual({ value: {
+    contact: { email: 'ada@example.org' }, tags: ['red', 'blue'], customerId: '007',
+  } })
+  await dialog.getByText('Apply mapping').click()
+  await page.getByRole('button', { name: 'Save draft*', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
+  await page.reload()
+  await node.dblclick()
+  await page.getByText('Edit field mapping').click()
+  await expect(expression).toContainText('mapBy')
+  await expect(dialog.locator('.cm-content').first()).toContainText('trim($value)')
+})
 
 test('scroll, resize, preview and map sixty fields without dragging', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

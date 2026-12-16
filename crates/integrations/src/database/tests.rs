@@ -165,7 +165,7 @@ async fn live_mysql_to_postgres_mapping() {
     source
         .sql(
             "execute",
-            &format!("INSERT INTO {table} VALUES ('007','a@b.test','Ada','L.')"),
+            &format!("INSERT INTO {table} VALUES ('007',' A@B.test ','Ada','L.')"),
         )
         .await;
     target.sql("execute",&format!("CREATE TABLE {table} (\"customerId\" text PRIMARY KEY, email text NOT NULL, full_name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), sequence_number bigint GENERATED ALWAYS AS IDENTITY)")).await;
@@ -200,11 +200,11 @@ async fn live_mysql_to_postgres_mapping() {
         .unwrap()
         .remove("main")
         .unwrap();
-    let config = json!({"version":1,"rules":[{"from":["customer_id"],"to":["customerId"]},{"from":["email"],"to":["email"]},{"expr":"{{ $json.given_name + ' ' + $json.family_name }}","to":["full_name"]}]});
+    let config = json!({"version":2,"rules":[{"from":["customer_id"],"to":["customerId"]},{"from":["email"],"to":["email"],"transforms":["{{ trim($value) }}","{{ lower($value) }}"]},{"expr":"{{ $json.given_name + ' ' + $json.family_name }}","to":["full_name"]}]});
     let preview = wormation_nodes::preview_mapping(&config, &rows).unwrap();
     assert!(target.sql("query", &format!("SELECT * FROM {table}")).await["main"].is_empty());
     let registry = Registry::with_builtins(&wormation_nodes::BuiltinOptions::default());
-    let mapper = registry.get("core.mapFields").unwrap();
+    let mapper = registry.lookup("core.mapFields", Some(2)).unwrap();
     let mapped = source
         .run_node(mapper.as_ref(), config, rows)
         .await

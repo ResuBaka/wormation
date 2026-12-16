@@ -164,6 +164,9 @@ export default {
       title: 'Map records between tables',
       id: 'map-fields',
       steps: [
+        'In Map Fields v2, connect email and choose Add step → Trim, then Lowercase. Edit the expressions directly, move steps up or down, or use Undo. Preview compares sample rows with the final conversion without writing to the destination.',
+        'Each of up to eight steps receives the previous result as $value. $json is the original row. In mapBy, filterBy and findBy, $value and $index refer to the current array element. Missing fields set to Omit skip all steps. Fallbacks and retained null enter the chain.',
+        'For older mappings, choose Preview upgrade to v2 and review before choosing Upgrade draft. This requires versioned writes and compatible workers. Test and publish the draft separately.',
         'For internal tables, connect Internal Table (List rows or Get row) → Map Fields → Internal Table (Create row or Update row). Select a table on each node. Use the main output, not page. You can also use an external database on either side.',
         'In Edit field mapping, choose Refresh from table under Source and Load target columns from a table under Target. Confirm each schema. After applying your rules, open the destination Internal Table and choose Use mapped fields. Existing values and clears are preserved. For Update row, supply the destination row ID.',
         'For database columns, connect the output of Map Fields directly to a PostgreSQL, MySQL or MariaDB node. Set that node to Insert row or Upsert row and select a table. Reopen Edit field mapping, choose Load target columns from a table and review the columns before choosing Use schema.',

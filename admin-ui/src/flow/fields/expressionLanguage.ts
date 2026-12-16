@@ -158,6 +158,7 @@ export function expressionCompletion(
   fields: readonly DataField[],
   nodes: readonly { value: string; label: string }[],
   raw = false,
+  transform = false,
 ): CompletionResult | null {
   if (context.pos > MAX_EXPRESSION_BYTES) return null
   const text = context.state.sliceDoc(0, context.pos)
@@ -253,7 +254,7 @@ export function expressionCompletion(
     from: word.from,
     options: [
       ...options,
-      ...(collectionCall.test(prefix) ? [...roots, '$value', '$index'] : roots).map((label) => ({ label, type: 'variable' })),
+      ...(collectionCall.test(prefix) ? [...roots, '$value', '$index'] : transform ? [...roots, '$value'] : roots).map((label) => ({ label, type: 'variable' })),
       ...(nodes.length ? [{ label: '$(', detail: 'Reference an earlier node', type: 'function' }] : []),
     ],
   }

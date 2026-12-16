@@ -9,6 +9,7 @@ import { expressionInputPage } from '../dataMapping'
 import type { Config } from '../schema'
 import { aiCandidates, casts, discover, isField, isRule, key, label, mappingContext, matchFields, tableFields, targetRuleDefaults, type Candidate, type Field, type Rule } from './mapping'
 import TargetFields from './TargetFields.vue'
+import ExpressionEditor from './ExpressionEditor.vue'
 
 const props = defineProps<{ nodeId: string; config: Config; runId?: string; readonly?: boolean }>()
 const emit = defineEmits<{ apply: [Config] }>()
@@ -105,7 +106,30 @@ const suggestions = ref<Candidate[]>([])
 const consent = ref(false)
 const refresh = ref<{ side: Side; next: Field[]; changes: string[] }>()
 const matched = computed(() => matchFields(fields.value.source, fields.value.target, rules.value))
-const draft = computed(() => ({ version: 1, rules: rules.value, targets: fields.value.target, sources: fields.value.source }))
+const draft = computed(() => ({ version: props.config.version ?? 1, rules: rules.value, targets: fields.value.target, sources: fields.value.source }))
+const snippets = [
+  ['Custom', '$value'], ['Trim', 'trim($value)'], ['Lowercase', 'lower($value)'],
+  ['Uppercase', 'upper($value)'], ['Replace', "replace($value, ' ', '-')"],
+  ['Split', "split($value, ',')"], ['Join array', "join($value, ', ')"], ['Round', 'round($value)'],
+]
+function addStep(rule: Rule, event: Event) {
+  if (!(event.target instanceof HTMLSelectElement) || !event.target.value) return
+  edit(rule, { transforms: [...rule.transforms ?? [], `{{ ${event.target.value} }}`] })
+  event.target.selectedIndex = 0
+}
+function changeStep(rule: Rule, index: number, action: 'up' | 'down' | 'remove' | 'edit', text = '') {
+  const steps = [...rule.transforms ?? []]
+  const [step] = steps.splice(index, 1)
+  if (step === undefined) return
+  if (action === 'edit') steps.splice(index, 0, text)
+  else if (action !== 'remove') steps.splice(index + (action === 'up' ? -1 : 1), 0, step)
+  edit(rule, { transforms: steps })
+}
+function stepError(rule: Rule, index: number) {
+  const marker = `${rule.to.join('.')}: transform ${index + 1} failed`
+  return message.value.includes(`${rule.to.join('.')}: invalid transform ${index + 1}`)
+    || results.value.some(row => row && typeof row === 'object' && 'error' in row && typeof row.error === 'string' && row.error.endsWith(marker))
+}
 const targetRule = (f: Field) => rules.value.find(r => key(r.to) === key(f.path))
 const available = computed(() => fields.value.target.filter(f => !f.generated && !targetRule(f) && f.type !== 'object'))
 const meta = ({ path, type }: Field) => ({ path, type })
@@ -135,7 +159,8 @@ function start() {
   if (props.readonly) return
   const { sources, targets, rules: saved } = props.config
   if ((saved !== undefined && (!Array.isArray(saved) || !saved.every(isRule))) ||
-    (props.config.version !== undefined && props.config.version !== 1)) {
+    (props.config.version !== undefined && props.config.version !== 1 && props.config.version !== 2)
+    || (props.config.version !== 2 && Array.isArray(saved) && saved.some(rule => isRule(rule) && rule.transforms !== undefined))) {
     message.value = 'Repair invalid rules in the JSON editor first.'
     return
   }
@@ -717,18 +742,6 @@ function chooseTable(side: Side, event: Event) {
                 Join with selected field
               </option>
             </select>
-            <select
-              aria-label="Conversion"
-              :value="rule.type ?? 'copy'"
-              @change="edit(rule, {type: valueOf($event)})"
-            >
-              <option
-                v-for="cast in casts"
-                :key="cast"
-              >
-                {{ cast }}
-              </option>
-            </select>
           </div>
           <textarea
             v-if="rule.expr !== undefined"
@@ -760,6 +773,90 @@ function chooseTable(side: Side, event: Event) {
               @change="setJson(rule, 'fallback', valueOf($event))"
             >
           </details>
+          <div
+            v-if="draft.version === 2"
+            class="grid min-w-0 gap-2 rounded-md border bg-muted/30 p-2"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-1">
+              <strong>Transform · {{ rule.transforms?.length ?? 0 }}/8</strong>
+              <select
+                aria-label="Add transform"
+                :disabled="rule.transforms?.length === 8"
+                @change="addStep(rule,$event)"
+              >
+                <option
+                  value=""
+                  disabled
+                  selected
+                >
+                  Add step…
+                </option>
+                <option
+                  v-for="[title, expression] in snippets"
+                  :key="title"
+                  :value="expression"
+                >
+                  {{ title }}
+                </option>
+              </select>
+            </div>
+            <small v-if="rule.transforms?.length">$value is the previous result. $json is the original row.</small>
+            <div
+              v-for="(step, index) in rule.transforms"
+              :key="index"
+              class="grid min-w-0 gap-1"
+            >
+              <div class="flex items-center gap-2 text-xs">
+                <span class="mr-auto">Step {{ index + 1 }}</span>
+                <button
+                  :disabled="index === 0"
+                  :aria-label="`Move step ${index + 1} up`"
+                  @click="changeStep(rule,index,'up')"
+                >
+                  ↑ Up
+                </button>
+                <button
+                  :disabled="index + 1 === rule.transforms?.length"
+                  :aria-label="`Move step ${index + 1} down`"
+                  @click="changeStep(rule,index,'down')"
+                >
+                  ↓ Down
+                </button>
+                <button
+                  :aria-label="`Remove step ${index + 1}`"
+                  @click="changeStep(rule,index,'remove')"
+                >
+                  Remove
+                </button>
+              </div>
+              <ExpressionEditor
+                compact
+                transform
+                :label="`${label(rule.to)} transform ${index + 1}`"
+                :model-value="step"
+                @update:model-value="changeStep(rule,index,'edit',$event)"
+              />
+              <p
+                v-if="stepError(rule,index)"
+                role="alert"
+                class="text-xs text-destructive"
+              >
+                Check step {{ index + 1 }} and its input type.
+              </p>
+            </div>
+          </div>
+          <label>Conversion
+            <select
+              aria-label="Conversion"
+              :value="rule.type ?? 'copy'"
+              @change="edit(rule, {type: valueOf($event)})"
+            >
+              <option
+                v-for="cast in casts"
+                :key="cast"
+              >{{ cast }}</option>
+            </select>
+          </label>
         </article>
       </section>
     </div>

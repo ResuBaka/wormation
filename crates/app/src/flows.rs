@@ -82,6 +82,14 @@ pub async fn save_or_import(
     import_draft: bool,
 ) -> Result<store::FlowRow> {
     let authority = edit.table_authority;
+    if flow
+        .definition
+        .nodes
+        .iter()
+        .any(|n| n.kind == "core.mapFields" && n.behavior_version == Some(2))
+    {
+        require_capabilities(pool, flow.definition).await?;
+    }
     crate::internal_tables::require_author(flow.definition, authority.access)?;
     edit.table_authority.access = if flow.id.is_none() && flow.enabled {
         crate::internal_tables::check_execution(pool, tenant, flow.definition, authority.access)

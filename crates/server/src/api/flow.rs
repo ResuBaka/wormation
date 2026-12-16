@@ -731,14 +731,22 @@ impl FlowService for FlowApi {
         let registry = self.state.tenant_nodes(tenant, None).await?;
         Ok(Response::new(pb::ListNodeTypesResponse {
             types: if req.get_ref().include_behavior_versions && registry.versioned_writes {
+                let ready = wormation_db::workers::supports(&self.state.pool, "core.mapFields@2")
+                    .await
+                    .map_err(db_err)?;
                 registry
                     .versioned_descriptors()
                     .into_iter()
                     .map(|(d, version, default)| {
+                        let default = if !ready && d.kind == "core.mapFields" {
+                            version == Some(1)
+                        } else {
+                            default
+                        };
                         let mut ty = node_type_to_pb(d);
                         ty.behavior_version = version;
                         ty.insertion_default = default;
-                        ty.deprecated = !default;
+                        ty.deprecated = !default && (ready || ty.r#type != "core.mapFields");
                         ty
                     })
                     .collect()

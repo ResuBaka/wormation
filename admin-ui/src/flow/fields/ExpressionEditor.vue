@@ -30,7 +30,7 @@ import ExpressionHelp from './ExpressionHelp.vue'
 import { Button } from '@/components/ui/button'
 
 type Range = { from: number; to: number }
-const props = defineProps<{ label: string; inputId?: string; expanded?: boolean; compact?: boolean; raw?: boolean; range?: Range; initialSelection?: Range }>()
+const props = defineProps<{ label: string; inputId?: string; expanded?: boolean; compact?: boolean; raw?: boolean; transform?: boolean; range?: Range; initialSelection?: Range }>()
 const model = defineModel<string>({ required: true })
 const emit = defineEmits<{ focus: []; catalogError: [message: string]; selection: [range: Range] }>()
 const input = inject(expressionInputPage)
@@ -174,7 +174,7 @@ watch(container, (parent) => {
       keymap.of([{ key: 'F1', run: () => openHelp(true) }, { key: 'Escape', run: dismiss }]),
       keymap.of([...defaultKeymap, ...historyKeymap]),
       autocompletion({
-        override: [(context) => expressionCompletion(context, functions.value, fields.value, nodes?.value ?? [], props.raw)],
+        override: [(context) => expressionCompletion(context, functions.value, fields.value, nodes?.value ?? [], props.raw, props.transform)],
         maxRenderedOptions: 8,
         activateOnTypingDelay: 20,
         interactionDelay: 0,

@@ -312,6 +312,16 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     };
     let writer_client = ().serve(transport(writer.clone())).await.unwrap();
     let reader_client = ().serve(transport(reader)).await.unwrap();
+    let example: Value = serde_json::from_str(include_str!(
+        "../../../examples/node-smoke-tests/fixtures/49-map-fields-v2.json"
+    ))
+    .unwrap();
+    let config = &example["flows"][0]["definition"]["nodes"][2]["config"];
+    let preview=reader_client.call_tool(tool("preview_mapping",json!({"config":config,"rows":[{"email":"  Ada@EXAMPLE.org ","tags":" Red, Blue ","id":"007"}]}))).await.unwrap().structured_content.unwrap();
+    assert_eq!(
+        preview["rows"],
+        json!([{"value":{"contact":{"email":"ada@example.org"},"tags":["red","blue"],"customerId":"007"}}])
+    );
     let admin_client = ().serve(transport(admin)).await.unwrap();
     let policy = admin_client
         .call_tool(tool("get_retention", json!({})))

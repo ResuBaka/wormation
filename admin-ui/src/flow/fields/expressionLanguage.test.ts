@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf'
-import { acceptCompletion, autocompletion, startCompletion } from '@codemirror/autocomplete'
+import { acceptCompletion, autocompletion, CompletionContext, startCompletion } from '@codemirror/autocomplete'
+import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -17,6 +18,14 @@ const functions = [
 ]
 
 describe('Expression function completion', () => {
+  it('offers the current transform value without inventing a collection index', () => {
+    const state = EditorState.create({ doc: '{{ $' })
+    const context = new CompletionContext(state, state.doc.length, true)
+    const names = (transform: boolean) => expressionCompletion(context, functions, [], [], false, transform)?.options.map(o => o.label)
+    expect(names(false)).not.toContain('$value')
+    expect(names(true)).toContain('$value')
+    expect(names(true)).not.toContain('$index')
+  })
   it('selects the complete first argument of inserted examples', () => {
     const example = 'chunk(["a,b", 2], 2)'
     const { start, end } = firstArgument(example)

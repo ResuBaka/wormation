@@ -8,7 +8,7 @@ use crate::{
     MAIN, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, util::schema,
 };
 
-pub struct MapFields;
+pub struct MapFields(pub u32);
 const MIB: usize = 1024 * 1024;
 type Path<'a> = Vec<&'a str>;
 
@@ -36,6 +36,7 @@ enum Source<'a> {
 struct Rule<'a> {
     to: Path<'a>,
     source: Source<'a>,
+    transforms: Vec<CompiledExpression<'a>>,
     kind: &'a str,
     missing: &'a str,
     null: &'a str,
@@ -53,10 +54,16 @@ fn option<'a>(rule: &'a Value, key: &str, choices: &[&'a str]) -> Result<&'a str
     }
 }
 
+fn expression(text: &str) -> Option<CompiledExpression<'_>> {
+    let inner = text.trim().strip_prefix("{{")?.strip_suffix("}}")?;
+    CompiledExpression::parse(inner.trim()).ok()
+}
+
 fn compile(config: &Value) -> Result<Vec<Rule<'_>>, String> {
-    if config["version"] != 1 {
-        return Err("expected mapping version 1".into());
-    }
+    let version = config["version"]
+        .as_u64()
+        .filter(|v| matches!(v, 1 | 2))
+        .ok_or("expected mapping version 1 or 2")?;
     let rules = config["rules"]
         .as_array()
         .filter(|r| (1..=128).contains(&r.len()))
@@ -73,19 +80,31 @@ fn compile(config: &Value) -> Result<Vec<Rule<'_>>, String> {
         let source = match (rule.get("from"), rule.get("literal"), rule.get("expr")) {
             (Some(p), None, None) => Source::Field(path(p)?),
             (None, Some(v), None) => Source::Literal(v),
-            (None, None, Some(Value::String(expr))) => {
-                let inner = expr
-                    .trim()
-                    .strip_prefix("{{")
-                    .and_then(|v| v.strip_suffix("}}"))
-                    .ok_or("expected {{ expression }}")?;
-                Source::Expression(
-                    CompiledExpression::parse(inner.trim())
-                        .map_err(|_| format!("invalid expression for {}", to.join(".")))?,
-                )
-            }
+            (None, None, Some(Value::String(expr))) => Source::Expression(
+                expression(expr)
+                    .ok_or_else(|| format!("invalid expression for {}", to.join(".")))?,
+            ),
             _ => return Err("choose exactly one field, literal or expression".into()),
         };
+        let mut transforms = Vec::new();
+        if let Some(raw) = rule.get("transforms") {
+            if version != 2 {
+                return Err("transforms require Map Fields v2".into());
+            }
+            let steps = raw
+                .as_array()
+                .ok_or_else(|| format!("{}: expected transform list", to.join(".")))?;
+            if steps.len() > 8 {
+                return Err(format!("{}: transform 9 exceeds eight steps", to.join(".")));
+            }
+            for (index, step) in steps.iter().enumerate() {
+                transforms.push(
+                    step.as_str().and_then(expression).ok_or_else(|| {
+                        format!("{}: invalid transform {}", to.join("."), index + 1)
+                    })?,
+                );
+            }
+        }
         let kind = option(
             rule,
             "type",
@@ -100,6 +119,7 @@ fn compile(config: &Value) -> Result<Vec<Rule<'_>>, String> {
         result.push(Rule {
             to,
             source,
+            transforms,
             kind,
             missing,
             null,
@@ -176,10 +196,7 @@ impl Rule<'_> {
             Some(Value::Null) if self.null == "fallback" => self.fallback.unwrap().clone(),
             Some(v) => v,
         };
-        if self.non_nullable && value.is_null() {
-            return Err("target does not allow null");
-        }
-        cast(value, self.kind).map(Some)
+        Ok(Some(value))
     }
 }
 
@@ -193,6 +210,16 @@ fn project(rules: &[Rule<'_>], scope: &Scope<'_>, budget: usize) -> Result<(Valu
         else {
             continue;
         };
+        let value = if rule.transforms.is_empty() {
+            value
+        } else {
+            CompiledExpression::chain(&rule.transforms, scope, value)
+                .map_err(|(step, _)| format!("{}: transform {step} failed", rule.to.join(".")))?
+        };
+        if rule.non_nullable && value.is_null() {
+            return Err(format!("{}: target does not allow null", rule.to.join(".")));
+        }
+        let value = cast(value, rule.kind).map_err(|e| format!("{}: {e}", rule.to.join(".")))?;
         remaining = remaining
             .checked_sub(serialized_size(&value).map_err(|_| "invalid value")?)
             .ok_or("mapping output limit exceeded")?;
@@ -223,6 +250,9 @@ pub fn preview_mapping(config: &Value, rows: &[Value]) -> Result<Value, String> 
                 budget -= size;
                 output.push(json!({"value":value}));
             }
+            Err(error) if config["version"] == 2 => {
+                output.push(json!({"error":format!("Row {}: {error}", i+1)}))
+            }
             Err(error) => output.push(json!({"error":error})),
         }
     }
@@ -233,6 +263,15 @@ pub fn preview_mapping(config: &Value, rows: &[Value]) -> Result<Value, String> 
     Ok(result)
 }
 
+impl MapFields {
+    fn rules<'a>(&self, config: &'a Value) -> Result<Vec<Rule<'a>>, String> {
+        if config["version"] != self.0 {
+            return Err(format!("expected mapping version {}", self.0));
+        }
+        compile(config)
+    }
+}
+
 #[async_trait]
 impl Node for MapFields {
     fn descriptor(&self) -> NodeDescriptor {
@@ -240,13 +279,17 @@ impl Node for MapFields {
             "core.mapFields",
             "Map Fields",
             "Data",
-            "Map source fields to a target schema, convert values and prepare database records.",
+            if self.0 == 2 {
+                "Map fields, optionally applying up to eight transforms per rule (e.g. [\"{{ trim($value) }}\"]) before conversion."
+            } else {
+                "Map source fields to a target schema, convert values and prepare database records."
+            },
             "cable",
             schema::form(vec![
                 schema::with(
                     schema::field("version", "Mapping version", "hidden"),
                     "default",
-                    json!(1),
+                    json!(self.0),
                 ),
                 schema::with(
                     schema::field("rules", "Field mappings", "mapping"),
@@ -257,11 +300,11 @@ impl Node for MapFields {
         )
     }
     fn check_config(&self, config: &Value) -> Result<(), String> {
-        compile(config).map(drop)
+        self.rules(config).map(drop)
     }
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         let items = ctx.take_main();
-        let rules = compile(ctx.config).map_err(NodeError::Config)?;
+        let rules = self.rules(ctx.config).map_err(NodeError::Config)?;
         let mut sources = ctx.output_sources();
         let mut output = Vec::new();
         let mut errors = Vec::new();
@@ -275,6 +318,9 @@ impl Node for MapFields {
                         .ok_or_else(|| NodeError::Execution("mapping exceeds 8 MiB".into()))?;
                     output.push(value);
                     sources.record(MAIN, (0, i), None);
+                }
+                Err(error) if self.0 == 2 => {
+                    ctx.item_error(&mut errors, i, item, format!("Row {}: {error}", i + 1))?
                 }
                 Err(error) => ctx.item_error(&mut errors, i, item, error)?,
             }
@@ -291,6 +337,81 @@ impl Node for MapFields {
 mod tests {
     use super::*;
     use crate::builtin::test_support::{ctx, port};
+
+    #[tokio::test]
+    async fn typed_transforms_are_versioned_and_bounded() {
+        let config = json!({"version":2,"rules":[
+            {"from":["email"],"to":["contact","email"],"transforms":["{{ trim($value) }}","{{ lower($value) }}"]},
+            {"from":["tags"],"to":["tags"],"transforms":["{{ split($value, ',') }}","{{ mapBy($value, lower(trim($value))) }}"]},
+            {"from":["id"],"to":["customerId"]},
+            {"from":["missing"],"missing":"omit","to":["skip"],"transforms":["{{ $index }}"]},
+            {"from":["missing"],"missing":"fallback","fallback":" 42 ","to":["qty"],"type":"integer","transforms":["{{ trim($value) }}"]},
+            {"literal":null,"to":["null"],"transforms":["{{ defaultIfEmpty($value, 'unknown') }}"]},
+            {"literal":{"name":false},"to":["flag"],"transforms":["{{ $value.name }}"]},
+            {"expr":"{{ $json.id }}","to":["empty"],"transforms":["{{ replace($value, $json.id, '') }}"]},
+            {"literal":"{{ $json.id }}","to":["literal"],"transforms":["{{ $value }}"]},
+            {"literal":0,"to":["zero"],"transforms":["{{ $value }}"]}
+        ]});
+        let rows = vec![json!({"email":" Ada@EXAMPLE.org ","tags":" Red, Blue ","id":"007"})];
+        let expected = json!({"contact":{"email":"ada@example.org"},"tags":["red","blue"],"customerId":"007","qty":42,"null":"unknown","flag":false,"empty":"","literal":"{{ $json.id }}","zero":0});
+        assert_eq!(
+            preview_mapping(&config, &rows).unwrap()[0]["value"],
+            expected
+        );
+        assert_eq!(
+            port(
+                MapFields(2)
+                    .execute(ctx(&config, rows.clone()))
+                    .await
+                    .unwrap(),
+                MAIN
+            ),
+            vec![expected]
+        );
+        assert!(MapFields(1).execute(ctx(&config, rows)).await.is_err());
+        let mut v1 = config.clone();
+        v1["version"] = json!(1);
+        assert!(MapFields(1).check_config(&v1).is_err());
+        assert!(MapFields(2).check_config(&v1).is_err());
+    }
+
+    #[test]
+    fn transform_failures_are_safe_and_precise() {
+        let mut config = json!({"version":2,"rules":[{"from":["x"],"to":["out","qty"]}]});
+        for invalid in [
+            json!(false),
+            json!([null]),
+            json!(["{{ private( }}"]),
+            json!(vec!["{{ $value }}"; 9]),
+        ] {
+            config["rules"][0]["transforms"] = invalid;
+            let error = preview_mapping(&config, &[]).unwrap_err();
+            assert!(error.contains("out.qty") && !error.contains("private"));
+        }
+        config["rules"][0]["transforms"] = json!(["{{ $value }}", "{{ join($value, 'private') }}"]);
+        let rows = preview_mapping(&config, &[json!({"x":["ok"]}), json!({"x":"secret"})]).unwrap();
+        assert_eq!(
+            rows[1],
+            json!({"error":"Row 2: out.qty: transform 2 failed"})
+        );
+        config["rules"][0]["transforms"] =
+            json!(["{{ trim($value) }}", "{{ replace($value, ' ', '-') }}"]);
+        let sample = [json!({"x":" A B "})];
+        assert_eq!(
+            preview_mapping(&config, &sample).unwrap()[0]["value"]["out"]["qty"],
+            "A-B"
+        );
+        config["rules"][0]["transforms"]
+            .as_array_mut()
+            .unwrap()
+            .reverse();
+        assert_eq!(
+            preview_mapping(&config, &sample).unwrap()[0]["value"]["out"]["qty"],
+            "-A-B-"
+        );
+        config["rules"][0]["type"] = json!("integer");
+        assert!(preview_mapping(&config, &[json!({"x":"42.5"})]).unwrap()[0]["error"].is_string());
+    }
 
     #[tokio::test]
     async fn projection_matches_preview() {
@@ -310,9 +431,43 @@ mod tests {
             expected
         );
         assert_eq!(
-            port(MapFields.execute(ctx(&config, rows)).await.unwrap(), MAIN),
+            port(
+                MapFields(1)
+                    .execute(ctx(&config, rows.clone()))
+                    .await
+                    .unwrap(),
+                MAIN
+            ),
+            vec![expected.clone()]
+        );
+        let mut upgraded = config;
+        upgraded["version"] = json!(2);
+        assert_eq!(
+            port(
+                MapFields(2).execute(ctx(&upgraded, rows)).await.unwrap(),
+                MAIN
+            ),
             vec![expected]
         );
+    }
+
+    #[tokio::test]
+    async fn stop_mode_and_output_limits() {
+        let config = json!({"version":2,"rules":[{"to":["target"],"from":["x"],"transforms":["{{ trim($value) }}","{{ parseJson($value) }}"]}]});
+        let rows = vec![json!({"x":"1"}), json!({"x":"secret"})];
+        let Err(error) = MapFields(2).execute(ctx(&config, rows)).await else {
+            panic!("expected a row error")
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("Row 2: target: transform 2 failed")
+        );
+        assert!(!error.to_string().contains("secret"));
+        let config = json!({"version":2,"rules":[{"to":["target"],"literal":"x".repeat(900_000)}]});
+        let rows = vec![json!({}); 10];
+        assert!(preview_mapping(&config, &rows).unwrap()[1]["error"].is_string());
+        assert!(MapFields(2).execute(ctx(&config, rows)).await.is_err());
     }
 
     #[test]

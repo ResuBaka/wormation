@@ -1571,7 +1571,7 @@ const pluginVersions = computed(() => {
   })
 })
 
-async function upgradeBehavior(pluginType?: string) {
+async function upgradeBehavior(pluginType?: string, samples: unknown[] = []) {
   const node = selected.value
   const data = node?.data
   if (!node || !data || readonly.value || paused.value || runBusy.value) return
@@ -1580,10 +1580,23 @@ async function upgradeBehavior(pluginType?: string) {
   const version = target?.behaviorVersion
   if (!target || (!release && (!version || !store.resolve(data)?.deprecated))) return
   const migrateLog = data.type === 'core.log' && version === 2
-  const config = migrateLog ? { ...data.config, includeItems: true } : data.config
+  const mapping = data.type === 'core.mapFields' && version === 2
+  const config = migrateLog ? { ...data.config, includeItems: true } : mapping ? { ...data.config, version: 2 } : data.config
+  let preview = ''
+  if (mapping) {
+    try {
+      const { resultsJson } = await flowClient.previewMapping({ configJson: JSON.stringify(config), rowsJson: JSON.stringify(samples) })
+      if (selected.value?.data !== data || readonly.value || runBusy.value) return
+      preview = 'Keep rules and schema snapshots. Set mapping version to 2. '
+        + (samples.length ? `Preview: ${resultsJson.slice(0, 500)}` : 'Validated without sample rows.')
+    } catch (error) {
+      notifyError('Could not preview the upgrade', { error })
+      return
+    }
+  }
   const accepted = await confirm({
     title: release ? `Switch ${target.displayName} to v${release.version}?` : `Upgrade ${target.displayName} to v${version}?`,
-    message: (migrateLog ? 'Set Include item contents to on to preserve debug logging.' : 'Keep the current configuration.')
+    message: (migrateLog ? 'Set Include item contents to on to preserve debug logging.' : preview || 'Keep the current configuration.')
       + ' This changes only the draft. Test it before publishing or use Undo to revert.',
     confirmLabel: 'Upgrade draft',
   })

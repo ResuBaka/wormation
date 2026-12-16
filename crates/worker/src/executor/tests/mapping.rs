@@ -1,10 +1,24 @@
 use super::*;
 use wormation_db::assistant;
 
+pub(super) async fn versioned_pool(pool: PgPool) -> PgPool {
+    sqlx::query("SELECT activate_node_behavior_versions()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let options = pool
+        .connect_options()
+        .as_ref()
+        .clone()
+        .options([("wormation.behavior_epoch", "1")]);
+    PgPool::connect_with(options).await.unwrap()
+}
+
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn mapping_bundles_round_trip_and_execute(pool: PgPool) {
     use wormation_app::bundles;
+    let pool = versioned_pool(pool).await;
     let mut registry = Registry::with_builtins(&BuiltinOptions::default());
     wormation_integrations::register(
         &mut registry,
@@ -13,10 +27,12 @@ async fn mapping_bundles_round_trip_and_execute(pool: PgPool) {
         &Default::default(),
     );
     for file in [
+        include_str!("../../../../../examples/node-smoke-tests/fixtures/49-map-fields-v2.json"),
         include_str!("../../../../../examples/node-smoke-tests/49-map-fields.json"),
         include_str!("../../../../../examples/node-smoke-tests/fixtures/49-mysql-to-postgres.json"),
     ] {
         let bundle = bundles::decode(file).unwrap();
+        registry.versioned_writes = bundle.format == 3;
         let copy = bundles::decode(&bundles::canonical_json(&bundle).unwrap()).unwrap();
         assert_eq!(copy.flows, bundle.flows);
         bundles::prepare_draft_import(copy.flows, None, &[], &registry).unwrap();
@@ -29,7 +45,13 @@ async fn mapping_bundles_round_trip_and_execute(pool: PgPool) {
                 queue::port_items(&pool, DEFAULT_TENANT_ID, id, "contact", MAIN)
                     .await
                     .unwrap(),
-                vec![json!({"customerId":"007","full_name":"Ada L.","email":"a@b.test"})]
+                if registry.versioned_writes {
+                    vec![
+                        json!({"contact":{"email":"ada@example.org"},"tags":["red","blue"],"customerId":"007"}),
+                    ]
+                } else {
+                    vec![json!({"customerId":"007","full_name":"Ada L.","email":"a@b.test"})]
+                }
             );
         }
     }
@@ -38,6 +60,7 @@ async fn mapping_bundles_round_trip_and_execute(pool: PgPool) {
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn mapping_preserves_ancestry_after_bad_rows(pool: PgPool) {
+    let pool = versioned_pool(pool).await;
     let mut mapper = node(
         "map",
         "core.mapFields",
@@ -56,7 +79,15 @@ async fn mapping_preserves_ancestry_after_bad_rows(pool: PgPool) {
         ],
         edges: vec![Edge::new("start", "map"), Edge::new("map", "check")],
     };
-    for batch in 0..2 {
+    for batch in 0..3 {
+        let mut definition = definition.clone();
+        if batch == 1 {
+            definition.nodes[1].behavior_version = Some(1);
+        }
+        if batch == 2 {
+            definition.nodes[1].behavior_version = Some(2);
+            definition.nodes[1].config = json!({"version":2,"rules":[{"from":["qty"],"to":["units"],"transforms":["{{ trim($value) }}","{{ parseJson($value) }}"],"type":"integer"}]});
+        }
         let run = start(
             &pool,
             definition.clone(),

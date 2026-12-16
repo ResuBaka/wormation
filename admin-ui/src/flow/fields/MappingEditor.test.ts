@@ -47,7 +47,7 @@ function editor(tables: Table[] = [], unconfiguredOutputs: string[] = []) {
         [editorAssistant]: computed(() => () => {}),
       },
       renderStubDefaultSlot: true,
-      stubs: { Dialog: true, DialogContent: true, DialogTitle: true, DialogDescription: true },
+      stubs: { Dialog: true, DialogContent: true, DialogTitle: true, DialogDescription: true, ExpressionEditor: true },
     },
   })
   async function click(text: string) {
@@ -57,6 +57,28 @@ function editor(tables: Table[] = [], unconfiguredOutputs: string[] = []) {
   }
   return { wrapper, click }
 }
+
+test('preserves a transform through schema refresh and auto-map, clearing stale errors on edit', async () => {
+  const { wrapper, click } = editor()
+  const rule = { from: ['email'], to: ['email'], transforms: ['{{ trim($value) }}'] }
+  await wrapper.setProps({ config: { version: 2, rules: [rule], targets } })
+  await click('Edit field mapping')
+  await click('Use input page')
+  await click('Use schema')
+  await click('Auto-map')
+  await click('Apply selected')
+  vi.mocked(flowClient.previewMapping).mockResolvedValueOnce(create(PreviewMappingResponseSchema, { resultsJson: '[{"error":"Row 1: email: transform 1 failed"}]' }))
+  await click('Preview 1 rows')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Check step 1')
+  await wrapper.get('[aria-label="Remove step 1"]').trigger('click')
+  expect(wrapper.text()).not.toContain('Preview results')
+  await click('Undo')
+  vi.mocked(flowClient.previewMapping).mockResolvedValueOnce(create(PreviewMappingResponseSchema, { resultsJson: '[]' }))
+  await click('Apply mapping')
+  await flushPromises()
+  expect(wrapper.emitted('apply')?.[0]?.[0]).toMatchObject({ version: 2, rules: expect.arrayContaining([rule]) })
+})
 
 test('manual connections survive auto-map, undo and save without sample values', async () => {
   const { wrapper, click } = editor()

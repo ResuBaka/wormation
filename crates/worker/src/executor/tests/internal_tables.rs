@@ -25,6 +25,7 @@ const WRITER: Authority = Authority {
 async fn configured_table_fields_execute_literal_and_expression_writes_and_grouped_pages(
     pool: PgPool,
 ) {
+    let pool = super::mapping::versioned_pool(pool).await;
     let mut table = table(&pool, "Feedback workflow").await;
     for (name, kind, settings) in [
         ("Score", Kind::Rating, Value::Null),
@@ -68,7 +69,28 @@ async fn configured_table_fields_execute_literal_and_expression_writes_and_group
     )
     .unwrap();
     let id = table.table.id;
-    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let mut registry = Registry::with_builtins(&BuiltinOptions::default());
+    registry.versioned_writes = true;
+    let instance = Uuid::new_v4();
+    wormation_db::workers::heartbeat(
+        &pool,
+        instance,
+        "configured-table",
+        "test",
+        None,
+        "test",
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        !wormation_db::workers::supports(&pool, "core.mapFields@2")
+            .await
+            .unwrap()
+    );
+    wormation_db::workers::report_capabilities(&pool, instance, &registry.capabilities())
+        .await
+        .unwrap();
     let graph = |config| FlowDefinition {
         nodes: vec![
             node("start", "trigger.start", Value::Null),
@@ -165,14 +187,14 @@ async fn configured_table_fields_execute_literal_and_expression_writes_and_group
     )
     .await;
     let approved = &copy.columns[0];
-    let migration = FlowDefinition {
+    let mut migration = FlowDefinition {
         nodes: vec![
             node("start", "trigger.start", json!({})),
             node("source", KIND, json!({"tableId":id,"operation":"list"})),
             node(
                 "map",
                 "core.mapFields",
-                json!({"version":1,"rules":[{"from":[table.columns[2].key],"to":[approved.key]}]}),
+                json!({"version":2,"rules":[{"from":[table.columns[2].key],"to":[approved.key],"transforms":["{{ $value == false }}"]}]}),
             ),
             node(
                 "destination",
@@ -188,12 +210,13 @@ async fn configured_table_fields_execute_literal_and_expression_writes_and_group
             Edge::new("map", "destination"),
         ],
     };
+    migration.nodes[2].behavior_version = Some(2);
     let copied = run(&migration, json!({})).await;
     let rows = queue::port_items(&pool, TENANT, copied, "destination", MAIN)
         .await
         .unwrap();
     assert_eq!(rows.len(), 3);
-    assert!(rows.iter().all(|row| row[&approved.key] == false));
+    assert!(rows.iter().all(|row| row[&approved.key] == true));
     let list = graph(
         json!({"tableId":id,"limit":1,"cursor":"{{ $json.cursor }}","filters":{
             "combinator":"and", "children":[

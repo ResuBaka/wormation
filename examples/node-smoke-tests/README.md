@@ -4,6 +4,10 @@ Import these flow bundles using **Flows → Import JSON** or **Environments → 
 
 ## Map Fields
 
+After activating versioned nodes, import [49 · Normalize a contact](fixtures/49-map-fields-v2.json).
+Run without input. Expect `{"contact":{"email":"ada@example.org"},"tags":["red","blue"],"customerId":"007"}`.
+The original example below exercises unversioned behavior.
+
 Run [50 · Data operations](50-data-operations.json) with no input. The two shops produce totals of 8 and 12. Expect one `east` group with median 10 and population standard deviation 2.
 
 ## Variables and stacks

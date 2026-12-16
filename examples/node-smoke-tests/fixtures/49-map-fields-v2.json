@@ -1,0 +1,26 @@
+{
+  "format": 3,
+  "variables": {},
+  "flows": [{
+    "key": "9c837387-f72d-4c63-abc4-c5c382cdee4d",
+    "name": "49 · Normalize a contact with Map Fields v2",
+    "credentials": [],
+    "settings": {"tags": ["node-smoke-test"]},
+    "definition": {
+      "nodes": [
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"customer","type":"core.parseDocument","position":{"x":220,"y":0},"config":{
+          "format":"yaml","text":"id: \"007\"\nemail: \"  Ada@EXAMPLE.org \"\ntags: \" Red, Blue \""
+        }},
+        {"id":"contact","type":"core.mapFields","behaviorVersion":2,"position":{"x":440,"y":0},"config":{
+          "version":2,"rules":[
+            {"from":["email"],"to":["contact","email"],"transforms":["{{ trim($value) }}","{{ lower($value) }}"]},
+            {"from":["tags"],"to":["tags"],"transforms":["{{ split($value, ',') }}","{{ mapBy($value, lower(trim($value))) }}"]},
+            {"from":["id"],"to":["customerId"]}
+          ]
+        }}
+      ],
+      "edges":[{"from":"start","to":"customer"},{"from":"customer","to":"contact"}]
+    }
+  }]
+}

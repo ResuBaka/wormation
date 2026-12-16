@@ -708,6 +708,42 @@ For *Suggest with AI*, review the schema first. Only the displayed paths and typ
 configured assistant alongside the matching instructions. Suggestions require explicit selection.
 Runs use the saved rules without calling the assistant or refreshing the schema.
 
+=== Transform a value before conversion
+
+Map Fields behavior v2 requires mapping `version: 2`. After a coordinated
+upgrade of workers, server and clients, activate versioned writes with the
+queue drained. Use *Preview upgrade to v2* on an existing draft. Review the
+sample or validation result, then choose *Upgrade draft*. Rules and saved
+schemas stay in place. Unversioned and v1 nodes retain mapping version 1.
+Publish only after testing; restore the pre-cutover backup to downgrade.
+
+Connect `email` to `contact.email`. Under *Transform*, add *Trim*, then
+*Lowercase*. Each step is one editable expression. Preview shows the
+original row and final result without writing to the destination.
+Use *Join array* to turn an array into text; *Join with selected field*
+instead changes the source. Up to eight steps share one evaluation budget.
+
+[source,json]
+----
+{"version":2,"rules":[
+  {"from":["email"],"to":["contact","email"],
+   "transforms":["{{ trim($value) }}","{{ lower($value) }}"]},
+  {"from":["tags"],"to":["tags"],
+   "transforms":["{{ split($value, ',') }}","{{ mapBy($value, lower(trim($value))) }}"]}
+]}
+----
+
+Missing and null policies run first. Omitted fields skip all steps;
+fallbacks and retained null enter the chain. For example, use
+`{{ defaultIfEmpty($value, 'unknown') }}`. Each result becomes the next
+typed `$value`, including null. Strings are never evaluated again.
+`$json` and `$itemIndex` still refer to the original row. Inside `mapBy`,
+`filterBy` and `findBy`, `$value` and `$index` refer to the array element;
+after the callback the enclosing value is restored. Only the final result
+is checked for nullability and converted.
+
+=== Legacy mapping example
+
 [source,json]
 ----
 {"version":1,"rules":[

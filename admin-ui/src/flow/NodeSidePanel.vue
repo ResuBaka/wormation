@@ -68,7 +68,7 @@ const props = defineProps<{
   paused?: boolean
 }>()
 const emit = defineEmits<{
-  upgrade: [type?: string]
+  upgrade: [type?: string, samples?: unknown[]]
   'flush-note': []
   'update:config': [Config]; 'update:settings': [NodeSettings]; 'update:name': [string]
   'use-inline-loop': []
@@ -343,12 +343,12 @@ const usage = computed(() => {
             <template v-if="nodeType?.behaviorVersion"> · Behavior v{{ nodeType.behaviorVersion }}{{ nodeType.deprecated ? ' (deprecated)' : '' }}</template>
           </small>
           <Button
-            v-if="nodeType?.deprecated && latestVersion && !readonly"
+            v-if="nodeType?.deprecated && latestVersion && latestVersion > (nodeType.behaviorVersion ?? 1) && !readonly"
             variant="link"
             size="sm"
             class="self-start px-0"
             :disabled="busy"
-            @click="emit('upgrade')"
+            @click="emit('upgrade', undefined, inputPage?.nodeId === nodeId ? inputPage.items.slice(0,10) : [])"
           >
             Preview upgrade to v{{ latestVersion }}
           </Button>

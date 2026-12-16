@@ -10,7 +10,7 @@ Outputs:: `main`
 
 Visual rules for copying fields, setting literals, or evaluating expressions; type conversions and missing or null handling; schema discovery and optional AI mapping suggestions.
 
-
+Behavior v2 requires `version: 2` and accepts `transforms` on each rule. See xref:nodes:nodes.adoc#map-fields[Map Fields] for expression scope and upgrade steps.
 
 == Options
 

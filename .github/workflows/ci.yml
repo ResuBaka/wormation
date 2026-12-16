@@ -86,17 +86,30 @@ jobs:
           fi
           rustup component add rustfmt clippy
 
-      # Only the registry is cached; compiled target dirs exceed the runner disk quota.
-      - name: Cache Cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # A clean CI target measured 7.6 GiB. Leave room for Cargo sources,
+      # broker images and temporary files, or cache only the registry.
+      - &rust-cache-space
+        name: Check free space for compiled Rust dependencies
+        id: rust-space
+        run: |
+          available=$(df -B1 --output=avail . | tail -1)
+          if (( available >= 11 * 1024**3 )); then
+            echo "targets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Low disk space; using registry-only caching."
+            echo "targets=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Keep compiled dependencies, not workspace binaries or incremental state.
+      # Only successful main pushes seed the cache shared with browser-smoke.
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: rust-deps-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            rust-deps-${{ runner.os }}-
+          shared-key: wormation-debug-v1-${{ hashFiles('Cargo.lock') }}
+          cache-targets: ${{ steps.rust-space.outputs.targets == 'true' }}
+          env-vars: ImageOS
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Format
         run: cargo fmt --all --check
@@ -167,6 +180,7 @@ jobs:
   browser-smoke:
     name: Browser smoke (Playwright)
     runs-on: ubuntu-latest
+    cache-mode: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -184,6 +198,17 @@ jobs:
       - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
         with:
           just-version: '1.59.0'
+
+      - *rust-cache-space
+
+      - name: Restore Rust dependencies for the test server
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: wormation-debug-v1-${{ hashFiles('Cargo.lock') }}
+          cache-targets: ${{ steps.rust-space.outputs.targets == 'true' }}
+          env-vars: ImageOS
+          cache-bin: false
+          save-if: false
 
       - name: Install dependencies and Chromium
         run: |
@@ -280,6 +305,7 @@ jobs:
   benchmark-smoke:
     name: Benchmark smoke (50 webhook runs)
     runs-on: ubuntu-latest
+    cache-mode: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -293,7 +319,28 @@ jobs:
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
 
+      # Rebuild this checkout with the dependency layers from the main image build.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+
+      - name: Build benchmark images
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: |
+            server
+            worker
+          load: true
+        env:
+          IMAGE_CACHE: read
+          IMAGE_PREFIX: wormation-bench
+          IMAGE_TAG: local
+
       - name: Check that all measured runs succeed
+        env:
+          BENCH_REUSE_IMAGES: "1"
         run: bash bench/run.sh latency-small --runs 50 --require-success
 
   images:

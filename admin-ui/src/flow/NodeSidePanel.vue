@@ -530,7 +530,7 @@ const usage = computed(() => {
       >
         <TabsList
           v-if="!note"
-          class="h-auto w-full flex-wrap"
+          class="h-auto w-full shrink-0 flex-wrap [&>[role=tab]]:h-auto"
         >
           <TabsTrigger value="params">
             <SlidersHorizontal aria-hidden="true" />

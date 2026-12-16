@@ -116,7 +116,7 @@ for (const [kind, name] of [['postgres', 'PostgreSQL'], ['mysql', 'MySQL'], ['ma
     await expect(line).toHaveText(`SELECT  FROM ${quoted}`)
     await sql.press('ControlOrMeta+z')
     await expect(line).toHaveText('SELECT  FROM ')
-    await sql.press('ControlOrMeta+Shift+z')
+    await sql.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
     await expect(line).toHaveText(`SELECT  FROM ${quoted}`)
     const gap = await line.evaluate(element => {
       const range = document.createRange()

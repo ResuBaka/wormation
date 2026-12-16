@@ -32,6 +32,7 @@ import { setPageTitle } from '@/lib/pageTitle'
 import { useFlowStore } from '@/stores/flows'
 import { useAuthStore } from '@/stores/auth'
 import { useRunStore } from '@/stores/run'
+import { sqlRunContext } from './fields/sqlRun'
 
 import CanvasFooter from './CanvasFooter.vue'
 import DebugPanel from './DebugPanel.vue'
@@ -1763,6 +1764,15 @@ async function deleteNode(id: string, focusCanvas = false) {
 // --- execution --------------------------------------------------------------
 const runBusy = computed(() => starting.value || run.active
   || (!!debugRun.value && debugRun.value.id === run.runId && !run.state && !run.watchError))
+provide(sqlRunContext, computed(() => {
+  const node = selected.value
+  if (!node?.data || !loaded.value || readonly.value || !auth.operator || auth.tenantContextStale) return
+  return {
+    flowId: props.id, flowName: name.value, settings: flowSettings.value,
+    nodeId: node.id, data: node.data, triggerVersion: store.typeMap.get('trigger.start')?.behaviorVersion,
+    packageMember: !!packageName.value, busy: runBusy.value,
+  }
+}))
 const runInput = ref('{}')
 const inputKey = () => `rustmation.input.${props.id}`
 const inputError = computed(() => {

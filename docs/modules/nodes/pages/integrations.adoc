@@ -586,21 +586,33 @@ timeout and 10,000 rows / 8 MiB including nested rows and envelopes. A failure
 aborts the batch without publishing partial results. A retry can repeat
 committed external changes.
 
-Use *Expand editor* to edit a statement without running it. Press Ctrl+Space
+Use *Expand editor* to edit a statement. Press Ctrl+Space
 for dialect keywords. *Browse schema* lists objects visible to your credential;
 search a schema or database, then a table or view and its columns. Insert a
 quoted name at the caret or replace a selection. Browsing does not change the
 visual builder's table. If a lookup fails, retry or continue typing.
 
+In an editable standalone flow, choose *Execute* to run the entire SQL draft
+against the selected database without applying it to the node. It uses the
+node's operation and bound parameters. *Test input* supplies one JSON object
+for `$json` (default `{}`), for example `{"value":"sample"}`. No upstream
+or downstream steps run. Use *Load input* and *Test this node* in the inspector
+when you need workflow input instead.
+
+Inspect the returned rows or `rowsAffected` in *Results*. The test appears
+in execution history and follows the flow's data storage policy. *Stop*
+requests cancellation. Writes can commit: closing the editor or discarding
+edits does not stop a run or undo database changes.
+
 SQL is literal: bind `["{{ $json.value }}"]` under *Bound parameters*.
 Use `SELECT $1::text AS value` on PostgreSQL (one-based positions) or
 `SELECT ? AS value` on MySQL and MariaDB (in placeholder order).
-*Apply to node* changes only the SQL. Test with *Run through this node*.
+*Apply to node* changes only the SQL.
 
 Connect *Start* to a PostgreSQL, MySQL, or MariaDB node and select a saved credential.
 Choose *Run SQL (return rows)* for a statement that produces rows, or
 *Run SQL (affected rows)* to receive a `rowsAffected` count. Paste one statement and
-select *Run through this node*. The editor runs it against the real database.
+choose *Expand editor* → *Execute*. The editor runs it against the real database.
 Use `$1`, `$2`, … in PostgreSQL and `?` in MySQL or MariaDB. Enter bound values as a
 JSON array, for example `["{{ $json.email }}"]`. Use parameters for values and keep
 the SQL statement literal.

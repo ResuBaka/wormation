@@ -56,6 +56,28 @@ for (const [kind, name] of [['postgres', 'PostgreSQL'], ['mysql', 'MySQL'], ['ma
     const example = pg ? 'SELECT $1::text AS value' : 'SELECT ? AS value'
     await sql.press('ControlOrMeta+a')
     await page.keyboard.insertText(example)
+    const execute = dialog.getByRole('button', { name: 'Execute', exact: true })
+    const input = dialog.getByLabel('Test input', { exact: true })
+    await input.fill('[]')
+    await expect(execute).toBeDisabled()
+    await input.fill('{"value":"editor sample"}')
+    await execute.click()
+    const results = dialog.getByRole('region', { name: 'SQL results' })
+    if (port) {
+      await expect(results.getByText('editor sample', { exact: true })).toBeVisible({ timeout: 15000 })
+      await input.fill('{"value":"second sample"}')
+      await expect(results).toContainText('changed since execution')
+      await execute.click()
+      await expect(results.getByText('second sample', { exact: true })).toBeVisible({ timeout: 15000 })
+    } else {
+      await expect(results.getByRole('alert')).toBeVisible({ timeout: 15000 })
+    }
+    await expect(execute).toBeEnabled()
+    await dialog.getByText('Cancel', { exact: true }).click()
+    await opener.press('Enter')
+    await expect(sql).toHaveText('SELECT 1')
+    await sql.press('ControlOrMeta+a')
+    await page.keyboard.insertText(example)
     await dialog.getByText('Apply to node').press('Enter')
     await expect(opener).toBeFocused()
     await page.setViewportSize({ width: 1440, height: 900 })

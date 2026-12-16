@@ -6,10 +6,11 @@ import { useAuthStore } from '@/stores/auth'
 import NodeEditorDialog from '../NodeEditorDialog.vue'
 import DatabaseCatalogPicker from './DatabaseCatalogPicker.vue'
 import SqlCode from './SqlCode.vue'
+import SqlExecution from './SqlExecution.vue'
 import { identifier, type Dialect } from './sql'
 
 const props = defineProps<{
-  inputId: string; label: string; example?: string; required?: boolean
+  inputId: string; nodeId?: string; label: string; example?: string; required?: boolean
   dialect: Dialect; credential?: string; readonly?: boolean
 }>()
 const model = defineModel<string>({ required: true })
@@ -141,17 +142,23 @@ function apply() {
           </template>
         </template>
       </aside>
-      <SqlCode
-        ref="editor"
-        v-model="draft"
-        expanded
-        :input-id="`${inputId}-expanded`"
-        :label="label"
-        :dialect="dialect"
-        :names="names"
-        :required="required"
-        :example="example"
-      />
+      <SqlExecution
+        v-if="open"
+        :node-id="nodeId"
+        :sql="draft"
+      >
+        <SqlCode
+          ref="editor"
+          v-model="draft"
+          expanded
+          :input-id="`${inputId}-expanded`"
+          :label="label"
+          :dialect="dialect"
+          :names="names"
+          :required="required"
+          :example="example"
+        />
+      </SqlExecution>
     </div>
     <template #actions>
       <Button

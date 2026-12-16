@@ -276,7 +276,8 @@ export default {
       steps: [
         'Choose either Run SQL operation. SQL is literal. For PostgreSQL enter SELECT $1::text AS value. For MySQL or MariaDB enter SELECT ? AS value. Set Bound parameters to ["{{ $json.value }}"]. PostgreSQL positions start at one; each ? takes the next value.',
         'Choose Expand editor and press Ctrl+Space for suggestions. Choose Browse schema and use Browse to load names with the selected credential. Select a schema or database and table, then insert the quoted relation or a column at the caret.',
-        'Apply to node changes only the SQL. Use Run through this node to test it and inspect Output. For a write, check rowsAffected. Legacy statements keep their behavior until you choose Enable direct SQL.',
+        'In a standalone flow, choose Execute to try the entire draft statement with the selected credential. Test input is one JSON object for $json in Bound parameters, for example {"value":"sample"}. Other flow nodes do not run. Inspect rows or rowsAffected under Results. Stop requests cancellation.',
+        'Execution creates a run in history and writes can commit. Cancel discards your edits, not database changes. Apply to node changes only the SQL. For actual workflow input, use Load input and Test this node. Legacy statements keep their behavior until you choose Enable direct SQL.',
       ],
     },
     {

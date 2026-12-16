@@ -502,6 +502,7 @@ function applyExpanded() {
           <SqlField
             v-else-if="dialect && field.name === 'sql' && field.type === 'code'"
             :key="JSON.stringify([context?.flowId, nodeId, dialect, stringValue('operation'), readonly])"
+            :node-id="nodeId"
             :input-id="`${nodeId}-${field.name}`"
             :label="field.label"
             :required="field.required"

@@ -9,7 +9,10 @@ import type { RunState } from '@/gen/wormation/v1/run_pb'
  * The run shown on the canvas. Holds statuses and item counts only; item
  * data is fetched page by page by the data panel when a node is selected.
  */
-export const useRunStore = defineStore('run', () => {
+export const useRunStore = defineStore('run', useRunMonitor)
+
+/** Separate monitors let an editor test a draft without replacing the canvas run. */
+export function useRunMonitor() {
   const runId = ref<string>()
   const state = shallowRef<RunState>()
   const watchError = ref<string>()
@@ -72,4 +75,4 @@ export const useRunStore = defineStore('run', () => {
   }
 
   return { runId, state, nodes, active, status, watchError, watch, show, stop, clear, cancel }
-})
+}

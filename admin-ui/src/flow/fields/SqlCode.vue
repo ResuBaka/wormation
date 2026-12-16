@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { autocompletion, type Completion } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { bracketMatching, indentOnInput } from '@codemirror/language'
 import { EditorState, Transaction } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view'
+import { dropCursor, EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { codeAppearance } from './codeAppearance'
-import type { Dialect } from './sql'
+import { sqlDragType, type Dialect } from './sql'
 
 const props = defineProps<{
   inputId: string; label: string; example?: string; required?: boolean; dialect: Dialect
   expanded?: boolean; readonly?: boolean; names?: Completion[]
+  takeDrop?: (token: string) => string | undefined
 }>()
 const model = defineModel<string>({ required: true })
 const host = ref<HTMLElement>()
@@ -34,6 +35,45 @@ onMounted(async () => {
           'aria-readonly': String(!!props.readonly), tabindex: '0',
         }),
         placeholder(props.example ?? ''), EditorView.lineWrapping,
+        ...(props.expanded && !props.readonly ? [
+          dropCursor(),
+          EditorView.theme({
+            '.cm-dropCursor': {
+              zIndex: '5',
+              borderLeft: 'none',
+              width: '3px',
+              marginLeft: '-1.5px',
+              backgroundColor: 'color-mix(in oklch, var(--primary) 75%, var(--foreground))',
+              boxShadow: '0 0 0 1px var(--background), 0 0 0 4px color-mix(in oklch, var(--primary) 22%, transparent)',
+            },
+            '.cm-dropCursor::before, .cm-dropCursor::after': {
+              content: '""', position: 'absolute', left: '-3px', width: '9px', height: '3px',
+              borderRadius: '2px', backgroundColor: 'inherit',
+            },
+            '.cm-dropCursor::before': { top: '-1px' },
+            '.cm-dropCursor::after': { bottom: '-1px' },
+          }),
+          EditorView.domEventHandlers({
+            dragover(event) {
+              if (!event.dataTransfer?.types.includes(sqlDragType)) return false
+              event.dataTransfer.dropEffect = 'copy'
+              return true
+            },
+            drop(event, view) {
+              if (!event.dataTransfer?.types.includes(sqlDragType)) return false
+              const text = props.takeDrop?.(event.dataTransfer.getData(sqlDragType))
+              const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
+              if (text && pos !== null && !props.readonly) {
+                view.dispatch({
+                  changes: { from: pos, insert: text }, selection: { anchor: pos + text.length },
+                  annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.drop',
+                })
+                view.focus()
+              }
+              return true
+            },
+          }),
+        ] : []),
         ...(props.readonly ? [] : [
           autocompletion(), keymap.of([...defaultKeymap, ...historyKeymap]),
           dialect.language.data.of({ autocomplete: (context: import('@codemirror/autocomplete').CompletionContext) => {
@@ -63,7 +103,9 @@ onBeforeUnmount(() => editor?.destroy())
 function insert(value: string) {
   if (props.readonly) return
   if (editor) {
-    editor.dispatch(editor.state.replaceSelection(value), { scrollIntoView: true, userEvent: 'input.complete' })
+    editor.dispatch(editor.state.replaceSelection(value), {
+      scrollIntoView: true, userEvent: 'input.complete', annotations: isolateHistory.of('full'),
+    })
     editor.focus()
   } else if (fallback.value) {
     fallback.value.setRangeText(value, fallback.value.selectionStart, fallback.value.selectionEnd, 'end')

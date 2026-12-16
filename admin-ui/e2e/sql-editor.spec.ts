@@ -1,8 +1,13 @@
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { createClient } from '@connectrpc/connect'
 import { createGrpcWebTransport } from '@connectrpc/connect-web'
 import { expect, test } from '@playwright/test'
 import { AuthService } from '../src/gen/wormation/v1/auth_pb'
-import { CredentialService } from '../src/gen/wormation/v1/credential_pb'
+import {
+  BeginDatabaseCatalogRequestSchema, BeginDatabaseCatalogResponseSchema, CredentialService,
+  GetDatabaseCatalogRequestSchema, GetDatabaseCatalogResponseSchema,
+} from '../src/gen/wormation/v1/credential_pb'
+import { grpcSuccess } from './grpc'
 import { FlowService } from '../src/gen/wormation/v1/flow_pb'
 import { DataSide, RunService } from '../src/gen/wormation/v1/run_pb'
 
@@ -34,25 +39,115 @@ for (const [kind, name] of [['postgres', 'PostgreSQL'], ['mysql', 'MySQL'], ['ma
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await page.locator('.rm-node').filter({ hasText: name }).locator('.node-tile').dblclick()
     const opener = page.getByRole('button', { name: 'Expand editor' })
+    await page.route('**/wormation.v1.CredentialService/BeginDatabaseCatalog', route => {
+      const request = fromBinary(BeginDatabaseCatalogRequestSchema, route.request().postDataBuffer()?.subarray(5) ?? new Uint8Array())
+      const jobId = request.relation ? 'columns' : request.namespace ? 'tables' : 'schemas'
+      return grpcSuccess(route, toBinary(BeginDatabaseCatalogResponseSchema, create(BeginDatabaseCatalogResponseSchema, { jobId })))
+    })
+    await page.route('**/wormation.v1.CredentialService/GetDatabaseCatalog', route => {
+      const { jobId } = fromBinary(GetDatabaseCatalogRequestSchema, route.request().postDataBuffer()?.subarray(5) ?? new Uint8Array())
+      return grpcSuccess(route, toBinary(GetDatabaseCatalogResponseSchema, create(GetDatabaseCatalogResponseSchema, {
+        status: 'succeeded', names: jobId === 'columns' ? ['customer_id'] : jobId === 'tables' ? ['or"`der']
+          : pg ? ['odd.name'] : ['archive', 'orders'],
+      })))
+    })
     await opener.press('Enter')
     const dialog = page.getByRole('dialog', { name: `${name} SQL` })
     const sql = dialog.locator('.cm-content')
+    const relation = dialog.getByRole('treeitem').filter({ hasText: 'or"`der' })
+    const browse = dialog.getByText('Browse schema')
+    await expect(browse).toHaveAttribute('aria-expanded', 'false')
+    await expect(sql).toBeFocused()
+    await browse.click()
+    await dialog.getByRole('button', { name: pg ? 'Expand odd.name' : 'Expand orders', exact: true }).click()
+    await expect(relation).toBeVisible()
+    await expect(dialog.getByRole('textbox', { name: /^Search/ })).toHaveCount(0)
+    await dialog.getByRole('button', { name: /^Search tables in/ }).click()
+    const search = dialog.getByRole('textbox', { name: /^Search tables in/ })
+    await expect(search).toBeFocused()
+    await search.press('Escape')
+    await expect(search).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await browse.click()
+    await dialog.getByText('Cancel', { exact: true }).click()
+    await opener.press('Enter')
+    await expect(browse).toHaveAttribute('aria-expanded', 'false')
+    await dialog.getByText('Cancel', { exact: true }).click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await opener.press('Enter')
+    await expect(browse).toHaveAttribute('aria-expanded', 'false')
     await sql.press('ControlOrMeta+a')
     await page.keyboard.insertText('SEL')
     await sql.press('Control+Space')
     await expect(dialog.getByRole('option').first()).toBeVisible()
     await sql.press('Escape')
     await expect(dialog).toBeVisible()
-    await page.setViewportSize({ width: 390, height: 844 })
-    await dialog.getByText('Browse schema').press('Enter')
+    await browse.press('Enter')
     await expect(dialog.getByText('Apply to node')).toBeInViewport()
-    await dialog.getByLabel(pg ? 'Schema' : 'Database', { exact: true }).fill('odd.name')
-    await dialog.getByLabel('Table or view', { exact: true }).fill('or"`der')
+    await dialog.getByRole('button', { name: pg ? 'Expand odd.name' : 'Expand orders', exact: true }).click()
+    await relation.click()
     await sql.press('ControlOrMeta+a')
-    await dialog.getByText('Insert relation').press('Enter')
-    await expect(sql).toHaveText(pg ? '"odd.name"."or""`der"' : '`odd.name`.`or"``der`')
+    await dialog.getByRole('button', { name: 'Insert', exact: true }).click()
+    const quoted = pg ? '"odd.name"."or""`der"' : '`orders`.`or"``der`'
+    await expect(sql).toHaveText(quoted)
     await sql.press('ControlOrMeta+z')
     await expect(sql).toHaveText('SEL')
+    await page.setViewportSize({ width: 1100, height: 650 })
+    await relation.press('ArrowRight')
+    const column = dialog.getByRole('treeitem').filter({ hasText: 'customer_id' })
+    await expect(column).toBeVisible()
+    await expect(sql).toHaveText('SEL')
+    await sql.press('ControlOrMeta+a')
+    await page.keyboard.insertText('-- long wrapped comment '.repeat(400) + '\nSELECT  FROM ')
+    await sql.press('Shift+ArrowLeft')
+    const line = sql.locator('.cm-line').last()
+    await relation.hover()
+    await page.mouse.down()
+    await line.hover({ position: { x: 180, y: 8 } })
+    await line.hover({ position: { x: 200, y: 8 } })
+    const marker = dialog.locator('.cm-dropCursor')
+    await expect(marker).toBeInViewport()
+    await expect(marker).toHaveCSS('width', '3px')
+    await page.mouse.up()
+    await expect(marker).toHaveCount(0)
+    await expect(line).toHaveText(`SELECT  FROM ${quoted}`)
+    await sql.press('ControlOrMeta+z')
+    await expect(line).toHaveText('SELECT  FROM ')
+    await sql.press('ControlOrMeta+Shift+z')
+    await expect(line).toHaveText(`SELECT  FROM ${quoted}`)
+    const gap = await line.evaluate(element => {
+      const range = document.createRange()
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      let offset = 7
+      while (walker.nextNode()) {
+        const node = walker.currentNode
+        const length = node.textContent?.length ?? 0
+        if (offset <= length) {
+          range.setStart(node, offset)
+          range.collapse(true)
+          return range.getBoundingClientRect().left - element.getBoundingClientRect().left
+        }
+        offset -= length
+      }
+      throw new Error('Missing SELECT gap')
+    })
+    await column.dragTo(line, { targetPosition: { x: gap, y: 8 } })
+    const statement = `SELECT ${pg ? '"customer_id"' : '`customer_id`'} FROM ${quoted}`
+    await expect(line).toHaveText(statement)
+    await column.dragTo(dialog.getByText('Browse schema'))
+    await expect(line).toHaveText(statement)
+    await line.evaluate(element => {
+      const dataTransfer = new DataTransfer()
+      dataTransfer.setData('text/plain', ' LIMIT 1')
+      const { right, top } = element.getBoundingClientRect()
+      element.dispatchEvent(new DragEvent('drop', {
+        bubbles: true, cancelable: true, dataTransfer, clientX: right - 10, clientY: top + 8,
+      }))
+    })
+    await expect(line).toHaveText(`${statement} LIMIT 1`)
+    await dialog.getByText('Cancel', { exact: true }).click()
+    await opener.press('Enter')
+    await expect(sql).toHaveText('SELECT 1')
     const example = pg ? 'SELECT $1::text AS value' : 'SELECT ? AS value'
     await sql.press('ControlOrMeta+a')
     await page.keyboard.insertText(example)

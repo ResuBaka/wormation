@@ -587,9 +587,15 @@ aborts the batch without publishing partial results. A retry can repeat
 committed external changes.
 
 Use *Expand editor* to edit a statement. Press Ctrl+Space
-for dialect keywords. *Browse schema* lists objects visible to your credential;
-search a schema or database, then a table or view and its columns. Insert a
-quoted name at the caret or replace a selection. Browsing does not change the
+for dialect keywords and loaded names. Choose *Browse schema* to see schemas or
+databases available to your credential. Expand a table or view for columns.
+Keep multiple branches open. Use the magnifying glass in the toolbar or next
+to an expanded name to search that list. Press Enter to apply the filter or
+Escape to dismiss the search. Choose × on the filter to clear it.
+Drag a name to the desired position in the statement, or use the arrow keys
+to navigate and press Enter or choose *Insert* to replace a selection or insert
+at the caret. Names are quoted for the dialect. Tables and views include their
+schema or database; columns are unqualified. Browsing does not change the
 visual builder's table. If a lookup fails, retry or continue typing.
 
 In an editable standalone flow, choose *Execute* to run the entire SQL draft

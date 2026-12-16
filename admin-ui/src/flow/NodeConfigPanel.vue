@@ -84,6 +84,11 @@ const batchPreview = computed(() => {
 })
 
 function set(name: string, v: unknown) {
+  if (props.nodeType?.type === 'integration.wordpress' && name === 'operation' && v !== value(name)) {
+    const { siteOrigin, credential } = props.config
+    emit('update:config', { siteOrigin, credential, operation: v })
+    return
+  }
   if (database.value && name === 'operation' && v !== value(name) && (v === 'update' || v === 'delete')) {
     let next: Config = { ...props.config, operation: v }
     for (const key of ['filters', 'filterMatch', 'writeFields', 'values']) {

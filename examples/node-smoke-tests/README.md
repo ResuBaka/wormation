@@ -18,6 +18,10 @@ Import [53 · Persistent cursor and temporary stack](53-variable-and-stack.json)
 
 Run [54 · Markdown to HTML](54-markdown-to-html.json) without input. Inspect `render.html` for a News heading, emphasized “today” and the link to `https://example.org/`. To test a different source, connect Start directly to the renderer, enter `{{ $json.body }}` and run with `{"body":"Hello **world**"}`.
 
+## WordPress draft
+
+Import [55 · Create a WordPress draft](55-wordpress-draft.json). Configure an isolated HTTPS test site and an HTTP Basic credential named `Node Smoke Tests · WordPress application password` with a WordPress application password for the exact origin. Run once and check the returned ID and draft status on the site. Each run creates a new draft.
+
 ## Database routing
 
 [20 · Read-only fixtures](20-databases-redis-and-s3-read-only-fixtures.json) requires node behavior versions. PostgreSQL Record Exists checks two names against `pg_catalog.pg_namespace`. Known schema receives `pg_catalog` and Missing schema receives the empty name.

@@ -114,19 +114,51 @@ shows the same decision and actor regardless of where it was recorded.
 
 === WordPress
 
-The read-only *WordPress* node uses a fixed *Site origin*, such as
-`https://blog.example.com`, with the site's standard REST API at `/wp-json/wp/v2/posts`.
+The *WordPress* node uses a fixed *Site origin*, such as
+`https://blog.example.com`, with the site's standard REST API at `/wp-json/wp/v2`.
 Enter the origin without a path. Public posts need no credential. For authenticated
 reads, use an *HTTP Basic* credential with the WordPress username and application
 password, or an *HTTP Bearer* credential if the site supports it. The credential
 must use the exact site origin. Redirects are rejected.
 
-*Find posts* optionally filters by *Search* and returns one page per input as
+*Get all posts* (formerly *Find posts*) optionally filters by *Search* and returns one page per input as
 `{posts, nextPage}`. *Page* starts at 1 and *Page size* defaults to 10 (maximum
 25). Pass `nextPage` into another call when it is present. *Get post* takes a
 positive *Post ID* and returns `{id, link, title, content}` directly. Titles and
 content are plain text; the node does not render HTML or fetch embedded resources.
 Responses are limited to 2 MiB.
+
+Pages use the same fields as posts. *Find categories* and *Find tags*
+return one page of `{id, name, slug}` records. Get all posts, pages and
+users offer *All pages*: requests start at page 1 and follow
+`X-WP-TotalPages` sequentially. Results stay in the resource array with
+`nextPage: null`. Missing totals, a failed page, or exceeding 100 requests,
+1,000 records or 2 MiB of projected JSON fail the item. Use *One page* and
+follow `nextPage` for larger sites. Search accepts 1,024 bytes. Concurrent
+edits can shift page boundaries and credentials affect visibility.
+
+Writes require HTTPS and an origin-bound credential with the necessary
+WordPress permissions. Create a post or page with a title or content;
+submitted HTML is preserved. Choose Draft (default), Pending, Private or
+Publish. For posts, map category and tag IDs as JSON arrays of up to 100
+positive integers each. Omit to keep assignments; `[]` clears them subject
+to the site's default category. Use the returned `{id, link, status, slug}`
+to check the actual status. After review, update by ID with only *Publish*
+selected. Other updates keep status by default. Blank strings are omitted.
+
+User reads return only `id`, plain-text `name`, `slug` and `link`. Public
+results may include only published authors. Create with username and email;
+use WordPress password reset for initial access. A new random password is
+sent only to WordPress; notification is not guaranteed. Update by ID to
+change email, display name, first or last name, description or website.
+Username and password cannot be changed here. A new user defaults to
+subscriber. Setting a role replaces existing roles with one subscriber,
+contributor, author or editor role. Leaving it unchanged on update omits roles.
+
+Deploy compatible workers before exposing new operations. Writes are
+limited to 2 MiB. Check the site after a timeout or invalid receipt: the
+write may have succeeded. The node does not retry. Rerunning a batch or
+using workflow retries may duplicate creations or repeat earlier writes.
 
 To expose a lookup to an *AI Agent*, use a typed *Sub-flow* with inputs such as
 `postId` (integer) or `search` (string). Map these to the corresponding node

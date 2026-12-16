@@ -14,6 +14,8 @@ use wormation_nodes::{
 
 use crate::fixed_http::{Client, fixed_url};
 
+mod operations;
+mod schema;
 #[cfg(test)]
 mod tests;
 
@@ -34,6 +36,7 @@ pub(super) fn register(registry: &mut Registry, network: &HttpOptions) {
 struct WordPress(Client);
 
 enum Operation<'a> {
+    Extended(operations::Plan<'a>),
     Find {
         search: &'a str,
         page: &'a str,
@@ -55,7 +58,13 @@ impl<'a> Config<'a> {
         if origin.path() != "/" {
             return Err("enter the WordPress site origin without a path".into());
         }
-        let op = match config["operation"].as_str().unwrap_or("find") {
+        let name = config.get("operation").map_or(Ok("find"), |v| {
+            v.as_str().ok_or("select a WordPress operation")
+        })?;
+        let op = match name {
+            "find" if config.get("pagination").is_some_and(|v| v != "one") => {
+                Operation::Extended(operations::Plan::new(name, config, &origin)?)
+            }
             "find" => Operation::Find {
                 search: config["search"].as_str().unwrap_or_default(),
                 page: config["page"].as_str().unwrap_or("1"),
@@ -72,7 +81,7 @@ impl<'a> Config<'a> {
                     .filter(|id| !id.trim().is_empty())
                     .ok_or("enter a post ID")?,
             },
-            _ => return Err("select a WordPress operation".into()),
+            _ => Operation::Extended(operations::Plan::new(name, config, &origin)?),
         };
         Ok(Self { url: origin, op })
     }
@@ -161,6 +170,9 @@ impl WordPress {
         url.query_pairs_mut()
             .append_pair("_fields", "id,link,title,content");
         let page = match config.op {
+            Operation::Extended(ref plan) => {
+                return plan.run(&self.0, &config.url, scope, credential).await;
+            }
             Operation::Get { id } => {
                 let id = render_positive(id, scope, "post ID")?;
                 url.set_path(&format!("{POSTS_PATH}/{id}"));
@@ -239,28 +251,14 @@ impl Node for WordPress {
             kind: KIND.into(),
             display_name: "WordPress".into(),
             category: "Integrations".into(),
-            description: "Search and retrieve posts from a fixed WordPress site as plain text."
+            description: "Read, create and update WordPress posts, pages and users. Find categories and tags."
                 .into(),
             icon: "newspaper".into(),
             inputs: vec![MAIN.into()],
             outputs: vec![MAIN.into()],
             dynamic_outputs: false,
             trigger: false,
-            config_schema: json!({"fields":[
-                {"name":"operation","label":"Operation","type":"select","default":"find","runtimeExpression":false,
-                 "options":[{"value":"find","label":"Find posts"},{"value":"get","label":"Get post"}]},
-                {"name":"siteOrigin","label":"Site origin","type":"string","required":true,"runtimeExpression":false,
-                 "placeholder":"https://blog.example.com"},
-                {"name":"credential","label":"HTTP credential","type":"credential"},
-                {"name":"search","label":"Search","type":"string","expression":true,
-                 "showIf":{"field":"operation","values":["find"]}},
-                {"name":"page","label":"Page","type":"string","expression":true,"default":"1",
-                 "showIf":{"field":"operation","values":["find"]}},
-                {"name":"pageSize","label":"Page size (1–25)","type":"number","default":10,"runtimeExpression":false,
-                 "showIf":{"field":"operation","values":["find"]}},
-                {"name":"postId","label":"Post ID","type":"string","expression":true,"required":true,
-                 "showIf":{"field":"operation","values":["get"]}}
-            ]}),
+            config_schema: schema::fields(),
             credentials: CREDENTIALS,
         }
     }
@@ -295,14 +293,19 @@ impl Node for WordPress {
         let items = ctx.take_main();
         let scope = ctx.scope();
         let mut out = Vec::with_capacity(items.len());
+        let mut sources = ctx.output_sources();
         let mut errors = Vec::new();
         for (index, item) in items.iter().enumerate() {
             let scope = scope.item(item, &items, index);
             match self.lookup(&config, &scope, credential.as_ref()).await {
-                Ok(result) => out.push(result),
+                Ok(result) => {
+                    sources.record(MAIN, (0, index), None);
+                    out.push(result);
+                }
                 Err(error) => ctx.item_error(&mut errors, index, item, error)?,
             }
         }
+        ctx.record_sources(sources);
         Ok(NodeResult::with_errors(
             PortItems::from([(MAIN.into(), out)]),
             errors,

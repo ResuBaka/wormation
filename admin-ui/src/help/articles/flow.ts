@@ -307,11 +307,14 @@ export default {
       ],
     },
     {
-      title: 'Find and read WordPress posts',
+      title: 'Manage WordPress posts, pages and users',
       id: 'wordpress-posts',
       steps: [
         'In WordPress, enter the Site origin, such as https://blog.example.com, without a path. To read authenticated posts, choose an HTTP Basic credential with a WordPress application password or an HTTP Bearer credential for the same origin.',
-        'Choose Find posts and enter a Search term, or choose Get post and enter its numeric Post ID. Inspect Output for the post link, title, and plain-text content. If Find posts returns nextPage, use it as Page in another call.',
+        'Choose Get all posts, pages or users. Search and follow nextPage in One page mode. All pages starts at page 1 and stops with an error above 100 pages, 1,000 records or 2 MiB. Concurrent edits may move items. Public user lists may show only published authors.',
+        'Writes require HTTPS and a credential. Find categories or tags and use their IDs in JSON arrays on Create post. Set a title or HTML content. Check the returned status and ID, then use Update post with Publish after review. Updates keep the current status unless you choose another. Blank fields are omitted. Reads return plain text.',
+        'Create user requires a username and email. Use WordPress password reset for access. The generated password is not returned. New users default to subscriber. Update user by ID and leave Role unchanged unless you want to replace existing roles.',
+        'Check the site after a timeout or invalid receipt. Repeating a workflow may duplicate earlier writes.',
         'When publishing a typed Sub-flow for an agent, map only lookup inputs such as Search or Post ID. Set Site origin and the HTTP credential directly on the WordPress node.',
       ],
     },

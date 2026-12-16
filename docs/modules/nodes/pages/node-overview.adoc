@@ -531,8 +531,8 @@ xref:nodes:integrations.adoc[] for setup and xref:setup:credentials.adoc[] for a
 
 |*WordPress* +
 `integration.wordpress`
-|Find or retrieve posts for a read-only workflow.
-|Search posts with pagination or get a post by ID; returns titles and content as plain text; supports public or authenticated reads.
+|Manage posts, pages and users on a fixed WordPress site.
+|Get, list, create or update records, and find categories and tags. Writes require HTTPS and authentication.
 
 |*YouTube* +
 `integration.youtube`

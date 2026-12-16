@@ -13,6 +13,7 @@ use wormation_db::Uuid;
 use wormation_nodes::{BuiltinOptions, RunInfo};
 
 use super::*;
+mod operations;
 
 const TOKEN: &str = "wp-fixture-token";
 

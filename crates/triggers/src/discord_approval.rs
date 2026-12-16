@@ -1,5 +1,18 @@
 use uuid::Uuid;
 
+pub fn response_id(tenant: Uuid, reference: Uuid, action: &str) -> String {
+    format!("wr1:{}:{}:{action}", tenant.simple(), reference.simple())
+}
+
+pub fn parse_response_id(id: &str) -> Option<(Uuid, Uuid, &str)> {
+    let mut parts = id.strip_prefix("wr1:")?.split(':');
+    let tenant = parts.next()?.parse().ok()?;
+    let reference = parts.next()?.parse().ok()?;
+    let action = parts.next()?;
+    (parts.next().is_none() && matches!(action, "yes" | "no" | "open" | "submit"))
+        .then_some((tenant, reference, action))
+}
+
 pub fn valid_id(id: &str) -> bool {
     !id.starts_with('0')
         && id.bytes().all(|byte| byte.is_ascii_digit())

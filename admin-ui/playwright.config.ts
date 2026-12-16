@@ -31,6 +31,7 @@ export default defineConfig({
       cwd: process.env.E2E_RUNTIME,
       command: [
         'exec env -i "PATH=$PATH" "HOME=$HOME" "DATABASE_URL=$E2E_DATABASE_URL"',
+        'WORMATION_DISCORD_APPLICATION_ID=111 "WORMATION_DISCORD_INTERACTION_PUBLIC_KEY=$E2E_DISCORD_KEY"',
         `WORMATION_LISTEN=${new URL(api).host}`,
         `WORMATION_UPDATE_CHECK_URL=${fixture}/CHANGELOG.md`,
         `WORMATION_PUBLIC_BASE_URL=${api}`,

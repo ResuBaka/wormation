@@ -155,6 +155,8 @@ async fn signed_buttons_share_the_admin_decision_and_wake_up_once(pool: PgPool) 
         .unwrap();
     assert_eq!(pong, json!({"type":1}));
 
+    check_responses(&pool, flow, &signing, &endpoint).await;
+
     let (run, approval, button) = park(&pool, flow).await;
     let callback = payload(APPLICATION, REVIEWER, button);
     assert_eq!(
@@ -306,4 +308,160 @@ async fn signed_buttons_share_the_admin_decision_and_wake_up_once(pool: PgPool) 
             .is_none()
     );
     task.abort();
+}
+
+async fn check_responses(pool: &PgPool, flow: Uuid, key: &SigningKey, endpoint: &str) {
+    use wormation_db::{
+        discord_waits::{Prompt, reserve, sent},
+        runs,
+    };
+    use wormation_triggers::discord_approval::response_id;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let send = async |body: Value| {
+        let timestamp = Utc::now().timestamp().to_string();
+        let body = body.to_string();
+        let signature = key.sign(format!("{timestamp}{body}").as_bytes());
+        client
+            .post(endpoint)
+            .header("X-Signature-Ed25519", hex::encode(signature.to_bytes()))
+            .header("X-Signature-Timestamp", timestamp)
+            .body(body)
+            .send()
+            .await
+            .unwrap()
+    };
+    for mode in ["early", "text", "expire", "cancel"] {
+        let run = queue::enqueue(
+            pool,
+            TENANT,
+            flow,
+            queue::Start::new("start", queue::RunMode::Manual),
+            &Value::Null,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let claim = queue::claim_next(pool, "response-test")
+            .await
+            .unwrap()
+            .unwrap()
+            .claim();
+        let request = || Prompt {
+            application: APPLICATION,
+            channel: "123",
+            responder: REVIEWER,
+            modal: mode == "text",
+            seconds: 60,
+        };
+        let (w, created) = reserve(pool, TENANT, run, "review", request())
+            .await
+            .unwrap();
+        assert!(created);
+        sent(pool, TENANT, w.reference, "456").await.unwrap();
+        let park = || queue::node_delayed(pool, claim, "review", w.deadline, None, true);
+        if mode != "early" {
+            park().await.unwrap();
+        }
+        let button = |action: &str| json!({"type":3,"application_id":APPLICATION,"channel_id":"123","message":{"id":"456"},"user":{"id":REVIEWER},"data":{"component_type":2,"custom_id":response_id(TENANT,w.reference,action)}});
+        let mut bad = button("yes");
+        bad["application_id"] = json!("333");
+        assert_eq!(send(bad).await.status(), StatusCode::UNAUTHORIZED);
+        for path in ["/message/id", "/channel_id", "/user/id", "/data/custom_id"] {
+            let mut bad = button("yes");
+            *bad.pointer_mut(path).unwrap() = if path == "/data/custom_id" {
+                json!(response_id(Uuid::new_v4(), w.reference, "yes"))
+            } else {
+                json!("999")
+            };
+            assert!(
+                send(bad)
+                    .await
+                    .text()
+                    .await
+                    .unwrap()
+                    .contains("unavailable")
+            );
+        }
+        match mode {
+            "cancel" => {
+                runs::request_cancel(pool, TENANT, run).await.unwrap();
+                assert!(
+                    send(button("yes"))
+                        .await
+                        .text()
+                        .await
+                        .unwrap()
+                        .contains("unavailable")
+                );
+                continue;
+            }
+            "expire" => {
+                sqlx::query(
+                    "UPDATE discord_waits SET deadline=now() WHERE tenant_id=$1 AND run_id=$2",
+                )
+                .bind(TENANT)
+                .bind(run)
+                .execute(pool)
+                .await
+                .unwrap();
+                sqlx::query("UPDATE runs SET run_after=now() WHERE tenant_id=$1 AND id=$2")
+                    .bind(TENANT)
+                    .bind(run)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                assert!(
+                    send(button("yes"))
+                        .await
+                        .text()
+                        .await
+                        .unwrap()
+                        .contains("unavailable")
+                );
+            }
+            "text" => {
+                let modal = send(button("open")).await.json::<Value>().await.unwrap();
+                assert_eq!(modal["type"], 9);
+                let mut submission = button("open");
+                submission["type"] = json!(5);
+                submission["data"] = json!({"custom_id":modal["data"]["custom_id"],"components":[{"type":1,"components":[{"type":4,"custom_id":"answer","value":"hello"}]}]});
+                assert!(
+                    send(submission)
+                        .await
+                        .text()
+                        .await
+                        .unwrap()
+                        .contains("recorded")
+                );
+            }
+            _ => {
+                let (a, b) = tokio::join!(send(button("no")), send(button("yes")));
+                assert_ne!(
+                    a.text().await.unwrap().contains("recorded"),
+                    b.text().await.unwrap().contains("recorded")
+                );
+                park().await.unwrap();
+            }
+        }
+        let second = queue::claim_next(pool, "replacement")
+            .await
+            .unwrap()
+            .unwrap()
+            .claim();
+        assert_eq!(second.id, run);
+        let (loaded, created) = reserve(pool, TENANT, run, "review", request())
+            .await
+            .unwrap();
+        assert!(!created);
+        assert_eq!(loaded.message.as_deref(), Some("456"));
+        match mode {
+            "text" => assert_eq!(loaded.response, Some(json!("hello"))),
+            "expire" => assert!(loaded.expired && loaded.response.is_none()),
+            _ => assert!(loaded.response.unwrap().is_boolean()),
+        }
+        queue::finish(pool, second, RunStatus::Succeeded, None)
+            .await
+            .unwrap();
+    }
 }

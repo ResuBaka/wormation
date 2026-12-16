@@ -107,7 +107,12 @@ impl Client {
         }
         let mut body = match serde_json::from_slice(&bytes) {
             Ok(body) => body,
-            Err(_) if !status.is_success() => Value::Null,
+            Err(_)
+                if !status.is_success()
+                    || (include_errors && status == StatusCode::NO_CONTENT && bytes.is_empty()) =>
+            {
+                Value::Null
+            }
             Err(_) => return Err("response is not valid JSON".into()),
         };
         if let Some(auth) = credential {

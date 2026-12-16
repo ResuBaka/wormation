@@ -381,8 +381,8 @@ xref:nodes:integrations.adoc[] for setup and xref:setup:credentials.adoc[] for a
 
 |*Discord* +
 `integration.discord`
-|Send updates or alerts to a Discord channel.
-|Sends a mapped message payload to the selected channel using bot authentication.
+|Manage Discord channels, messages and members.
+|Use a bot to create a project channel, wait for a member response and assign roles. Legacy nodes keep generic Send.
 
 |*Discord Approval Request* +
 `integration.discordApproval`

@@ -84,6 +84,12 @@ const batchPreview = computed(() => {
 })
 
 function set(name: string, v: unknown) {
+  if (props.nodeType?.type === 'integration.discord' && all.value.some(f => f.name === 'resource')
+    && ['resource', 'operation', 'memberOperation', 'channelOperation'].includes(name) && v !== value(name)) {
+    const { baseUrl, credential } = props.config
+    emit('update:config', { baseUrl, credential, resource: value('resource'), [name]: v })
+    return
+  }
   if (props.nodeType?.type === 'integration.wordpress' && name === 'operation' && v !== value(name)) {
     const { siteOrigin, credential } = props.config
     emit('update:config', { siteOrigin, credential, operation: v })

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Discord v2 manages channels, messages and members and can suspend a run for a signed choice or text response.
 - Create and update WordPress posts, pages and users, browse categories and tags, and read multiple pages in one operation.
 - Render Markdown as HTML fragments with tables, strikethrough, escaped raw HTML and filtered links.
 - Chain up to eight expressions on each Map Fields v2 connection, preview the typed result and reorder steps before conversion.

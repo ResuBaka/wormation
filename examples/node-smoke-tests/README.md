@@ -22,6 +22,10 @@ Run [54 · Markdown to HTML](54-markdown-to-html.json) without input. Inspect `r
 
 Import [55 · Create a WordPress draft](55-wordpress-draft.json). Configure an isolated HTTPS test site and an HTTP Basic credential named `Node Smoke Tests · WordPress application password` with a WordPress application password for the exact origin. Run once and check the returned ID and draft status on the site. Each run creates a new draft.
 
+## Discord project
+
+Run `E2E_VERSIONED=1 just test-e2e discord.spec.ts` to import [56 · Discord project](56-discord-project.json) with a loopback bot on port 18473. The fixture signs No and Yes as member 222. Only Yes grants role 333. The suite also runs the unmodified HTTP and approval bundles 18 and 40.
+
 ## Database routing
 
 [20 · Read-only fixtures](20-databases-redis-and-s3-read-only-fixtures.json) requires node behavior versions. PostgreSQL Record Exists checks two names against `pg_catalog.pg_namespace`. Known schema receives `pg_catalog` and Missing schema receives the empty name.

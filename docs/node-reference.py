@@ -14,7 +14,8 @@ features = dict(re.findall(r'^`([\w.]+)`\n\|[^\n]+\n\|([^\n]+)', overview, re.M)
 for file in sorted(fixtures.glob('*.json')):
     for flow in json.loads(file.read_text())['flows']:
         for node in flow['definition']['nodes']:
-            examples.setdefault(node['type'], (file.name, node.get('config', {})))
+            if node['type'] != 'integration.discord' or node.get('behaviorVersion') == 2:
+                examples.setdefault(node['type'], (file.name, node.get('config', {})))
 
 availability = {
     'core.shell': 'Requires `WORMATION_ENABLE_SHELL_NODE=true` on server and workers. Commands run directly on the worker host.',
@@ -22,6 +23,7 @@ availability = {
     'integration.sshCommand': 'Requires an approved operation in `WORMATION_SSH_COMMANDS_FILE`.',
 }
 details = {
+    'integration.discord': 'Behavior v2. See xref:nodes:integrations.adoc#discord-actions[permissions, paging and responses]. Legacy and v1 nodes retain the generic Send contract.',
     'integration.wordpress': 'See xref:nodes:integrations.adoc#_wordpress[WordPress operations, permissions and pagination limits].',
     'core.htmlToMarkdown': 'Connect to xref:nodes:data/markdown-to-html.adoc[Markdown to HTML] to render the resulting Markdown.',
     'core.markdownToHtml': 'Reads `markdown` from xref:nodes:data/html-to-markdown.adoc[HTML to Markdown] by default. See xref:nodes:nodes.adoc#document-markdown[link policy and limits].',

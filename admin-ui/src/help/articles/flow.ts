@@ -440,6 +440,15 @@ export default {
       ],
     },
     {
+      title: 'Collect a Discord response',
+      steps: [
+        'Add a new Discord v2 node. Choose a resource and operation, select the Discord Bot credential and paste IDs as text. For Get Many, pass nextBefore for messages or nextAfter for members until null.',
+        'Use Channel → Create with Manage Channels. Connect Message → Send and Wait for Response, map the channel ID, and enter a responder ID. Ask your administrator to configure the signed interactions endpoint and application ID on workers.',
+        'Choice returns true or false. Text opens a modal. Check status for timedOut and send only a true response to Member → Role Add. The bot needs Manage Roles and a higher role. A response is not a Wormation approval.',
+        'Check permissions and Guild Members intent for member lists. Message Content restrictions can hide text. Check earlier writes before retrying a failed batch.',
+      ],
+    },
+    {
       title: 'Schedule a Postiz post after review',
       id: 'postiz-scheduling',
       steps: [

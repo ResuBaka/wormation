@@ -139,6 +139,8 @@ fn verify(key: &VerifyingKey, headers: &HeaderMap, body: &[u8]) -> Option<()> {
 
 #[derive(Deserialize)]
 struct Interaction {
+    channel_id: Option<String>,
+    message: Option<Value>,
     #[serde(rename = "type")]
     kind: u8,
     application_id: String,
@@ -149,7 +151,9 @@ struct Interaction {
 
 #[derive(Deserialize)]
 struct Button {
+    #[serde(default)]
     component_type: u8,
+    components: Option<Value>,
     custom_id: String,
 }
 
@@ -176,10 +180,7 @@ async fn interaction(
     if event.kind == 1 {
         return Ok(Json(json!({"type":1})));
     }
-    let Some(button) = event
-        .data
-        .filter(|button| button.component_type == 2 && event.kind == 3)
-    else {
+    let Some(button) = event.data else {
         return Err(StatusCode::BAD_REQUEST);
     };
     let user = event
@@ -188,6 +189,70 @@ async fn interaction(
         .or(event.user)
         .filter(|user| valid_id(&user.id))
         .ok_or(StatusCode::BAD_REQUEST)?;
+    if let Some((tenant, reference, action)) =
+        wormation_triggers::discord_approval::parse_response_id(&button.custom_id)
+    {
+        use wormation_db::discord_waits::{Interaction, interact};
+        let channel = event.channel_id.as_deref().ok_or(StatusCode::BAD_REQUEST)?;
+        let message = event
+            .message
+            .as_ref()
+            .and_then(|v| v["id"].as_str())
+            .ok_or(StatusCode::BAD_REQUEST)?;
+        let answer = match (event.kind, button.component_type, action) {
+            (3, 2, "yes" | "no") => Some(json!(action == "yes")),
+            (3, 2, "open") => None,
+            (5, 0, "submit") => {
+                let fields = button.components.as_ref().ok_or(StatusCode::BAD_REQUEST)?;
+                let field = &fields[0]["components"][0];
+                if field["custom_id"] != "answer" || field["type"] != 4 {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+                let text = field["value"]
+                    .as_str()
+                    .filter(|v| !v.trim().is_empty() && v.encode_utf16().count() <= 2000)
+                    .ok_or(StatusCode::BAD_REQUEST)?;
+                Some(json!(text))
+            }
+            _ => return Err(StatusCode::BAD_REQUEST),
+        };
+        let accepted = matches!(
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                interact(
+                    &app.pool,
+                    tenant,
+                    reference,
+                    Interaction {
+                        application: &app.id,
+                        channel,
+                        message,
+                        user: &user.id,
+                        answer
+                    }
+                )
+            )
+            .await,
+            Ok(Ok(true))
+        );
+        if accepted && action == "open" {
+            let id = wormation_triggers::discord_approval::response_id(tenant, reference, "submit");
+            return Ok(Json(
+                json!({"type":9,"data":{"custom_id":id,"title":"Respond","components":[{"type":1,"components":[{"type":4,"custom_id":"answer","label":"Response","style":2,"required":true,"min_length":1,"max_length":2000}]}]}}),
+            ));
+        }
+        let content = if accepted {
+            "Response recorded."
+        } else {
+            "Response unavailable or already closed."
+        };
+        return Ok(Json(
+            json!({"type":4,"data":{"content":content,"flags":64}}),
+        ));
+    }
+    if button.component_type != 2 || event.kind != 3 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let (tenant, button, approve) =
         parse_button_id(&button.custom_id).ok_or(StatusCode::BAD_REQUEST)?;
     let decision = if approve {

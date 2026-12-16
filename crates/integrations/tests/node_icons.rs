@@ -40,6 +40,15 @@ async fn icon_manifest_is_current() {
 
     if let Some(path) = std::env::var_os("WORMATION_DOCS_INVENTORY") {
         let mut descriptors = registry.descriptors();
+        if let Some(discord) = descriptors
+            .iter_mut()
+            .find(|d| d.kind == "integration.discord")
+        {
+            *discord = registry
+                .lookup("integration.discord", Some(2))
+                .unwrap()
+                .descriptor();
+        }
         descriptors.sort_by(|a, b| a.kind.cmp(&b.kind));
         std::fs::write(path, serde_json::to_string(&descriptors).unwrap()).unwrap();
     }

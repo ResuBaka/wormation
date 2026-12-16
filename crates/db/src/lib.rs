@@ -12,6 +12,7 @@ pub mod binary;
 pub mod credential_jobs;
 pub mod credentials;
 pub mod diagnostics;
+pub mod discord_waits;
 pub mod environments;
 pub mod event_triggers;
 pub mod flow_directory;

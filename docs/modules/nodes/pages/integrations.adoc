@@ -52,7 +52,7 @@ their owners and are used only to show which service a node connects to.
 
 |Slack |Send message, list channels.
 |Telegram |Send message using a Telegram Bot credential with origin `https://api.telegram.org`.
-|Discord |Send to a channel. Use an HTTP Header credential for the `Authorization: Bot …` header.
+|Discord |Manage channels, messages and members with a Discord Bot credential.
 |Discord Approval Request |Send Approve and Reject buttons for a downstream Approval.
 |Notion |Create or get a page, search pages.
 |Airtable |List or create records.
@@ -73,6 +73,44 @@ Use the service's JSON request body for write operations. For example, the Slack
 path parameters and request fields. List operations return one page, including
 the upstream body and headers. Pass the next cursor or token using *Query parameters*
 (or the JSON body for Notion Search).
+
+[#discord-actions]
+=== Discord channels, messages and members
+
+Deploy v2 workers before enabling versioned creation and keep them available
+while runs can resume. Existing v1 and unversioned Send nodes retain their
+generic HTTP body and result. Add a new Discord node for v2. Select the
+Discord Bot HTTP Header preset (`Authorization: Bot …`) on the exact API
+origin, normally `https://discord.com`. Copy IDs as decimal strings, never
+as JavaScript numbers. Writes can have lasting effects: on an error, check
+earlier items and any uncertain delivery before running again. A 429 gives
+the retry delay when available. The node never sleeps or retries a write.
+
+* *Channel*: Get and Get Many require channel visibility. Get Many returns
+  `channels` without threads. Create text, voice or category channels,
+  Update or Delete with Manage Channels. To clear a topic or detach from
+  a category leave the field blank and select the corresponding checkbox.
+* *Message*: Grant View Channel and Read Message History for reads,
+  Send Messages for posting, Add Reactions for new reactions and Manage
+  Messages to delete another author's message. Message Content restrictions
+  may leave content empty. Mentions and reply pings are disabled. Use
+  Unicode or `name:id` to react. Pass `nextBefore` to Before for older messages.
+* *Member*: Get Many requires the privileged Guild Members intent. Pass
+  `nextAfter` to After. Both paged resources return 1–100 records per request
+  (default 25), with a null cursor on a short or empty page. Grant Kick
+  Members, Ban Members, Moderate Members or Manage Roles for the corresponding
+  action. Keep the bot role above the target member and assigned role.
+  Timeout lasts 1 second to 28 days; use Clear to remove it. Ban can delete
+  up to seven days of recent messages.
+
+For *Send and Wait for Response*, configure the signed endpoint as below
+and set `WORMATION_DISCORD_APPLICATION_ID` on workers too. Send one item
+with a responder ID. Choice returns boolean Yes or No. Text opens a required
+1–2,000 character modal. The run releases the worker until an answer or
+timeout (1 minute to 7 days, default 24 hours). Branch on `status`:
+`answered` includes `response`, `respondedAt` and `responderId`; `timedOut`
+sets these to null. Both return `channelId` and `messageId`. Only branch to
+Role Add on boolean true. These responses never grant approval rights.
 
 anchor:_review_approvals_in_discord[]
 

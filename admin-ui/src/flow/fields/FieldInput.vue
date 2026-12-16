@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SimpleSelect from '@/components/SimpleSelect.vue'
+import TimezoneSelect from '@/components/TimezoneSelect.vue'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
@@ -23,8 +24,16 @@ function setNumber(v: string | number) {
 </script>
 
 <template>
+  <TimezoneSelect
+    v-if="field.type === 'string' && field.widget === 'timezone'"
+    :id="inputId"
+    v-model="model"
+    :label="field.label"
+    :clearable="field.clearable"
+    :disabled="readonly"
+  />
   <Input
-    v-if="field.type === 'string'"
+    v-else-if="field.type === 'string'"
     :id="inputId"
     v-model="model"
     :placeholder="field.placeholder"

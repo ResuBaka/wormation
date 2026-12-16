@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Build minute, hourly, daily, weekly and monthly schedules without cron syntax. Search time zones in Schedule, Date & Time and Google Calendar.
 - Plugin removal now lists blocking accounts and compatible versions, with links to review usage and grant reuse before rechecking.
 
 ### Changed

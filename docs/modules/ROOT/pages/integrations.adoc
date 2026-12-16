@@ -373,6 +373,10 @@ credential failures.
 
 === List, create, and update Google Calendar events
 
+When creating or updating an event, search the optional time zone by region,
+city or IANA identifier. Clear it to leave it blank or switch to Expression
+for an identifier supplied by a previous step.
+
 Enable the Calendar API for your OAuth client, register Wormation's callback,
 and set up an xref:credentials.adoc#_oauth_2[OAuth 2 Authorization Code] credential:
 

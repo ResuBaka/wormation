@@ -32,6 +32,7 @@ import { expressionInputPage, expressionNodes, expressionRunFields, mappingTarge
 const props = defineProps<{
   nodeId: string
   warning?: string
+  scheduleError?: string
   nodeType?: NodeType
   latestVersion?: number
   pluginVersions?: { type: string; version: string }[]
@@ -593,6 +594,7 @@ const usage = computed(() => {
             <strong>Check configuration:</strong> {{ warning }}
           </p>
           <NodeConfigPanel
+            :schedule-error="scheduleError"
             :input-count="inputCount"
             :node-id="nodeId"
             :node-type="nodeType"

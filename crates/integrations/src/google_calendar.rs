@@ -392,7 +392,7 @@ impl Node for GoogleCalendar {
                 {"name":"location","label":"Location","type":"string","expression":true,"showIf":{"operation":["create","update"]}},
                 {"name":"start","label":"Start (date or RFC 3339)","type":"string","expression":true,"showIf":{"operation":["create","update"]}},
                 {"name":"end","label":"End (date or RFC 3339)","type":"string","expression":true,"showIf":{"operation":["create","update"]}},
-                {"name":"timeZone","label":"IANA time zone (optional)","type":"string","expression":true,"showIf":{"operation":["create","update"]}}
+                {"name":"timeZone","label":"IANA time zone (optional)","type":"string","widget":"timezone","clearable":true,"expression":true,"showIf":{"operation":["create","update"]}}
             ]}),
             credentials: &[CredentialField {
                 field: "credential",

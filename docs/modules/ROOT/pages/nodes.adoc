@@ -119,7 +119,7 @@ Disabled by default, see xref:security.adoc[].
 
 |Date & Time (`core.dateTime`)
 |`main` → `main`
-|Formats, shifts, or extracts parts of a date. An empty input format accepts ISO dates and timestamps. Custom formats use strftime and the time zone is an IANA name.
+|Formats, shifts, or extracts parts of a date. An empty input format accepts ISO dates and timestamps. Custom formats use strftime. Search for a region or city to choose an IANA time zone (default UTC). For example, `new york` finds `America/New_York`.
 
 |Map Fields (`core.mapFields`)
 |`main` → `main`

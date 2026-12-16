@@ -4,6 +4,15 @@ export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
     {
+      title: 'Schedule a flow in local time',
+      steps: [
+        'Add Schedule. Under Guided, choose Weekly, select Weekdays and set At to 09:00. Search Time zone for Berlin and choose Europe/Berlin. Check the sentence before saving.',
+        'Minute intervals start on the hour. Monthly schedules skip months without the chosen day. After downtime, Catch up once queues a single missed run; Skip waits for the next one.',
+        'Use Advanced (cron) for custom patterns or seconds. If Guided cannot reproduce a schedule exactly, choose Replace with preset only when you want to start over.',
+      ],
+      paragraphs: ['Date & Time and Google Calendar use the same search. Type new york and press Enter to select America/New_York. Escape keeps the current value. For Calendar create and update, you can clear the optional zone or use an expression.'],
+    },
+    {
       title: 'Run commands and transfer files with SSH',
       steps: [
         'Add SSH. Select or create SSH (Password) or SSH (Private Key). Enter the host, port (default 22), username and password or complete private key with optional passphrase. Test the credential and verify the host fingerprint with the administrator before approving it. Anyone who can use this credential can run remote commands as that account.',

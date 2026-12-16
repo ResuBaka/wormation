@@ -531,7 +531,11 @@ impl Node for DateTime {
                     json!(true),
                 ),
                 text("inputFormat", "Input format (blank for ISO)", ""),
-                text("timezone", "Time zone", "UTC"),
+                schema::with(
+                    text("timezone", "Time zone", "UTC"),
+                    "widget",
+                    json!("timezone"),
+                ),
                 schema::show_if(
                     text("format", "Output format", "%Y-%m-%d"),
                     "mode",

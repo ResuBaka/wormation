@@ -67,9 +67,16 @@ Messages are limited to 8 KiB and replies to 16 KiB, measured as UTF-8. A conver
 
 == Schedule
 
-Add a *Schedule* node, choose an IANA time zone, and enter a five-field cron expression (minutes first) or a six-field expression (seconds first).
-For example, `0 9 * * *` fires daily at 09:00 in the configured time zone.
-The node panel shows the next saved run and offers hourly, daily and 15-minute presets.
+Add a *Schedule* node. In *Guided*, choose *Weekly*, select *Weekdays*,
+set *At* to `09:00` and search *Time zone* for `Europe/Berlin`.
+The summary shows local time, including across daylight saving changes.
+The default is every 15 minutes in UTC. Minute intervals start on the hour.
+You can also repeat hourly, daily or monthly. Months without the selected day are skipped.
+
+*Advanced (cron)* accepts five fields (minutes first) or six (seconds first).
+For example, `0 9 * * *` fires daily at 09:00. Custom expressions stay in
+Advanced unless Guided can reproduce them exactly. *Replace with preset*
+asks before resetting the expression. Changing zone preserves the local time.
 
 Each schedule fires once across server replicas. After an interruption, *Catch up once* queues one run for the oldest missed occurrence and skips the other missed occurrences. *Skip* waits for the next occurrence.
 

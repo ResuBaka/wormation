@@ -11,6 +11,7 @@ import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 import InternalTableNodeConfig from '@/tables/InternalTableNodeConfig.vue'
 
 import FieldInput from './fields/FieldInput.vue'
+import ScheduleField from './fields/ScheduleField.vue'
 import MergeFields from './fields/MergeFields.vue'
 import PackageEntryField from './fields/PackageEntryField.vue'
 import ExpressionButton from './fields/ExpressionButton.vue'
@@ -31,15 +32,17 @@ const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vu
 const MappingEditor = defineAsyncComponent(() => import('./fields/MappingEditor.vue'))
 const StickyNoteEditor = defineAsyncComponent(() => import('./fields/StickyNoteEditor.vue'))
 const documentOpen = ref(false)
-const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean; inputCount?: number }>()
+const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string; workflowChatInput?: boolean; inputCount?: number; scheduleError?: string }>()
 const emit = defineEmits<{ 'update:config': [Config]; 'flush-note': []; 'use-inline-loop': [] }>()
 
 const all = computed(() => fields(props.nodeType))
+const scheduleZone = computed(() => props.nodeType?.type === 'trigger.cron' ? all.value.find(f => f.widget === 'timezone') : undefined)
 const isMerge = computed(() => props.nodeType?.type === 'core.merge')
 const visibilityConfig = computed(() => isMerge.value
   ? { ...props.config, combineInputCount: inputPorts(props.nodeType, props.config).length }
   : props.config)
 const visible = computed(() => all.value
+  .filter(f => !(scheduleZone.value && (f.name === 'expression' || f === scheduleZone.value)))
   .filter((f) => f.type !== 'subflowMapping' && isVisible(f, visibilityConfig.value, all.value))
   .map((field) => isMerge.value && field.name === 'branch'
     ? { ...field, options: field.options?.slice(0, inputPorts(props.nodeType, props.config).length) }
@@ -200,6 +203,16 @@ function applyJson() {
         @update:model-value="emit('update:config', $event)"
       />
       <template v-else-if="!showJson">
+        <ScheduleField
+          v-if="scheduleZone"
+          :key="nodeId"
+          :node-id="nodeId"
+          :config="config"
+          :zone-field="scheduleZone"
+          :failure="scheduleError"
+          :readonly="readonly"
+          @change="change"
+        />
         <Button
           v-if="nodeType?.type === 'core.parseDocument'"
           variant="outline"
@@ -419,6 +432,12 @@ function applyJson() {
             :model-value="value(field.name)"
             @update:model-value="set(field.name, $event)"
           />
+          <p
+            v-if="scheduleZone && field.name === 'missed'"
+            class="muted"
+          >
+            After downtime, Catch up once runs once for missed occurrences. Skip waits for the next one.
+          </p>
           <div
             v-if="nodeType?.type === 'core.http' && field.name === 'batchPauseMs' && batchPreview"
             class="space-y-1 text-xs text-muted-foreground"

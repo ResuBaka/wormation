@@ -929,6 +929,7 @@ const canvasResults = computed(() => {
   return [...actions, ...matches].filter(({ label }) => label.toLowerCase().includes(query)).slice(0, 40)
 })
 
+const scheduleFailure = ref<{ id: string; config: string; message: string }>()
 async function save() {
   flushNote()
   if (readonly.value || saving.value || archivingFlow.value) return
@@ -940,6 +941,7 @@ async function save() {
     return
   }
   saving.value = true
+  scheduleFailure.value = undefined
   try {
     const savingSnapshot = snapshot()
     const { flow, warnings } = await flowClient.saveFlow({ flow: draft(), expectedDraftVersion: draftVersion.value })
@@ -948,6 +950,12 @@ async function save() {
     savedSnapshot.value = savingSnapshot
     toast.success('Saved')
   } catch (err) {
+    const message = errorMessage(err)
+    const invalid = nodes.value.find(n => n.data?.type === 'trigger.cron' && message.includes(`trigger \`${n.id}\`:`))
+    if (invalid) {
+      scheduleFailure.value = { id: invalid.id, config: JSON.stringify(invalid.data?.config), message }
+      showDetails(invalid.id)
+    }
     notifyError('Could not save the flow', {
       error: err, validationHint: 'Check the flow settings and the node configuration mentioned above.',
     })
@@ -3106,6 +3114,7 @@ registerQuickActions('Flow editor actions', [
       ref="nodePanel"
       :node-id="selected.id"
       :warning="nodeWarnings.get(selected.id)"
+      :schedule-error="scheduleFailure?.id === selected.id && scheduleFailure.config === JSON.stringify(selected.data.config) ? scheduleFailure.message : undefined"
       :node-type="store.resolve(selected.data)"
       :latest-version="store.typeMap.get(selected.data.type)?.behaviorVersion"
       :plugin-versions="pluginVersions"
@@ -3191,7 +3200,6 @@ registerQuickActions('Flow editor actions', [
           :published-version="publishedVersion"
           :build-draft="draft"
           @run="openRun($event, 'test')"
-          @preset="updateConfig({ ...selected.data.config, expression: $event })"
         />
       </template>
     </NodeSidePanel>

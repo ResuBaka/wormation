@@ -39,6 +39,8 @@ export type Field = {
   initial?: unknown
   namespaceLabel?: string
   placeholder?: string
+  widget?: 'timezone'
+  clearable?: boolean
   expression?: boolean
   mapArrayPath?: boolean
   runtimeType?: RuntimeParameterType

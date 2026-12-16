@@ -18,7 +18,7 @@ const props = defineProps<{
   publishedVersion: bigint
   buildDraft: () => Flow
 }>()
-const emit = defineEmits<{ run: [id: string]; preset: [expression: string] }>()
+const emit = defineEmits<{ run: [id: string] }>()
 const saved = ref<GetFlowTriggersResponse>()
 const infoError = ref('')
 const listener = ref<{ id: string; url: string }>()
@@ -152,11 +152,6 @@ async function copy(url: string) {
   }
 }
 
-const presets = [
-  { label: 'Every 15 min', expression: '*/15 * * * *' },
-  { label: 'Hourly', expression: '0 * * * *' },
-  { label: 'Daily at 09:00', expression: '0 9 * * *' },
-]
 </script>
 
 <template>
@@ -266,17 +261,6 @@ const presets = [
       <p class="text-muted-foreground">
         {{ nextFire ? `Next saved run: ${nextFire}` : 'No upcoming run on the saved schedule.' }}
       </p>
-      <div class="flex flex-wrap gap-2">
-        <Button
-          v-for="preset in presets"
-          :key="preset.expression"
-          size="sm"
-          variant="outline"
-          @click="emit('preset', preset.expression)"
-        >
-          {{ preset.label }}
-        </Button>
-      </div>
     </template>
     <template v-else>
       <p class="font-medium">

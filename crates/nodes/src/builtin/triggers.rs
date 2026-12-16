@@ -218,7 +218,11 @@ impl Node for Cron {
                         json!("*/15 * * * *"),
                     ),
                     schema::with(
-                        schema::field("timezone", "Time zone", "string"),
+                        schema::with(
+                            schema::field("timezone", "Time zone", "string"),
+                            "widget",
+                            json!("timezone"),
+                        ),
                         "default",
                         json!("UTC"),
                     ),

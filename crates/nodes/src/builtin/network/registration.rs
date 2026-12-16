@@ -1,13 +1,59 @@
 use super::*;
 
-pub(super) async fn lookup(node: &Diagnostics, g: &Grant) -> Observation {
-    let url = rdap_url(g)?;
+#[derive(Deserialize)]
+struct Directory {
+    services: Vec<(Vec<String>, Vec<String>)>,
+}
+
+impl Directory {
+    fn registry(&self, domain: &str) -> Result<String, &'static str> {
+        let suffix = domain.rsplit('.').next().ok_or(DENIED)?;
+        self.services
+            .iter()
+            .filter(|(names, _)| names.iter().any(|name| name.eq_ignore_ascii_case(suffix)))
+            .flat_map(|(_, urls)| urls)
+            .find(|url| url.starts_with("https://"))
+            .cloned()
+            .ok_or("no HTTPS RDAP registry for this domain")
+    }
+}
+
+static DIRECTORY: tokio::sync::OnceCell<Directory> = tokio::sync::OnceCell::const_new();
+
+async fn directory(node: &Diagnostics, g: &Grant) -> Result<Directory, &'static str> {
+    let url = Url::parse("https://data.iana.org/rdap/dns.json").map_err(|_| PROVIDER)?;
+    let mut reply = client(node, g, &url)
+        .await?
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| PROVIDER)?;
+    if !reply.status().is_success() {
+        return Err(PROVIDER);
+    }
+    // IANA's worker-wide bootstrap is larger than a single domain reply.
+    let mut bytes = Vec::new();
+    while let Some(chunk) = reply.chunk().await.map_err(|_| PROVIDER)? {
+        if bytes.len() + chunk.len() > 128 * 1024 {
+            return Err("RDAP directory exceeds 128 KiB");
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| PROVIDER)
+}
+
+async fn client(node: &Diagnostics, g: &Grant, url: &Url) -> Result<reqwest::Client, &'static str> {
     let host = url.host_str().ok_or(DENIED)?;
-    let addresses = lookup_host((host, url.port_or_known_default().ok_or(DENIED)?))
+    let name = if g.implicit {
+        format!("{host}.")
+    } else {
+        host.to_owned()
+    };
+    let addresses = lookup_host((name.as_str(), url.port_or_known_default().ok_or(DENIED)?))
         .await
         .map_err(|_| PROVIDER)?;
     let pinned = node.endpoint(g, addresses)?.ok_or(PROVIDER)?;
-    let client = reqwest::Client::builder()
+    reqwest::Client::builder()
         .tls_backend_preconfigured((*node.trust().await?).clone())
         .no_proxy()
         .https_only(true)
@@ -15,8 +61,33 @@ pub(super) async fn lookup(node: &Diagnostics, g: &Grant) -> Observation {
         .retry(reqwest::retry::never())
         .resolve(host, pinned)
         .build()
-        .map_err(|_| PROVIDER)?;
+        .map_err(|_| PROVIDER)
+}
+
+pub(super) async fn lookup(node: &Diagnostics, g: &Grant) -> Observation {
+    let mut grant = g.clone();
+    if g.implicit {
+        let entries = DIRECTORY.get_or_try_init(|| directory(node, g)).await?;
+        grant.rdap = Some(entries.registry(&g.host)?);
+    }
+    let url = rdap_url(&grant)?;
+    let client = client(node, g, &url).await?;
     query(&client, url, &g.host).await
+}
+
+#[test]
+fn registry_requires_matching_suffix_and_https() {
+    let directory: Directory = serde_json::from_value(json!({"services":[
+        [["org"],["http://registry.example/", "https://registry.example/"]],
+        [["net"],["http://registry.example/"]]
+    ]}))
+    .unwrap();
+    assert_eq!(
+        directory.registry("example.ORG").unwrap(),
+        "https://registry.example/"
+    );
+    assert!(directory.registry("example.net").is_err());
+    assert!(directory.registry("example.com").is_err());
 }
 
 pub(super) async fn query(client: &reqwest::Client, url: Url, domain: &str) -> Observation {

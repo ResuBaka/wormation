@@ -17,6 +17,67 @@ fn node(policy: Value) -> Diagnostics {
     })
 }
 
+#[test]
+fn public_defaults_and_explicit_modes() {
+    let policy = NetworkPolicy::parse(" ").unwrap();
+    for op in ["dns", "ping", "tcp", "tls", "rdap"] {
+        let config = json!({"operation":op, "target":"example.org","port":443});
+        let c = Check::parse(&config).unwrap();
+        assert!(policy.grant("example.org".into(), &c).unwrap().implicit);
+        for json in [
+            r#"{"targets":[]}"#,
+            r#"{"mode":"allowlist"}"#,
+            r#"{"mode":"disabled","targets":[{"host":"example.org","operation":"dns"}]}"#,
+        ] {
+            assert!(
+                NetworkPolicy::parse(json)
+                    .unwrap()
+                    .grant("example.org".into(), &c)
+                    .is_err()
+            );
+        }
+    }
+    assert!(NetworkPolicy::parse(r#"{"mode":"other"}"#).is_err());
+}
+
+#[tokio::test]
+async fn public_checks_filter_every_address_and_respect_exceptions() {
+    let mut n = Diagnostics::new(&BuiltinOptions::default());
+    let cfg = json!({"operation":"tcp","target":"{{ $json.host }}","port":443});
+    let check = Check::parse(&cfg).unwrap();
+    let g = n.policy.grant("example.org".into(), &check).unwrap();
+    let public = "8.8.8.8:443".parse().unwrap();
+    for host in [
+        "127.0.0.1",
+        "10.0.0.1",
+        "169.254.169.254",
+        "::ffff:127.0.0.1",
+        "fc00::1",
+        "2001:db8::1",
+        "64:ff9b::7f00:1",
+        "240.0.0.1",
+    ] {
+        assert!(n.policy.grant(host.into(), &check).is_err());
+        let addr = SocketAddr::new(host.parse().unwrap(), 443);
+        assert!(n.endpoint(&g, [public, addr].into_iter()).is_err());
+    }
+    n.connect_override =
+        Some(|_| Box::pin(async { Err(std::io::ErrorKind::ConnectionRefused.into()) }));
+    let output = port(
+        n.execute(ctx(&cfg, vec![json!({"host":"8.8.8.8"})]))
+            .await
+            .unwrap(),
+        MAIN,
+    );
+    assert_eq!(output[0]["network"]["status"], "refused");
+    let p = NetworkPolicy::parse(
+        r#"{"mode":"public","targets":[{"host":"localhost","operation":"tcp","port":443}]}"#,
+    )
+    .unwrap();
+    assert!(!p.grant("localhost".into(), &check).unwrap().implicit);
+    assert!(p.grant("other.local".into(), &check).is_err());
+}
+
 #[tokio::test]
 async fn preflight_policy_and_order() {
     let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -107,6 +168,43 @@ async fn tcp_deadline_expires_during_connect() {
     assert_eq!(result["ok"], false);
     assert_eq!(result["details"], json!({"open":null}));
     assert!(result["durationMs"].as_u64().unwrap() >= 2000);
+}
+
+#[tokio::test]
+async fn public_dns_rejects_mixed_answers() {
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let n = node(json!({"mode":"public","resolver":udp.local_addr().unwrap()}));
+    let cfg = json!({"target":"example.org","timeout":1});
+    for mixed in [false, true] {
+        let respond = async {
+            let mut buffer = [0; 512];
+            let (len, peer) = udp.recv_from(&mut buffer).await.unwrap();
+            let mut answer = Packet::parse(&buffer[..len]).unwrap().into_reply();
+            for address in [0x08080808, 0x7f000001] {
+                answer.answers.push(ResourceRecord::new(
+                    Name::new("example.org").unwrap(),
+                    CLASS::IN,
+                    60,
+                    RData::A(simple_dns::rdata::A { address }),
+                ));
+                if !mixed {
+                    break;
+                }
+            }
+            udp.send_to(&answer.build_bytes_vec().unwrap(), peer)
+                .await
+                .unwrap();
+        };
+        let (result, ()) = tokio::join!(n.execute(ctx(&cfg, vec![json!({})])), respond);
+        if mixed {
+            assert!(matches!(result, Err(NodeError::Execution(message)) if message == DENIED));
+        } else {
+            assert_eq!(
+                port(result.unwrap(), MAIN)[0]["network"]["status"],
+                "success"
+            );
+        }
+    }
 }
 
 #[tokio::test]

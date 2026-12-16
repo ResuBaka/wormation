@@ -72,6 +72,7 @@ import {
   MessageSquareReply,
   MessageSquareText,
   MoveRight,
+  Network,
   Newspaper,
   NotebookPen,
   Package,
@@ -181,6 +182,7 @@ export const NODE_ICONS: Record<string, Component> = {
   // Network, integrations, utility
   'cloud-upload': CloudUpload,
   globe: Globe,
+  network: Network,
   reply: Reply,
   send: Send,
   'folder-lock': FolderLock,

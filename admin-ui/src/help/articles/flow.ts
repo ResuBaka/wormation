@@ -188,8 +188,8 @@ export default {
     {
       title: 'Check a service from a worker',
       steps: [
-        'Ask the operator to allow the exact service, operation and port in WORMATION_NETWORK_POLICY on each worker. Checks are denied by default, including drafts.',
-        'Choose Network Diagnostics under Network. Enter one hostname or {{ $json.service }}. DNS needs a configured resolver. Domain registration needs a trusted RDAP registry for that domain. Ping requires unprivileged ICMP.',
+        'Choose Network Diagnostics under Network. Enter one public hostname or {{ $json.service }}. By default DNS queries go to Cloudflare (1.1.1.1) and registration checks use the HTTPS registry listed by IANA. Ping requires unprivileged ICMP.',
+        'For private services or a policy denial, ask the operator to check the exact host, operation and port in WORMATION_NETWORK_POLICY on each worker. Drafts use the same policy.',
         'Run up to ten items. Check network.status and network.details. For TLS, branch on expiresSoon even when valid. For TCP, open is false only for refusal; null means timeout or unreachable. A missing ping reply does not prove an outage.',
       ],
     },

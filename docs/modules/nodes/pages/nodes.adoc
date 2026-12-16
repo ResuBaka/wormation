@@ -912,11 +912,21 @@ HTML and CSS are emitted as document text; they are not sanitized for publishing
 == Network Diagnostics
 
 Use xref:nodes:network/network.adoc[Network Diagnostics] to check a service
-from the worker that claims the run. Deploy compatible workers before
-enabling v1 creation. Each worker denies all checks by default, including
-drafts. Set `WORMATION_NETWORK_POLICY` to a JSON object on every eligible
-worker, then restart. For example, replace these test values with your
-resolver, service and registry:
+from the worker that claims the run. An unset or blank `WORMATION_NETWORK_POLICY`
+allows public checks, including drafts. Restart every eligible worker after changes.
+
+* `{"mode":"public"}` allows public checks and optional exact `targets` for
+  exceptions. Without a grant, use a qualified public name or a public IP.
+  The worker rejects mixed public/private addresses before connecting.
+  DNS queries default to Cloudflare (`1.1.1.1:53`); set `resolver` to override.
+  Ungranted A and AAAA queries reject non-public answers. RDAP downloads the
+  IANA DNS bootstrap directory (128 KiB maximum, cached until restart) and
+  sends the domain only to a listed HTTPS registry. A suffix without one
+  needs an explicit registry grant.
+* `{"mode":"disabled"}` denies all checks.
+* `{"mode":"allowlist"}` or JSON without `mode` permits only exact grants.
+  Configure a resolver for DNS and a registry for RDAP in this mode.
+  For example, replace these test values with your resolver, service and registry:
 
 [source,json]
 ----
@@ -936,7 +946,7 @@ Grants match one exact target, operation and service port. Set `addresses`
 to a list of approved IP strings to restrict all addresses returned by the
 worker's system resolver. For RDAP these are registry addresses.
 `WORMATION_HTTP_DENY_PRIVATE_NETWORKS` also applies to direct connections.
-The DNS operation queries the operator's configured resolver, not a workflow URL.
+The DNS resolver cannot be selected by the workflow.
 Set Target to a single name or expression such as `{{ $json.service }}`.
 Only Ping and TCP accept IP literals. The timeout covers resolution and the
 check (1–15 seconds, default 5). A worker runs at most eight checks concurrently.

@@ -171,7 +171,7 @@
   },
   {
     "category": "Network",
-    "icon": "radio",
+    "icon": "network",
     "kind": "core.network"
   },
   {

@@ -17,11 +17,11 @@ pub(super) fn kind(record: &str) -> Result<TYPE, &'static str> {
     })
 }
 
-pub(super) async fn lookup(c: &Check<'_>, host: &str, resolver: SocketAddr) -> Observation {
+pub(super) async fn lookup(c: &Check<'_>, grant: &Grant, resolver: SocketAddr) -> Observation {
     let mut q = Packet::new_query(rand::random());
     q.set_flags(PacketFlag::RECURSION_DESIRED);
     q.questions.push(Question::new(
-        Name::new(host).map_err(|_| "invalid DNS name")?,
+        Name::new(&grant.host).map_err(|_| "invalid DNS name")?,
         QTYPE::TYPE(kind(c.record)?),
         QCLASS::CLASS(CLASS::IN),
         false,
@@ -74,6 +74,12 @@ pub(super) async fn lookup(c: &Check<'_>, host: &str, resolver: SocketAddr) -> O
             }
             _ => continue,
         };
+        if grant.implicit
+            && matches!(c.record, "A" | "AAAA")
+            && !public_address(value.parse().map_err(|_| PROVIDER)?)
+        {
+            return Err(DENIED);
+        }
         row["value"] = json!(value);
         records.push(row);
     }

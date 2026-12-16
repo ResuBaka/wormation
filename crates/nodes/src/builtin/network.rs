@@ -33,16 +33,41 @@ const PROVIDER: &str = "network provider failed";
 static CHECKS: Semaphore = Semaphore::const_new(8);
 type Observation = Result<(&'static str, Value), &'static str>;
 
-#[derive(Debug, Default, Clone, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    Public,
+    #[default]
+    Allowlist,
+    Disabled,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkPolicy {
+    #[serde(default)]
+    mode: Mode,
     resolver: Option<SocketAddr>,
+    #[serde(default)]
     targets: Vec<Grant>,
+}
+
+// Only an unset policy defaults to public. Legacy JSON is an allowlist.
+impl Default for NetworkPolicy {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Public,
+            resolver: None,
+            targets: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Grant {
+    #[serde(skip)]
+    implicit: bool,
     host: String,
     operation: Operation,
     port: Option<u16>,
@@ -63,12 +88,20 @@ enum Operation {
 
 impl NetworkPolicy {
     pub fn from_env() -> Result<Self, &'static str> {
-        let value = std::env::var("WORMATION_NETWORK_POLICY").unwrap_or_default();
+        let value = match std::env::var("WORMATION_NETWORK_POLICY") {
+            Ok(value) => value,
+            Err(std::env::VarError::NotPresent) => return Ok(Self::default()),
+            Err(_) => return Err("invalid WORMATION_NETWORK_POLICY"),
+        };
+        Self::parse(&value)
+    }
+
+    fn parse(value: &str) -> Result<Self, &'static str> {
         if value.trim().is_empty() {
             return Ok(Self::default());
         }
         let policy: Self =
-            serde_json::from_str(&value).map_err(|_| "invalid WORMATION_NETWORK_POLICY")?;
+            serde_json::from_str(value).map_err(|_| "invalid WORMATION_NETWORK_POLICY")?;
         for g in &policy.targets {
             validate(&g.host, g.operation)?;
             if matches!(g.operation, Operation::Tls | Operation::Tcp) != g.port.is_some()
@@ -82,6 +115,71 @@ impl NetworkPolicy {
         }
         Ok(policy)
     }
+
+    fn grant(&self, host: String, c: &Check<'_>) -> Result<Grant, &'static str> {
+        if self.mode == Mode::Disabled {
+            return Err("network diagnostics disabled on worker");
+        }
+        if let Some(g) = self
+            .targets
+            .iter()
+            .find(|g| g.operation == c.op && g.port == c.port && g.host.eq_ignore_ascii_case(&host))
+        {
+            return Ok(g.clone());
+        }
+        if self.mode != Mode::Public {
+            return Err(
+                "network destination denied by worker policy: no matching host, operation and port",
+            );
+        }
+        if let Ok(ip) = host.parse() {
+            if !public_address(ip) {
+                return Err(DENIED);
+            }
+        } else {
+            let (_, suffix) = host.rsplit_once('.').ok_or(DENIED)?;
+            if matches!(
+                suffix.to_ascii_lowercase().as_str(),
+                "local"
+                    | "localhost"
+                    | "internal"
+                    | "lan"
+                    | "home"
+                    | "arpa"
+                    | "test"
+                    | "invalid"
+                    | "onion"
+            ) {
+                return Err(DENIED);
+            }
+        }
+        Ok(Grant {
+            implicit: true,
+            host,
+            operation: c.op,
+            port: c.port,
+            addresses: vec![],
+            rdap: None,
+        })
+    }
+}
+
+fn public_address(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    is_public(ip)
+        && match ip {
+            IpAddr::V4(v) => !matches!(
+                v.octets(),
+                [240..=255, ..] | [192, 0, 0, _] | [192, 88, 99, _]
+            ),
+            IpAddr::V6(v) => {
+                matches!(v.segments()[0], 0x2000..=0x3fff)
+                    && !matches!(
+                        v.segments(),
+                        [0x2001, 0..=0x1ff | 0xdb8, ..] | [0x2002, ..] | [0x3fff, 0..=0xfff, ..]
+                    )
+            }
+        }
 }
 
 fn rdap_url(g: &Grant) -> Result<Url, &'static str> {
@@ -229,7 +327,7 @@ impl Diagnostics {
     ) -> Result<Option<SocketAddr>, &'static str> {
         let mut first = None;
         for addr in addresses {
-            if (self.restrict && !is_public(addr.ip()))
+            if ((self.restrict || g.implicit) && !public_address(addr.ip()))
                 || (!g.addresses.is_empty() && !g.addresses.contains(&addr.ip()))
             {
                 return Err(DENIED);
@@ -250,9 +348,13 @@ impl Diagnostics {
         if c.op == Operation::Dns {
             return dns::lookup(
                 c,
-                &g.host,
+                g,
                 self.policy
                     .resolver
+                    .or_else(|| {
+                        (self.policy.mode == Mode::Public)
+                            .then(|| SocketAddr::from(([1, 1, 1, 1], 53)))
+                    })
                     .ok_or("configure a DNS resolver on the worker")?,
             )
             .await;
@@ -260,7 +362,13 @@ impl Diagnostics {
         if c.op == Operation::Rdap {
             return registration::lookup(self, g).await;
         }
-        let Ok(resolved) = lookup_host((g.host.as_str(), c.port.unwrap_or(0))).await else {
+        // Avoid appending the worker's DNS search domains to public names.
+        let name = if g.implicit && g.host.parse::<IpAddr>().is_err() {
+            format!("{}.", g.host)
+        } else {
+            g.host.clone()
+        };
+        let Ok(resolved) = lookup_host((name.as_str(), c.port.unwrap_or(0))).await else {
             return c.negative("unreachable");
         };
         let Some(addr) = self.endpoint(g, resolved)? else {
@@ -311,7 +419,7 @@ impl Node for Diagnostics {
             "Network Diagnostics",
             "Network",
             "Check one approved domain or service from the worker.",
-            "radio",
+            "network",
             json!({"fields":[
                 {"name":"operation","label":"Operation","type":"select","options":operations,"default":"dns","runtimeExpression":false},
                 {"name":"target","label":"Target","type":"string","expression":true,"runtimeExpression":false,"required":true},
@@ -347,17 +455,7 @@ impl Node for Diagnostics {
                 return Err(error("network target must be text"));
             };
             validate(&host, c.op).map_err(error)?;
-            grants.push(
-                self.policy
-                    .targets
-                    .iter()
-                    .find(|g| {
-                        g.operation == c.op
-                            && g.port == c.port
-                            && g.host.eq_ignore_ascii_case(&host)
-                    })
-                    .ok_or_else(|| error(DENIED))?,
-            );
+            grants.push(self.policy.grant(host, &c).map_err(error)?);
         }
         let mut sources = ctx.output_sources();
         for (i, (item, g)) in items.iter_mut().zip(grants).enumerate() {
@@ -366,7 +464,7 @@ impl Node for Diagnostics {
             let (status, details) = tokio::select! {
                 biased;
                 _=ctx.cancellation.cancelled()=>return Err(error("network check cancelled")),
-                result=self.run(&c,g)=>result.map_err(error)?,
+                result=self.run(&c,&g)=>result.map_err(error)?,
             };
             item["network"] = json!({"operation":ctx.config.get("operation").cloned().unwrap_or(json!("dns")),"target":g.host,"ok":status=="success","status":status,"checkedAt":at,"durationMs":start.elapsed().as_millis() as u64,"details":details});
             sources.record(MAIN, (0, i), None);

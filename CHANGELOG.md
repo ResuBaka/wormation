@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- Network Diagnostics now allows public checks when `WORMATION_NETWORK_POLICY` is unset or blank. DNS defaults to Cloudflare (1.1.1.1), and RDAP uses IANA's registry directory. Existing JSON allowlists stay strict. Set `{"mode":"disabled"}` to deny all checks.
 - Release builds generate architecture-specific license notices and verify the downloads and all three images before publication.
 - The full-screen SQL editor opens the working schema on desktop, remembers open branches and lets you refresh metadata or drag quoted names into a statement.
 

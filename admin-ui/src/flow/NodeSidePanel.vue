@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PinOff, Play, StepForward, Trash2, X } from '@lucide/vue'
+import { Activity, LogIn, LogOut, PinOff, Play, Settings, SlidersHorizontal, StepForward, Trash2, X } from '@lucide/vue'
 import { useStorage } from '@vueuse/core'
 import { computed, inject, nextTick, provide, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -533,9 +533,11 @@ const usage = computed(() => {
           class="h-auto w-full flex-wrap"
         >
           <TabsTrigger value="params">
+            <SlidersHorizontal aria-hidden="true" />
             Parameters
           </TabsTrigger>
           <TabsTrigger value="settings">
+            <Settings aria-hidden="true" />
             Settings
           </TabsTrigger>
           <TabsTrigger
@@ -543,30 +545,35 @@ const usage = computed(() => {
             value="input"
             :disabled="!runId"
           >
+            <LogIn aria-hidden="true" />
             Input
           </TabsTrigger>
           <TabsTrigger
             value="output"
             :disabled="!runId"
           >
+            <LogOut aria-hidden="true" />
             Output
           </TabsTrigger>
           <TabsTrigger
             v-if="recordedRunId && !recordedWiringMatches"
             value="recorded-input"
           >
+            <LogIn aria-hidden="true" />
             Recorded input
           </TabsTrigger>
           <TabsTrigger
             v-if="recordedRunId"
             value="recorded-output"
           >
+            <LogOut aria-hidden="true" />
             Recorded output
           </TabsTrigger>
           <TabsTrigger
             v-if="runId && nodeType?.type === 'ai.agent'"
             value="trace"
           >
+            <Activity aria-hidden="true" />
             Trace
           </TabsTrigger>
         </TabsList>

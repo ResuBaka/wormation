@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { clone, create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
-import { Background, type Connection, ConnectionLineType, Controls, type Edge, type EdgeMouseEvent, type FinalConnectionState, MiniMap, type Node, type NodeMouseEvent, type OnBeforeDelete, PanOnScrollMode, SelectionMode, VueFlow, useConnection, useVueFlow, useVueFlowStore } from '@xyflow/vue'
+import { Background, type Connection, ConnectionLineType, Controls, type Edge, type EdgeMouseEvent, type FinalConnectionState, type FitViewOptions, MiniMap, type Node, type NodeMouseEvent, type OnBeforeDelete, PanOnScrollMode, SelectionMode, VueFlow, useConnection, useVueFlow, useVueFlowStore } from '@xyflow/vue'
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, Bug, ChevronDown, CircleHelp, FileClock, FileJson, History, Info, Play, Save, Search, Settings, Sparkles, Square, StickyNote, TriangleAlert } from '@lucide/vue'
 import { useElementBounding, useEventListener, useWindowSize } from '@vueuse/core'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuPortal, ContextMenuRoot, ContextMenuTrigger } from 'reka-ui'
@@ -90,6 +90,7 @@ const flowState = useVueFlowStore()
 const multiSelectKeys = ['Shift', 'Meta', 'Control']
 const ZOOM_KEYS = ['Meta', 'Control']
 const FIT_VIEW_OPTIONS = { maxZoom: 1 }
+const initialFitOptions = shallowRef<FitViewOptions<Node<NodeData>>>(FIT_VIEW_OPTIONS)
 const arrowId = `flow-arrow-${useId()}`
 const arrowColors = { main: 'var(--flow-edge-color)', routed: 'var(--success)', error: 'var(--destructive)' }
 
@@ -514,6 +515,13 @@ onMounted(async () => {
     folderId.value = flow.folderId
     if (flow.folderId) void loadFolderCatalogue().catch(() => { /* The folder trail is optional. */ })
     applySavedFlow(flow)
+    // Open at the leftmost trigger, leaving room for downstream steps.
+    const first = nodes.value
+      .filter(node => store.typeMap.get(node.data.type)?.trigger)
+      .sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y)[0]
+    if (first) initialFitOptions.value = {
+      ...FIT_VIEW_OPTIONS, nodes: [{ id: first.id }], padding: { left: '5%', right: '75%' },
+    }
     loaded.value = true
     recordHistory()
     runInput.value = localStorage.getItem(inputKey()) ?? '{}'
@@ -2999,7 +3007,7 @@ registerQuickActions('Flow editor actions', [
           :connection-line-type="ConnectionLineType.SmoothStep"
           :min-zoom="0.2"
           fit-view
-          :fit-view-options="FIT_VIEW_OPTIONS"
+          :fit-view-options="initialFitOptions"
           pan-on-drag
           pan-on-scroll
           :pan-on-scroll-mode="PanOnScrollMode.Free"

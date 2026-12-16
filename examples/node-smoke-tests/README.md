@@ -26,6 +26,10 @@ Import [55 · Create a WordPress draft](55-wordpress-draft.json). Configure an i
 
 Run `E2E_VERSIONED=1 just test-e2e discord.spec.ts` to import [56 · Discord project](56-discord-project.json) with a loopback bot on port 18473. The fixture signs No and Yes as member 222. Only Yes grants role 333. The suite also runs the unmodified HTTP and approval bundles 18 and 40.
 
+## Network health
+
+Run `E2E_VERSIONED=1 E2E_NETWORK=1 just test-e2e network.spec.ts` on a host with unprivileged ICMP. [57 · Network health](57-network-health.json) uses the isolated worker policy, local DNS on 18474 and a short-lived TLS and RDAP fixture on 18475. The certificate should reach Review renewal. Only a refused connection (`open: false`) reaches Confirmed closed; a timeout (`open: null`) does not.
+
 ## Database routing
 
 [20 · Read-only fixtures](20-databases-redis-and-s3-read-only-fixtures.json) requires node behavior versions. PostgreSQL Record Exists checks two names against `pg_catalog.pg_namespace`. Known schema receives `pg_catalog` and Missing schema receives the empty name.

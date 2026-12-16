@@ -32,6 +32,16 @@ export default defineConfig({
       command: [
         'exec env -i "PATH=$PATH" "HOME=$HOME" "DATABASE_URL=$E2E_DATABASE_URL"',
         'WORMATION_DISCORD_APPLICATION_ID=111 "WORMATION_DISCORD_INTERACTION_PUBLIC_KEY=$E2E_DISCORD_KEY"',
+        ...(process.env.E2E_NETWORK ? [
+          'SSL_CERT_FILE="$E2E_RUNTIME/network.crt"',
+          `WORMATION_NETWORK_POLICY='${JSON.stringify({ resolver: '127.0.0.1:18474', targets: [
+            { host: 'example.test', operation: 'dns' },
+            { host: 'example.test', operation: 'rdap', rdap: 'https://127.0.0.1:18475' },
+            { host: 'localhost', operation: 'tls', port: 18475, addresses: ['::1', '127.0.0.1'] },
+            { host: '127.0.0.1', operation: 'tcp', port: 18475 },
+            { host: '127.0.0.1', operation: 'ping' },
+          ] })}'`,
+        ] : []),
         `WORMATION_LISTEN=${new URL(api).host}`,
         `WORMATION_UPDATE_CHECK_URL=${fixture}/CHANGELOG.md`,
         `WORMATION_PUBLIC_BASE_URL=${api}`,

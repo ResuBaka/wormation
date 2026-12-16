@@ -170,6 +170,11 @@
     "kind": "core.merge"
   },
   {
+    "category": "Network",
+    "icon": "radio",
+    "kind": "core.network"
+  },
+  {
     "category": "Utility",
     "icon": "move-right",
     "kind": "core.noop"

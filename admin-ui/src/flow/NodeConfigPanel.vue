@@ -54,6 +54,9 @@ const visible = computed(() => all.value
     : field))
 
 function value(name: string) {
+  if (props.nodeType?.type === 'core.network' && name === 'port' && props.config.operation === 'tls') {
+    return props.config.port ?? 443
+  }
   const configured = props.config[name] ?? all.value.find((f) => f.name === name)?.default
   if (isMerge.value && (name === 'inputCount' || name === 'combineInputCount' || name === 'branch')
     && (typeof configured === 'number' || (typeof configured === 'string' && /^\d+$/.test(configured)))) {

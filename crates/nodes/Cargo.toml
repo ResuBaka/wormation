@@ -29,6 +29,11 @@ regex.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 rmcp = { workspace = true, features = ["transport-streamable-http-client-reqwest"] }
 roxmltree.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+simple-dns.workspace = true
+socket2.workspace = true
+x509-parser.workspace = true
 saphyr-parser.workspace = true
 scraper.workspace = true
 pulldown-cmark.workspace = true
@@ -46,5 +51,6 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+tokio-rustls.workspace = true
 axum.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

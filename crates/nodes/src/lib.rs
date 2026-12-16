@@ -26,6 +26,7 @@ pub use builtin::http_auth::{
     HTTP_CREDENTIALS, apply as apply_http_credential, redact_json as redact_http_json,
 };
 pub use builtin::mapping::preview_mapping;
+pub use builtin::network::NetworkPolicy;
 pub use builtin::parsers::preview_document;
 pub use builtin::{HttpOptions, SHELL_KIND, is_public};
 pub use parameters::{execute_with_parameters, has_parameter_expressions, parameter_input_port};
@@ -389,6 +390,7 @@ pub trait Node: Send + Sync {
 /// Options for the built-in nodes, read from server and worker config.
 #[derive(Debug, Clone, Default)]
 pub struct BuiltinOptions {
+    pub network: NetworkPolicy,
     /// Register the Shell Execute node (runs commands on the worker host).
     pub enable_shell: bool,
     pub http: HttpOptions,

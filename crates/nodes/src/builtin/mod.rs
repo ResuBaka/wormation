@@ -19,6 +19,7 @@ mod internal_table;
 mod lorem_ipsum;
 pub(crate) mod mapping;
 mod merge;
+pub(crate) mod network;
 pub(crate) mod parsers;
 mod screen_text;
 mod set;
@@ -43,6 +44,7 @@ pub use shell::SHELL_KIND;
 use crate::{BuiltinOptions, MAIN, NodeDescriptor, Registry};
 
 pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
+    registry.register(Arc::new(network::Diagnostics::new(options)));
     registry.register(Arc::new(basic::Start));
     registry.register(Arc::new(conversation::Conversation));
     registry.register(Arc::new(conversation::Reply));

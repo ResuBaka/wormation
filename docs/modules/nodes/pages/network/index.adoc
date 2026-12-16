@@ -1,4 +1,5 @@
 = Network
 
 * xref:nodes:network/http.adoc[HTTP Request] (`core.http`)
+* xref:nodes:network/network.adoc[Network Diagnostics] (`core.network`)
 * xref:nodes:network/respond.adoc[Respond to Webhook] (`core.respond`)

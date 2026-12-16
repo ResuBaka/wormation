@@ -108,6 +108,7 @@ Use the browser search to find a display name or kind. Open the category to comp
 == xref:nodes:network/index.adoc[Network]
 
 * xref:nodes:network/http.adoc[HTTP Request] (`core.http`)
+* xref:nodes:network/network.adoc[Network Diagnostics] (`core.network`)
 * xref:nodes:network/respond.adoc[Respond to Webhook] (`core.respond`)
 
 == xref:nodes:triggers/index.adoc[Triggers]

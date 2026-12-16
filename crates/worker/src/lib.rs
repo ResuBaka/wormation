@@ -232,6 +232,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         deny_private_networks: config.http_deny_private_networks,
     };
     let mut registry = Registry::with_builtins(&BuiltinOptions {
+        network: wormation_nodes::NetworkPolicy::from_env().map_err(anyhow::Error::msg)?,
         enable_shell: config.enable_shell_node,
         enable_vector_store: config.enable_vector_store,
         http: network.clone(),

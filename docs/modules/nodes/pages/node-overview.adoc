@@ -354,6 +354,11 @@ xref:nodes:nodes.adoc#_format_parser[Format Parser compatibility].
 |Call an HTTP API or transfer a file.
 |Configurable method, URL, query, headers, body, and timeout; optional saved credential; JSON, text, or binary responses; supports following next-page links in JSON APIs.
 
+|*Network Diagnostics* +
+`core.network`
+|Check one approved domain or service from a worker.
+|DNS records, ICMP echo, RDAP registration, TLS expiry and TCP availability. Negative results support branching.
+
 |*Respond to Webhook* +
 `core.respond`
 |Return a custom response to a waiting webhook caller.

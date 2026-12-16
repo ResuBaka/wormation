@@ -115,6 +115,9 @@ rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls-native-certs = "0.8"
+simple-dns = "0.13.1"
+socket2 = "0.6.5"
+x509-parser = "0.18.1"
 
 # auth
 argon2 = "0.6"

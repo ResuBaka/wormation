@@ -16,6 +16,11 @@ cleanup() {
   rm -rf -- "$runtime"
 }
 trap cleanup EXIT
+if [[ ${E2E_NETWORK:-} == 1 ]]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -addext "basicConstraints=CA:FALSE" \
+    -keyout "$runtime/network.key" -out "$runtime/network.crt"
+fi
 node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))' > "$runtime/oidc.key"
 export E2E_DISCORD_KEY="$(node -e 'const {privateKey, publicKey}=require("node:crypto").generateKeyPairSync("ed25519");require("fs").writeFileSync(process.argv[1],privateKey.export({format:"pem",type:"pkcs8"}));console.log(publicKey.export({format:"der",type:"spki"}).subarray(-32).toString("hex"))' "$runtime/discord.pem")"
 

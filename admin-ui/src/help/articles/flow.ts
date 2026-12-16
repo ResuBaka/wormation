@@ -169,6 +169,14 @@ export default {
       ],
     },
     {
+      title: 'Check a service from a worker',
+      steps: [
+        'Ask the operator to allow the exact service, operation and port in WORMATION_NETWORK_POLICY on each worker. Checks are denied by default, including drafts.',
+        'Choose Network Diagnostics under Network. Enter one hostname or {{ $json.service }}. DNS needs a configured resolver. Domain registration needs a trusted RDAP registry for that domain. Ping requires unprivileged ICMP.',
+        'Run up to ten items. Check network.status and network.details. For TLS, branch on expiresSoon even when valid. For TCP, open is false only for refusal; null means timeout or unreachable. A missing ping reply does not prove an outage.',
+      ],
+    },
+    {
       title: 'Map records between tables',
       id: 'map-fields',
       steps: [

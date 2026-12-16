@@ -2,6 +2,103 @@ use wormation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, plugins};
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn removal_pages_match_the_locked_check(pool: PgPool) {
+    let tenant = DEFAULT_TENANT_ID;
+    let install = async |version: &str, secret: bool| {
+        let recipe = serde_json::from_value(serde_json::json!({
+            "definition":{"id":"token","label":"Token","fields":[{"name":"token","label":"Token","secret":secret}],
+                "auth":{"kind":"bearer","token":"token"}},
+            "bindings":[{"type":"token","kinds":["shop.api"]}]
+        })).unwrap();
+        let plugins::UploadResult::Installed(v) = plugins::upload(
+            &pool,
+            tenant,
+            plugins::Upload {
+                package: "shop",
+                version,
+                digest: &[4; 32],
+                kinds: &["shop.api".into()],
+                hosts: &[],
+                tenant_hosts: false,
+                hosts_from_credentials: true,
+                credential: false,
+                component: b"fixture",
+                icon: "",
+                icons: serde_json::json!({}),
+                recipes: [(format!("plugin:shop:{version}"), recipe)].into(),
+            },
+        )
+        .await
+        .unwrap() else {
+            panic!("installation failed")
+        };
+        v
+    };
+    let old = install("1.0.0", true).await;
+    let target = install("2.0.0", true).await;
+    let incompatible = install("3.0.0", false).await;
+    let pin = (old.installation, old.digest.as_slice());
+    let page = async |tenant, reuse, pin, after| {
+        plugins::removal_credentials(&pool, tenant, "shop", "1.0.0", reuse, pin, after)
+            .await
+            .unwrap()
+    };
+    let summary = async |reuse| {
+        plugins::inspect_removal(
+            &mut pool.acquire().await.unwrap(),
+            tenant,
+            "shop",
+            "1.0.0",
+            reuse,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+    };
+    assert!(!summary(true).await.blocked());
+    sqlx::query("INSERT INTO credentials (id,tenant_id,name,type,sealed_fields,key_id,public_meta)
+        SELECT gen_random_uuid(),$1,'Store '||i,'plugin:shop:1.0.0','{}','test','{\"origin\":\"https://shop.example.com\"}'
+        FROM generate_series(1,27) i").bind(tenant).execute(&pool).await.unwrap();
+    assert!(
+        !plugins::remove(&pool, tenant, "shop", "1.0.0", Some(old.installation), true)
+            .await
+            .unwrap()
+    );
+    assert_eq!(summary(true).await.dependent_credentials, 27);
+    assert!(page(Uuid::new_v4(), true, pin, None).await.is_none());
+    let (first, _) = page(tenant, true, pin, None).await.unwrap();
+    assert_eq!(first.len(), 26);
+    assert_eq!(first[0].guidance(&target), Some((false, true, false)));
+    assert!(first[0].guidance(&incompatible).is_none());
+    let cursor = Some(first[24].id);
+    let (last, _) = page(tenant, true, pin, cursor).await.unwrap();
+    assert_eq!(last.len(), 2);
+    assert_eq!(last[0].id, first[25].id);
+    assert!(
+        page(tenant, true, (Uuid::new_v4(), pin.1), cursor)
+            .await
+            .is_none()
+    );
+    sqlx::query(
+        "UPDATE plugin_versions SET enabled=true,approved_types=ARRAY['plugin:shop:2.0.0']
+        WHERE tenant_id=$1 AND installation=$2",
+    )
+    .bind(tenant)
+    .bind(target.installation)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO plugin_credential_links(tenant_id,credential_id,installation,recipe)
+        SELECT tenant_id,id,$2,'plugin:shop:2.0.0' FROM credentials WHERE tenant_id=$1 AND type='plugin:shop:1.0.0'")
+        .bind(tenant).bind(target.installation).execute(&pool).await.unwrap();
+    assert!(!summary(true).await.blocked());
+    assert!(page(tenant, true, pin, None).await.unwrap().0.is_empty());
+    assert_eq!(summary(false).await.dependent_credentials, 27);
+    assert_eq!(page(tenant, false, pin, None).await.unwrap().0.len(), 26);
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn provider_dependencies_pin_contract_and_signer(pool: PgPool) {
     use plugins::{Provider, UploadResult};
     let tenant = DEFAULT_TENANT_ID;

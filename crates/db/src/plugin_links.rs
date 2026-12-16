@@ -6,7 +6,7 @@ use sqlx::{PgConnection, types::Json};
 use wormation_credentials::plugin::Definition;
 
 #[derive(Deserialize)]
-struct Contract {
+pub(crate) struct Contract {
     provider_pin: Option<String>,
     definition: Definition,
     tenant_hosts: bool,
@@ -68,9 +68,13 @@ pub struct Candidate {
     pub revision: String,
 }
 
-impl Source {
-    fn compare(self, version: &Version) -> Candidate {
-        let c = self.contract.0;
+impl Contract {
+    pub(crate) fn compatibility<'a>(
+        &self,
+        version: &'a Version,
+        suspended: bool,
+    ) -> (&'a str, &'static str) {
+        let c = self;
         let d = &c.definition;
         let target = version
             .credential_recipes
@@ -82,7 +86,7 @@ impl Source {
                 "Different credential provider contract"
             }
             Some(_) if c.signer != version.signer => "Different signing identity",
-            Some(_) if self.suspended => {
+            Some(_) if suspended => {
                 "Approve the type and destination on the credential provider first"
             }
             Some((_, r))
@@ -97,13 +101,27 @@ impl Source {
             }
             _ => "",
         };
+        (
+            target.map(|(id, _)| id.as_str()).unwrap_or_default(),
+            reason,
+        )
+    }
+
+    pub(crate) fn origin<'a>(&'a self, fallback: &'a str) -> &'a str {
+        self.definition.origin.as_deref().unwrap_or(fallback)
+    }
+}
+
+impl Source {
+    fn compare(self, version: &Version) -> Candidate {
+        let (target, reason) = self.contract.compatibility(version, self.suspended);
         Candidate {
             source_package: self.source_package,
             id: self.id,
             name: self.name,
-            origin: d.origin.clone().unwrap_or(self.origin),
+            origin: self.contract.origin(&self.origin).to_owned(),
             source_version: self.source_version,
-            target_type: target.map(|(id, _)| id.clone()).unwrap_or_default(),
+            target_type: target.to_owned(),
             linked: self.linked,
             reason: reason.into(),
             revision: self.revision,

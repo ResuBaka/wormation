@@ -25,6 +25,7 @@ service PluginService {
   rpc SetPluginActivation(SetPluginActivationRequest) returns (SetPluginActivationResponse);
   rpc DeletePlugin(DeletePluginRequest) returns (DeletePluginResponse);
   rpc InspectPluginRemoval(InspectPluginRemovalRequest) returns (InspectPluginRemovalResponse);
+  rpc ListPluginRemovalCredentials(ListPluginRemovalCredentialsRequest) returns (ListPluginRemovalCredentialsResponse);
 }
 
 message GetServerInfoRequest {}
@@ -306,6 +307,43 @@ message DeletePluginRequest {
 }
 
 message DeletePluginResponse {}
+
+message ListPluginRemovalCredentialsRequest {
+  string package = 1;
+  string version = 2;
+  string digest = 3;
+  string installation = 4;
+  string after = 5;
+}
+
+message PluginReuseTarget {
+  string version = 1;
+  string digest = 2;
+  bool enabled = 3;
+  bool type_approved = 4;
+  bool destination_approved = 5;
+  bool linked = 6;
+  string package = 7;
+}
+
+message PluginRemovalCredential {
+  string id = 1;
+  string name = 2;
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_PROVIDER_OWNED = 1;
+    REASON_NO_ACTIVE_ALTERNATIVE = 2;
+  }
+  Reason reason = 3;
+  repeated PluginReuseTarget targets = 4;
+  bool more_available = 5;
+}
+
+message ListPluginRemovalCredentialsResponse {
+  repeated PluginRemovalCredential credentials = 1;
+  string next = 2;
+  bool workers_ready = 3;
+}
 
 message InspectPluginRemovalRequest {
   string package = 1;

@@ -10,13 +10,14 @@ import PluginStatus from '@/components/PluginStatus.vue'
 import PluginProgress from '@/components/PluginProgress.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { useConfirm } from '@/composables/useConfirm'
+import PluginRemoval from '@/components/PluginRemoval.vue'
 import type { PluginCredentialCandidate, PluginCredentialRequest, PluginVersion } from '@/gen/wormation/v1/plugin_pb'
 import { useFlowStore } from '@/stores/flows'
 import PluginMarketplace from '@/components/PluginMarketplace.vue'
 import DevPluginLinks from '@/components/DevPluginLinks.vue'
 
-const confirm = useConfirm()
+const removing = ref<PluginVersion>()
+const removalPin = ref('')
 const flowStore = useFlowStore()
 const plugins = ref<PluginVersion[]>([])
 const loading = ref(true)
@@ -219,46 +220,16 @@ async function activate(enabled: boolean) {
   })
 }
 
-async function remove(plugin: PluginVersion) {
-  const identity = { package: plugin.package, version: plugin.version }
-  const name = `${plugin.package} ${plugin.version}`
-  busy.value = true
+function remove(plugin: PluginVersion) {
+  removalPin.value = ''
+  removing.value = plugin
   error.value = ''
-  try {
-    const check = await pluginClient.inspectPluginRemoval({ ...identity, digest: plugin.digest })
-    const blockers = [
-      check.draftNodes && `${check.draftNodes} draft nodes`,
-      check.publishedNodes && `${check.publishedNodes} published nodes`,
-      check.packageNodes && `${check.packageNodes} package nodes`,
-      check.pendingNodes && `${check.pendingNodes} nodes in unfinished runs`,
-      check.dependentPackages && `${check.dependentPackages} dependent plugin versions. Remove those consumers first`,
-      check.dependentCredentials && (plugin.credentialProvider
-        ? `${check.dependentCredentials} credentials still use this provider`
-        : `${check.dependentCredentials} dependent credentials. Share them with another enabled version or remove them first`),
-    ].filter(Boolean)
-    if (blockers.length) {
-      error.value = `Cannot remove ${name}: ${blockers.join(', ')}.`
-      return
-    }
-    const history = check.historicalNodes > 0n
-    const ok = await confirm({
-      title: 'Remove plugin version',
-      message: `Remove ${name} and its grants? No current nodes use this version.`
-        + (history ? ` ${check.historicalNodes} historical node references will remain. Restoring those revisions or retrying those runs requires reinstalling the exact package.` : ''),
-      confirmLabel: 'Remove',
-      destructive: true,
-    })
-    if (ok) {
-      await pluginClient.deletePlugin({ ...identity, installation: check.installation, acknowledgeHistory: history })
-      flowStore.descriptors = []
-      await load()
-      toast.success(`Removed ${name}`)
-    }
-  } catch (failure) {
-    error.value = errorMessage(failure)
-  } finally {
-    busy.value = false
-  }
+}
+async function reloadPlugins(removed: boolean) {
+  if (removed && removing.value) toast.success(`Removed ${removing.value.package} ${removing.value.version}`)
+  removing.value = undefined
+  flowStore.descriptors = []
+  await load()
 }
 </script>
 
@@ -398,10 +369,10 @@ async function remove(plugin: PluginVersion) {
             <Button
               size="icon-sm"
               variant="ghost"
-              :title="plugin.nodeCount ? 'Switch or remove linked nodes first' : 'Remove version'"
+              title="Check removal"
               :aria-label="`Remove ${plugin.package} ${plugin.version}`"
               class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              :disabled="busy || Boolean(plugin.nodeCount)"
+              :disabled="busy"
               @click="remove(plugin)"
             >
               <Trash2 />
@@ -555,6 +526,16 @@ async function remove(plugin: PluginVersion) {
         </details>
       </li>
     </ul>
+    <PluginRemoval
+      v-if="removing && !editOpen"
+      v-model:installation="removalPin"
+      :plugin="removing"
+      :installed="plugins"
+      @manage="open"
+      @removed="reloadPlugins(true)"
+      @reload="reloadPlugins(false)"
+      @close="removing = undefined"
+    />
     <Dialog v-model:open="editOpen">
       <DialogContent
         v-if="editing"

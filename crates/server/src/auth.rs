@@ -233,7 +233,8 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.PluginService/FetchPlugin"
         | "/wormation.v1.PluginService/GetPluginFetch"
         | "/wormation.v1.PluginService/InstallPlugin" => session && scoped(Scope::Admin),
-        "/wormation.v1.PluginService/ListPluginCredentials" => {
+        "/wormation.v1.PluginService/ListPluginCredentials"
+        | "/wormation.v1.PluginService/ListPluginRemovalCredentials" => {
             scoped(Scope::Admin) && scoped(Scope::CredentialsRead)
         }
         "/wormation.v1.PluginService/ListPlugins"
@@ -417,6 +418,28 @@ pub fn tenant<T>(request: &tonic::Request<T>) -> Result<Uuid, Status> {
 mod tests {
     use super::*;
     use wormation_auth::{ApiToken, Role};
+
+    #[test]
+    fn removal_details_require_both_permissions() {
+        let path = "/wormation.v1.PluginService/ListPluginRemovalCredentials";
+        let mut principal = Principal {
+            user_id: Some(Uuid::new_v4()),
+            tenant_id: Uuid::new_v4(),
+            email: "admin@example.test".into(),
+            display_name: "Admin".into(),
+            api_token: None,
+            role: Role::Admin,
+            super_admin: false,
+        };
+        assert!(permitted(path, &principal));
+        for scope in [Scope::Admin, Scope::CredentialsRead] {
+            principal.api_token = Some(ApiToken {
+                id: Uuid::new_v4(),
+                scopes: [scope].into(),
+            });
+            assert!(!permitted(path, &principal));
+        }
+    }
 
     #[test]
     fn resource_icon_read_and_write_scopes_are_independent() {

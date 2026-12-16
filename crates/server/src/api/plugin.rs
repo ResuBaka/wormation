@@ -1171,6 +1171,84 @@ impl PluginService for PluginApi {
         }))
     }
 
+    async fn list_plugin_removal_credentials(
+        &self,
+        req: Request<pb::ListPluginRemovalCredentialsRequest>,
+    ) -> Result<Response<pb::ListPluginRemovalCredentialsResponse>, Status> {
+        use pb::plugin_removal_credential::Reason;
+        use wormation_db::workers;
+        auth::require_scope(&req, Scope::CredentialsRead)?;
+        let tenant = auth::require_scope(&req, Scope::Admin)?.tenant_id;
+        let r = req.into_inner();
+        let after = (!r.after.is_empty())
+            .then(|| parse_id(&r.after))
+            .transpose()?;
+        let pin = parse_id(&r.installation)?;
+        let digest =
+            hex::decode(&r.digest).map_err(|_| Status::invalid_argument("invalid digest"))?;
+        let workers_ready = workers::supports(&self.0.pool, workers::PLUGIN_REUSE)
+            .await
+            .map_err(db_err)?;
+        let (mut rows, versions) = plugins::removal_credentials(
+            &self.0.pool,
+            tenant,
+            &r.package,
+            &r.version,
+            workers_ready,
+            (pin, &digest),
+            after,
+        )
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| Status::failed_precondition("installation changed; reload plugins"))?;
+        let next = if rows.len() > 25 {
+            rows[24].id.to_string()
+        } else {
+            String::new()
+        };
+        rows.truncate(25);
+        let credentials = rows
+            .into_iter()
+            .map(|row| {
+                let mut targets: Vec<_> = versions
+                    .iter()
+                    .filter(|v| v.installation != pin)
+                    .filter_map(|v| {
+                        let (type_approved, destination_approved, linked) = row.guidance(v)?;
+                        Some(pb::PluginReuseTarget {
+                            package: v.package.clone(),
+                            version: v.version.clone(),
+                            digest: hex::encode(&v.digest),
+                            enabled: v.enabled,
+                            type_approved,
+                            destination_approved,
+                            linked,
+                        })
+                    })
+                    .take(4)
+                    .collect();
+                let more_available = targets.len() > 3;
+                targets.truncate(3);
+                pb::PluginRemovalCredential {
+                    id: row.id.to_string(),
+                    name: row.name,
+                    reason: (if row.provider_owned {
+                        Reason::ProviderOwned
+                    } else {
+                        Reason::NoActiveAlternative
+                    }) as i32,
+                    targets,
+                    more_available,
+                }
+            })
+            .collect();
+        Ok(Response::new(pb::ListPluginRemovalCredentialsResponse {
+            credentials,
+            next,
+            workers_ready,
+        }))
+    }
+
     async fn delete_plugin(
         &self,
         req: Request<pb::DeletePluginRequest>,

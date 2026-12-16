@@ -4,15 +4,14 @@ import { createPinia } from 'pinia'
 import { expect, it, vi } from 'vitest'
 import { flowClient, pluginClient } from '@/api/client'
 import { ListNodeTypesResponseSchema } from '@/gen/wormation/v1/flow_pb'
-import { InspectPluginRemovalResponseSchema, ListPluginCredentialsResponseSchema, ListPluginsResponseSchema, PluginVersionSchema } from '@/gen/wormation/v1/plugin_pb'
+import { InspectPluginRemovalResponseSchema, ListPluginCredentialsResponseSchema, ListPluginRemovalCredentialsResponseSchema, ListPluginsResponseSchema, PluginVersionSchema } from '@/gen/wormation/v1/plugin_pb'
 import PluginsView from './PluginsView.vue'
 
 vi.mock('@/api/client', () => ({
   flowClient: { listNodeTypes: vi.fn() },
-  pluginClient: { listPlugins: vi.fn(), setPluginActivation: vi.fn(), listPluginCredentials: vi.fn(async () => ({ candidates: [] })), inspectPluginRemoval: vi.fn(), deletePlugin: vi.fn() },
+  errorMessage: String,
+  pluginClient: { listPlugins: vi.fn(), setPluginActivation: vi.fn(), listPluginCredentials: vi.fn(async () => ({ candidates: [] })), listPluginRemovalCredentials: vi.fn(), inspectPluginRemoval: vi.fn(), deletePlugin: vi.fn() },
 }))
-const confirmRemoval = vi.hoisted(() => vi.fn())
-vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => confirmRemoval }))
 
 it('checks pending work and requires confirmation for an unused version with history', async () => {
   const plugin = create(PluginVersionSchema, {
@@ -21,7 +20,7 @@ it('checks pending work and requires confirmation for an unused version with his
   vi.mocked(flowClient.listNodeTypes).mockResolvedValue(create(ListNodeTypesResponseSchema))
   vi.mocked(pluginClient.listPlugins).mockResolvedValue(create(ListPluginsResponseSchema, { plugins: [plugin] }))
   vi.mocked(pluginClient.inspectPluginRemoval)
-    .mockResolvedValueOnce(create(InspectPluginRemovalResponseSchema, { pendingNodes: 1n }))
+    .mockResolvedValueOnce(create(InspectPluginRemovalResponseSchema, { installation: 'instance', pendingNodes: 1n, dependentCredentials: 1n }))
     .mockResolvedValueOnce(create(InspectPluginRemovalResponseSchema, { installation: 'instance', historicalNodes: 2n }))
   const view = mount(PluginsView, {
     global: { plugins: [createPinia()], stubs: { PluginMarketplace: true } },
@@ -32,16 +31,50 @@ it('checks pending work and requires confirmation for an unused version with his
     const remove = view.get('button[aria-label="Remove shop 1.0.0"]')
     await remove.trigger('click')
     await flushPromises()
-    expect(view.text()).toContain('unfinished runs')
-    expect(confirmRemoval).not.toHaveBeenCalled()
+    const dialog = () => document.querySelector('[role=dialog]')
+    const action = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')).find(b => b.textContent?.trim() === name)
+    expect(dialog()?.textContent).toContain('unfinished run')
+    expect(pluginClient.listPluginRemovalCredentials).toHaveBeenCalledWith(expect.objectContaining({ installation: 'instance' }))
+    expect(dialog()?.textContent).toContain('Could not load accounts')
+    expect(action('Remove')).toBeUndefined()
     expect(pluginClient.deletePlugin).not.toHaveBeenCalled()
-    confirmRemoval.mockResolvedValueOnce(true)
-    await remove.trigger('click')
+    action('Check again')?.click()
     await flushPromises()
-    expect(confirmRemoval).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('reinstalling the exact package') }))
+    expect(dialog()?.textContent).toContain('reinstalling the exact package')
+    expect(pluginClient.deletePlugin).not.toHaveBeenCalled()
+    action('Remove')?.click()
+    await flushPromises()
     expect(pluginClient.deletePlugin).toHaveBeenCalledWith({
       package: 'shop', version: '1.0.0', installation: 'instance', acknowledgeHistory: true,
     })
+  } finally {
+    view.unmount()
+  }
+})
+
+it('discards late account details and requires reload after reinstallation', async () => {
+  const plugin = create(PluginVersionSchema, { package: 'shop', version: '1.0.0', digest: 'abc' })
+  vi.mocked(pluginClient.listPlugins).mockResolvedValue(create(ListPluginsResponseSchema, { plugins: [plugin] }))
+  vi.mocked(pluginClient.inspectPluginRemoval)
+    .mockResolvedValueOnce(create(InspectPluginRemovalResponseSchema, { installation: 'first', dependentCredentials: 1n }))
+    .mockResolvedValueOnce(create(InspectPluginRemovalResponseSchema, { installation: 'second' }))
+  const late = create(ListPluginRemovalCredentialsResponseSchema, { credentials: [{ id: 'old', name: 'Old account' }] })
+  let resolve: (value: typeof late) => void = () => {}
+  vi.mocked(pluginClient.listPluginRemovalCredentials).mockReturnValueOnce(new Promise(done => { resolve = done }))
+  const view = mount(PluginsView, {
+    global: { plugins: [createPinia()], stubs: { PluginMarketplace: true } },
+  })
+  try {
+    await flushPromises()
+    await view.get('button[aria-label="Remove shop 1.0.0"]').trigger('click')
+    await flushPromises()
+    const buttons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role=dialog] button'))
+    buttons().find(b => b.textContent?.trim() === 'Check again')?.click()
+    await flushPromises()
+    resolve(late)
+    await flushPromises()
+    expect(document.querySelector('[role=dialog]')?.textContent).not.toContain('Old account')
+    expect(buttons().map(b => b.textContent?.trim())).toEqual(['Close', 'Reload plugins'])
   } finally {
     view.unmount()
   }
@@ -62,7 +95,7 @@ it('distinguishes accounts selected in flows from available plugin credentials',
   try {
     await flushPromises()
     expect(view.text()).toContain('3 nodes in 2 flows')
-    expect(view.get('button[aria-label="Remove shop 2.0.0"]').attributes('disabled')).toBeDefined()
+    expect(view.get('button[aria-label="Remove shop 2.0.0"]').attributes('disabled')).toBeUndefined()
     expect(view.text().replace(/\s+/g, ' ')).toContain('1 used in saved flows · 2 available')
     const accounts = view.findAll('[aria-label="Plugin credentials"] a')
     expect(accounts[0]?.attributes('href')).toBe('/credentials?credential=prod')

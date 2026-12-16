@@ -343,20 +343,9 @@ impl Removal {
     }
 }
 
-/// On demand only: historical snapshots can be large. Keep the same pin
-/// inventory as the administrative CLI. Only terminal runs are history.
-pub async fn inspect_removal(
-    db: &mut sqlx::PgConnection,
-    tenant: Uuid,
-    package: &str,
-    version: &str,
-    reuse: bool,
-) -> Result<Option<Removal>> {
-    Ok(sqlx::query_as(
-        "SELECT p.installation,p.enabled,p.digest,refs.*,
-          (SELECT count(*) FROM plugin_versions v WHERE v.tenant_id=$1
-           AND v.provider_installation=p.installation) AS dependent_packages,
-          (SELECT count(*) FROM credentials c WHERE c.tenant_id = $1 AND
+macro_rules! blocking_credentials {
+    () => {
+        " FROM credentials c WHERE c.tenant_id = $1 AND
            (c.provider_installation=p.installation OR (
            (p.credential_recipes ? c.type OR
              (EXISTS (
@@ -366,7 +355,110 @@ pub async fn inspect_removal(
                SELECT FROM plugin_versions original WHERE original.tenant_id=$1 AND
                original.installation::text=c.plugin_contract->>'installation')))
            AND NOT ($4 AND EXISTS (SELECT FROM active_plugin_credentials a
-              WHERE a.tenant_id=$1 AND a.id=c.id AND a.installation<>p.installation))))) AS dependent_credentials
+              WHERE a.tenant_id=$1 AND a.id=c.id AND a.installation<>p.installation))))"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+pub struct BlockingCredential {
+    pub id: Uuid,
+    pub name: String,
+    pub provider_owned: bool,
+    contract: Option<sqlx::types::Json<crate::plugin_links::Contract>>,
+    origin: String,
+    links: Vec<Uuid>,
+}
+
+impl BlockingCredential {
+    pub fn guidance(&self, v: &Version) -> Option<(bool, bool, bool)> {
+        use wormation_credentials::plugin::{Destinations, approved_origin};
+        let contract = self.contract.as_ref()?;
+        let (recipe, reason) = contract.compatibility(v, false);
+        if self.provider_owned || v.kinds.is_empty() || !reason.is_empty() {
+            return None;
+        }
+        let destination = approved_origin(
+            contract.origin(&self.origin),
+            Destinations {
+                hosts: &v.approved_hosts,
+                from_credentials: v.hosts_from_credentials,
+            },
+        )
+        .is_some()
+            && v.credential_recipes
+                .get(recipe)?
+                .definition
+                .auth
+                .token_host()
+                .is_none_or(|host| v.approved_hosts.iter().any(|h| h == host));
+        Some((
+            v.approved_types.iter().any(|id| id == recipe),
+            destination,
+            self.links.contains(&v.installation),
+        ))
+    }
+}
+
+pub async fn removal_credentials(
+    pool: &PgPool,
+    tenant: Uuid,
+    package: &str,
+    version: &str,
+    reuse: bool,
+    pin: (Uuid, &[u8]),
+    after: Option<Uuid>,
+) -> Result<Option<(Vec<BlockingCredential>, Vec<Version>)>> {
+    let mut tx = pool.begin().await?;
+    // Validate the pin and fetch its page from one snapshot without locking
+    // versions in a different order than the transactional removal check.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let versions: Vec<Version> = sqlx::query_as(concat!("SELECT ", columns!(),
+        " FROM plugin_versions WHERE tenant_id=$1 AND (package=$2 OR provider_pin=(
+           SELECT provider_pin FROM plugin_versions WHERE tenant_id=$1 AND package=$2 AND version=$3))
+           ORDER BY enabled DESC, package, version"))
+        .bind(tenant).bind(package).bind(version).fetch_all(&mut *tx).await?;
+    if !versions.iter().any(|v| {
+        v.package == package && v.version == version && v.installation == pin.0 && v.digest == pin.1
+    }) {
+        return Ok(None);
+    }
+    let rows = sqlx::query_as(concat!(
+        "SELECT b.* FROM plugin_versions p CROSS JOIN LATERAL (
+         SELECT c.id,c.name,coalesce(c.provider_installation=p.installation,false) provider_owned,
+          c.plugin_contract contract, coalesce(c.public_meta->>'origin','') origin,
+          ARRAY(SELECT l.installation FROM plugin_credential_links l WHERE l.tenant_id=$1
+            AND l.credential_id=c.id AND l.revoked_at IS NULL) links",
+        blocking_credentials!(),
+        " AND ($5::uuid IS NULL OR c.id>$5) ORDER BY c.id LIMIT 26
+         ) b WHERE p.tenant_id=$1 AND p.package=$2 AND p.version=$3 ORDER BY b.id"
+    ))
+    .bind(tenant)
+    .bind(package)
+    .bind(version)
+    .bind(reuse)
+    .bind(after)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some((rows, versions)))
+}
+
+/// On demand only: historical snapshots can be large. Keep the same pin
+/// inventory as the administrative CLI. Only terminal runs are history.
+pub async fn inspect_removal(
+    db: &mut sqlx::PgConnection,
+    tenant: Uuid,
+    package: &str,
+    version: &str,
+    reuse: bool,
+) -> Result<Option<Removal>> {
+    Ok(sqlx::query_as(concat!(
+        "SELECT p.installation,p.enabled,p.digest,refs.*,
+          (SELECT count(*) FROM plugin_versions v WHERE v.tenant_id=$1
+           AND v.provider_installation=p.installation) AS dependent_packages,
+          (SELECT count(*)", blocking_credentials!(), ") AS dependent_credentials
          FROM plugin_versions p
          CROSS JOIN LATERAL (
            SELECT coalesce(sum(uses) FILTER (WHERE source='draft'),0)::bigint draft_nodes,
@@ -379,7 +471,7 @@ pub async fn inspect_removal(
            FROM node_behavior_references($1) ref WHERE ref.kind=ANY(p.kinds)
          ) refs
          WHERE p.tenant_id=$1 AND p.package=$2 AND p.version=$3"
-    ).bind(tenant).bind(package).bind(version).bind(reuse).fetch_optional(db).await?)
+    )).bind(tenant).bind(package).bind(version).bind(reuse).fetch_optional(db).await?)
 }
 
 /// Legacy callers may only remove disabled releases without retained pins.

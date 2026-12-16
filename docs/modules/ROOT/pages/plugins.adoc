@@ -925,11 +925,19 @@ keep their original ownership and approvals.
 
 === Remove an unused version
 
-When *No linked nodes* appears, choose the trash icon on that version.
-Wormation checks drafts, published flows, package releases and unfinished
-runs before removal. Move dependent credentials to another approved version
-by sharing them, or remove them first. An unused version can be removed
-directly, even if enabled. A failed check leaves its current grants intact.
+Choose the trash icon on the exact version to inspect drafts, publications,
+package releases, unfinished runs, consumers and saved credentials.
+Even with *No linked nodes*, an unused account can block removal.
+Choose *Review credential* to check its flow usage in a new tab.
+Viewing account names requires both administrator and credential read access.
+
+To keep an embedded account, choose *Manage capabilities* on a compatible
+release. Approve its type and destination, select the account under
+*Reuse existing credentials*, then save or enable the release.
+All live workers must support reuse. Sharing a provider account does not
+transfer ownership: retire dependent consumers and review the accounts first.
+Choose *Check again* after resolving blockers, then explicitly choose *Remove*.
+A failed check leaves grants intact.
 
 If historical revisions or finished runs still refer to the version,
 review the warning before confirming. Their snapshots remain. Restoring

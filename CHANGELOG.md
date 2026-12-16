@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Plugin removal now lists blocking accounts and compatible versions, with links to review usage and grant reuse before rechecking.
+
 ### Changed
 
 - The MCP authorization page now shows the tenant, redirect URL and a plain-language description of each requested permission in a centered layout with light and dark modes.

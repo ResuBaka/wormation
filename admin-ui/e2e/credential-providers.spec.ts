@@ -74,7 +74,13 @@ test('Commerce and order sync require independent credential grants', async ({ b
     await plugins.setPluginActivation(activate(consumer), caller)
   }
   const inspect = () => plugins.inspectPluginRemoval({ ...identity(provider), digest: provider.digest }, caller)
-  expect((await inspect()).dependentPackages).toBe(2n)
+  const summary = await inspect()
+  expect(summary.dependentPackages).toBe(2n)
+  const details = await plugins.listPluginRemovalCredentials({
+    ...identity(provider), digest: provider.digest, installation: summary.installation,
+  }, caller)
+  expect(details.credentials.map(c => c.id).sort()).toEqual([...accounts].sort())
+  expect(details.credentials.every(c => !c.targets.length)).toBe(true)
   await expect(plugins.deletePlugin(identity(provider), caller)).rejects.toThrow()
   async function links(id: string) {
     return (await credentials.listCredentials({}, caller)).credentials.find(c => c.id === id)?.linkedPluginTypes

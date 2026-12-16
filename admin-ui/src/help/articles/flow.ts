@@ -231,6 +231,14 @@ export default {
       ],
     },
     {
+      title: 'Write a parameterized SQL statement',
+      steps: [
+        'Choose either Run SQL operation. SQL is literal. For PostgreSQL enter SELECT $1::text AS value. For MySQL or MariaDB enter SELECT ? AS value. Set Bound parameters to ["{{ $json.value }}"]. PostgreSQL positions start at one; each ? takes the next value.',
+        'Choose Expand editor and press Ctrl+Space for suggestions. Choose Browse schema and use Browse to load names with the selected credential. Select a schema or database and table, then insert the quoted relation or a column at the caret.',
+        'Apply to node changes only the SQL. Use Run through this node to test it and inspect Output. For a write, check rowsAffected. Legacy statements keep their behavior until you choose Enable direct SQL.',
+      ],
+    },
+    {
       title: 'Filter rows in PostgreSQL, MariaDB, or MySQL',
       id: 'database-filters',
       steps: [

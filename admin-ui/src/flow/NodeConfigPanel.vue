@@ -29,6 +29,7 @@ import { type Config, type Field, fields, inputPorts, isVisible, parameterExpres
 import { conversationSessionKey } from './workflowChat'
 
 const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptField.vue'))
+const SqlField = defineAsyncComponent(() => import('./fields/SqlField.vue'))
 const AgentLibrary = defineAsyncComponent(() => import('./fields/AgentLibrary.vue'))
 const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vue'))
 const MappingEditor = defineAsyncComponent(() => import('./fields/MappingEditor.vue'))
@@ -98,6 +99,14 @@ function change(patch: Partial<Config>) {
 }
 
 const database = computed(() => all.value.some((field) => field.type === 'databaseTarget'))
+const dialect = computed(() => {
+  switch (props.nodeType?.type) {
+    case 'integration.postgres': return 'PostgreSQL'
+    case 'integration.mysql': return 'MySQL'
+    case 'integration.mariadb': return 'MariaDB'
+    default: return undefined
+  }
+})
 const clearedColumns = { columns: undefined, filters: undefined, sort: undefined, uniqueSort: undefined, offset: undefined }
 const relationParameter = computed(() => {
   const config = props.config
@@ -420,6 +429,19 @@ function applyExpanded() {
             :relation="stringValue('relation')"
             @binding="setBinding"
             @change="change"
+          />
+          <SqlField
+            v-else-if="dialect && field.name === 'sql' && field.type === 'code'"
+            :key="JSON.stringify([context?.flowId, nodeId, dialect, stringValue('operation'), readonly])"
+            :input-id="`${nodeId}-${field.name}`"
+            :label="field.label"
+            :required="field.required"
+            :example="field.placeholder"
+            :dialect="dialect"
+            :credential="stringValue('credential')"
+            :readonly="readonly"
+            :model-value="stringValue('sql') ?? ''"
+            @update:model-value="set('sql', $event)"
           />
           <template v-else-if="nodeType?.type === 'core.code' && field.name === 'source'">
             <JavascriptField

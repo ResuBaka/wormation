@@ -446,6 +446,17 @@ an existing object. To see the marker as an object, list `exports/` with no deli
 [[database-nodes]]
 == Database nodes
 
+Use *Expand editor* to edit a statement without running it. Press Ctrl+Space
+for dialect keywords. *Browse schema* lists objects visible to your credential;
+search a schema or database, then a table or view and its columns. Insert a
+quoted name at the caret or replace a selection. Browsing does not change the
+visual builder's table. If a lookup fails, retry or continue typing.
+
+SQL is literal: bind `["{{ $json.value }}"]` under *Bound parameters*.
+Use `SELECT $1::text AS value` on PostgreSQL (one-based positions) or
+`SELECT ? AS value` on MySQL and MariaDB (in placeholder order).
+*Apply to node* changes only the SQL. Test with *Run through this node*.
+
 Connect *Start* to a PostgreSQL, MySQL, or MariaDB node and select a saved credential.
 Choose *Run SQL (return rows)* for a statement that produces rows, or
 *Run SQL (affected rows)* to receive a `rowsAffected` count. Paste one statement and

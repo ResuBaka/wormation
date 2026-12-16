@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Write SQL with PostgreSQL, MySQL and MariaDB highlighting, completion and a full-screen schema browser.
 - Expand Map Fields, JavaScript and raw node JSON into a full-screen editor with a separate draft.
 - Filter, If and Switch now support typed comparisons, date and array operations, and optional per-rule type conversion.
 - Build minute, hourly, daily, weekly and monthly schedules without cron syntax. Search time zones in Schedule, Date & Time and Google Calendar.

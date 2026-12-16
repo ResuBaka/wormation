@@ -39,6 +39,7 @@ export type Field = {
   default?: unknown
   initial?: unknown
   namespaceLabel?: string
+  required?: boolean
   placeholder?: string
   widget?: 'timezone'
   clearable?: boolean

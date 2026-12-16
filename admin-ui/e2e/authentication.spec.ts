@@ -27,6 +27,15 @@ test('test a signed identity without provisioning, activate and require fresh ow
     accessChannel: 'api',
   })
   const initial = await team.getAuthentication({}, caller)
+  await expect(auth.login({ ...admin, browserSession: true, password: 'wrong-password' }))
+    .rejects.toMatchObject({ code: Code.Unauthenticated })
+  const failure = (await team.listAuditEvents({ limit: 1 }, caller)).events[0]
+  expect(failure).toMatchObject({
+    action: 'auth.password_login_failed',
+    actorId: '',
+    accessChannel: 'admin_ui',
+  })
+  expect(JSON.parse(failure!.detailsJson)).toEqual({ reason: 'invalid_credentials' })
   await expect(team.setLocalLogin({ enabled: false }, caller)).rejects.toMatchObject({
     code: Code.PermissionDenied,
   })
@@ -125,6 +134,20 @@ test('test a signed identity without provisioning, activate and require fresh ow
   expect(audit.events.find(event => event.action === 'oidc.save')?.accessChannel).toBe('admin_ui')
   expect(JSON.stringify(audit)).not.toMatch(/rotated-secret|test-secret|deployment-only/)
   const context = await browser.newContext({ baseURL })
+  // Only a live, browser-bound sign-in counts, not a draft test or a replay.
+  const start = await context.request.get('/auth/oidc/start', { maxRedirects: 0 })
+  const signInState = new URL(start.headers().location!).searchParams.get('state')
+  if (!signInState) throw Error('Missing OIDC state')
+  const callback = `/auth/oidc/callback?state=${encodeURIComponent(signInState)}&error=access_denied`
+  for (let i = 0; i < 2; i++) {
+    const canceled = await context.request.get(callback, { maxRedirects: 0 })
+    expect(canceled.headers().location).toBe('/login?sso=failed')
+  }
+  const failures = (await team.listAuditEvents({ limit: 50 }, caller)).events
+    .filter(event => event.action === 'auth.oidc_login_failed')
+  expect(failures).toHaveLength(1)
+  expect(failures[0]).toMatchObject({ accessChannel: 'admin_ui', actorId: '', targetId: '' })
+  expect(JSON.parse(failures[0]!.detailsJson)).toEqual({ reason: 'canceled' })
   const user = await context.newPage()
   await user.goto('/login')
   await user.getByText('Sign in with Single sign-on').click()

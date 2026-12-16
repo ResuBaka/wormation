@@ -395,6 +395,37 @@ pub async fn audit<'e>(
     Ok(())
 }
 
+/// Password checks precede tenant selection. Prefer a current home membership,
+/// otherwise only a single unambiguous membership. An unknown account can
+/// only be attributed on a single-tenant installation, without a target.
+pub async fn audit_password_failure(
+    pool: &PgPool,
+    account: Option<&crate::users::UserRow>,
+    reason: &'static str,
+) -> Result<bool> {
+    let result = sqlx::query(
+        "WITH candidates AS (
+             SELECT tenant_id FROM memberships WHERE user_id = $1
+             ORDER BY (tenant_id = $2) DESC LIMIT 2
+         ), destination AS (
+             SELECT tenant_id FROM candidates
+             WHERE tenant_id = $2 OR (SELECT count(*) FROM candidates) = 1
+             UNION ALL
+             SELECT id FROM tenants WHERE $1 IS NULL AND NOT EXISTS (SELECT FROM tenants OFFSET 1)
+         )
+         INSERT INTO audit_events (tenant_id, action, target_id, details, access_channel)
+         SELECT tenant_id, 'auth.password_login_failed', $1, jsonb_build_object('reason', $3::text), $4
+         FROM destination",
+    )
+    .bind(account.map(|u| u.id))
+    .bind(account.map(|u| u.tenant_id))
+    .bind(reason)
+    .bind(AccessChannel::current().as_str())
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 pub async fn audit_page(
     pool: &PgPool,
     tenant: Uuid,

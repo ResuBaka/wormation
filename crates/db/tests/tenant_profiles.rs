@@ -2,6 +2,43 @@ use wormation_db::{DEFAULT_TENANT_ID as HOME, PgPool, appearance::Logo, team, us
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn password_failure_does_not_disclose_other_tenants_or_former_members(pool: PgPool) {
+    let user = users::create(&pool, HOME, "member@example.test", "", "unused")
+        .await
+        .unwrap();
+    let other = team::create_tenant(&pool, user.id, "other", "Other")
+        .await
+        .unwrap()
+        .unwrap();
+    let fail = || team::audit_password_failure(&pool, Some(&user), "invalid_credentials");
+    assert!(fail().await.unwrap());
+    assert!(
+        !team::audit_password_failure(&pool, None, "invalid_credentials")
+            .await
+            .unwrap()
+    );
+    let events = team::audit_page(&pool, HOME, 0, 10).await.unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].target_id, Some(user.id));
+    let other_events = team::audit_page(&pool, other, 0, 10).await.unwrap();
+    assert_eq!(other_events.len(), 1);
+    assert_eq!(other_events[0].action, "tenant.create");
+
+    sqlx::query("DELETE FROM memberships WHERE tenant_id=$1 AND user_id=$2")
+        .bind(HOME)
+        .bind(user.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(fail().await.unwrap());
+    assert_eq!(team::audit_page(&pool, HOME, 0, 10).await.unwrap().len(), 1);
+    let events = team::audit_page(&pool, other, 0, 1).await.unwrap();
+    assert_eq!(events[0].action, "auth.password_login_failed");
+    assert_eq!(events[0].target_id, Some(user.id));
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn scoped_profiles_versions_and_change_audits(pool: PgPool) {
     let owner = users::create(&pool, HOME, "owner@example.test", "", "unused")
         .await

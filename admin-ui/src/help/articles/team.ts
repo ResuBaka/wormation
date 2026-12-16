@@ -22,6 +22,8 @@ export default {
       title: 'Review the audit log',
       paragraphs: [
         'In Audit log, check the channel beside each action to see whether it came from the Admin UI, API, CLI, MCP, a worker, or the system. Older events show Unknown. Select Export JSON to download all pages with the access channel and event details.',
+        'Look for auth.password_login_failed or auth.oidc_login_failed. The target ID, when present, identifies the account someone tried to use. It does not identify who made the attempt. The JSON export includes a reason in detailsJson.',
+        'Only attempts that can be assigned to this tenant appear here. Rate-limited requests and password failures without a clear tenant go to the server log.',
       ],
     },
   ],

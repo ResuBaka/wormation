@@ -187,6 +187,25 @@ pub struct LoginSession {
     pub identity: AuthIdentity,
 }
 
+async fn password_failure(pool: &PgPool, account: Option<&users::UserRow>, reason: &'static str) {
+    use wormation_db::team::{AccessChannel, audit_password_failure};
+
+    // Keep the public failure identical even when the audit store is unavailable.
+    let channel = AccessChannel::current().as_str();
+    match audit_password_failure(pool, account, reason).await {
+        Ok(true) => {}
+        Ok(false) => tracing::warn!(
+            action = "auth.password_login_failed",
+            channel,
+            reason,
+            "no unambiguous tenant"
+        ),
+        Err(error) => {
+            tracing::error!(%error, channel, reason, "could not audit failed password sign-in")
+        }
+    }
+}
+
 pub async fn local_login(
     pool: &PgPool,
     email: &str,
@@ -203,7 +222,11 @@ pub async fn local_login(
     let valid = tokio::task::spawn_blocking(move || verify_password(&hash, &password))
         .await
         .map_err(|e| AuthError::Hash(e.to_string()))?;
-    let Some(user) = user.filter(|user| valid && !user.password_hash.is_empty()) else {
+    let Some(user) = user
+        .as_ref()
+        .filter(|u| valid && !u.password_hash.is_empty())
+    else {
+        password_failure(pool, user.as_ref(), "invalid_credentials").await;
         return Ok(None);
     };
     let memberships = wormation_db::team::memberships(pool, user.id).await?;
@@ -212,13 +235,11 @@ pub async fn local_login(
     let tenant = if browser {
         first.filter(|_| accessible.next().is_none()).map(|m| m.id)
     } else {
-        Some(
-            accessible
-                .find(|m| m.id == user.tenant_id)
-                .or(first)
-                .ok_or(AuthError::NoAccessibleTenant)?
-                .id,
-        )
+        let Some(membership) = accessible.find(|m| m.id == user.tenant_id).or(first) else {
+            password_failure(pool, Some(user), "no_accessible_tenant").await;
+            return Err(AuthError::NoAccessibleTenant);
+        };
+        Some(membership.id)
     };
     let session = open_session(pool, user.id, tenant, browser, true).await?;
     if let Some(LoginSession {
@@ -545,6 +566,21 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(principal.tenant_id, wormation_db::DEFAULT_TENANT_ID);
+        let audit = wormation_db::team::audit_page(&pool, principal.tenant_id, 0, 10)
+            .await
+            .unwrap();
+        assert_eq!(audit.len(), 3);
+        assert_eq!(audit[0].action, "auth.password_login");
+        assert_eq!(audit[1].target_id, None);
+        assert_eq!(audit[2].target_id, principal.user_id);
+        for event in &audit[1..] {
+            assert_eq!(event.action, "auth.password_login_failed");
+            assert_eq!(event.actor_id, None);
+            assert_eq!(
+                event.details.0,
+                serde_json::json!({"reason": "invalid_credentials"})
+            );
+        }
 
         assert_eq!(authenticate(&pool, &token).await.unwrap(), Some(principal));
         logout(&pool, &token).await.unwrap();

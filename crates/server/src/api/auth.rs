@@ -99,6 +99,13 @@ impl AuthService for AuthApi {
         };
         let key = req.email.trim().to_lowercase();
         if !self.state.login_limiter.check(&key) {
+            // Throttled requests must not turn into unbounded database work.
+            tracing::warn!(
+                action = "auth.password_login_failed",
+                channel = channel.as_str(),
+                reason = "rate_limited",
+                "password sign-in throttled"
+            );
             return Err(Status::resource_exhausted(
                 "too many login attempts, try again in a few minutes",
             ));

@@ -16,7 +16,7 @@ use axum::response::Response;
 use tonic::Status;
 pub use wormation_auth::Principal;
 use wormation_auth::{AuthIdentity, Scope, UnselectedSession};
-use wormation_db::Uuid;
+use wormation_db::{Uuid, team::AccessChannel};
 
 use crate::AppState;
 
@@ -324,6 +324,20 @@ fn unselected_allowed(path: &str) -> bool {
     )
 }
 
+// The CLI shares the bearer API. Its self-identification is only an audit hint.
+pub fn rpc_channel(headers: &HeaderMap, browser: bool) -> AccessChannel {
+    if browser {
+        AccessChannel::AdminUi
+    } else if headers
+        .get("x-wormation-client")
+        .is_some_and(|v| v == "wormationctl")
+    {
+        AccessChannel::Cli
+    } else {
+        AccessChannel::Api
+    }
+}
+
 pub async fn require_auth(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path();
     if matches!(
@@ -337,14 +351,20 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
         {
             return Status::permission_denied("sign-in requires a same-origin request").into_http();
         }
-        return next.run(req).await;
+        // Login selects its channel from the decoded session mode.
+        let browser = path == "/wormation.v1.TeamService/RedeemInvitation"
+            && req.headers().contains_key("sec-fetch-site");
+        let channel = rpc_channel(req.headers(), browser);
+        return channel.scope(next.run(req)).await;
     }
     if path == "/wormation.v1.SystemService/GetAppearanceDefaults"
         || path.starts_with("/grpc.health.v1.Health/")
     {
         return next.run(req).await;
     }
-    let identity = if let Some(token) = bearer_token(req.headers()) {
+    let bearer = bearer_token(req.headers());
+    let channel = rpc_channel(req.headers(), bearer.is_none());
+    let identity = if let Some(token) = bearer {
         wormation_auth::authenticate(&state.pool, token)
             .await
             .map(|p| p.map(AuthIdentity::Active))
@@ -374,7 +394,7 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
                 return status.into_http();
             }
             req.extensions_mut().insert(session);
-            next.run(req).await
+            channel.scope(next.run(req)).await
         }
         Ok(Some(AuthIdentity::Active(principal))) => {
             if !permitted(path, &principal) {
@@ -382,7 +402,7 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
                     .into_http();
             }
             req.extensions_mut().insert(principal);
-            next.run(req).await
+            channel.scope(next.run(req)).await
         }
         Ok(None) => Status::unauthenticated("invalid or expired session").into_http(),
         Err(err) => {
@@ -483,6 +503,20 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn client_hint_only_identifies_the_cli_on_non_browser_requests() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(rpc_channel(&headers, false), AccessChannel::Api);
+        headers.insert("x-wormation-client", HeaderValue::from_static("mcp"));
+        assert_eq!(rpc_channel(&headers, false), AccessChannel::Api);
+        headers.insert(
+            "x-wormation-client",
+            HeaderValue::from_static("wormationctl"),
+        );
+        assert_eq!(rpc_channel(&headers, false), AccessChannel::Cli);
+        assert_eq!(rpc_channel(&headers, true), AccessChannel::AdminUi);
     }
 
     #[test]

@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- The Team audit log and JSON export show the access channel for each new event.
+- Tenant administrators can review failed password and live single sign-on attempts in the audit log.
 - Load input previews direct pins without running upstream steps. Manage pinned ports, capture all outputs together and test the selected node in isolation.
 - Execute an unsaved SQL statement with one JSON test input and inspect paged results in a resizable pane inside the full-screen editor.
 - Marketplace results and Versions show the source forge and mark official Wormation repositories on GitHub and Codeberg.
@@ -18,6 +20,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Network Diagnostics now allows public checks when `WORMATION_NETWORK_POLICY` is unset or blank. DNS defaults to Cloudflare (1.1.1.1), and RDAP uses IANA's registry directory. Existing JSON allowlists stay strict. Set `{"mode":"disabled"}` to deny all checks.
 - Release builds generate architecture-specific license notices and verify the downloads and all three images before publication.
 - The full-screen SQL editor opens the working schema on desktop, remembers open branches and lets you refresh metadata or drag quoted names into a statement.
+
+### Fixed
+
+- The quick menu waits for the initial page to load so opening it after a refresh no longer loses the search.
 
 ## [0.26.0] - 2026-12-16
 

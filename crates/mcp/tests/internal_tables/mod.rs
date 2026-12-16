@@ -85,6 +85,11 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
         .structured_content
         .unwrap();
     let folder_id = folder["folder"]["id"].as_str().unwrap();
+    let events = wormation_db::team::audit_page(&pool, owner.tenant_id, 0, 1)
+        .await
+        .unwrap();
+    assert_eq!(events[0].action, "table.folder.create");
+    assert_eq!(events[0].access_channel, "mcp");
     manager.call_tool(save_folder("Sales")).await.unwrap();
     let page = reader
         .call_tool(tool("list_internal_table_folders", json!({"limit": 1})))

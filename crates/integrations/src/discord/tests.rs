@@ -241,6 +241,47 @@ async fn rest_contracts() {
 }
 
 #[test]
+fn reaction_expressions_validate_each_item_before_dispatch() {
+    let mut cfg = json!({
+        "operation":"react", "channelId":"2", "messageId":"3", "emoji":"{{ $json.emoji }}"
+    });
+    build(&cfg, None).expect("a reaction expression must pass configuration validation");
+    let items = [
+        json!({"emoji":"👍"}),
+        json!({"emoji":"wave_2:999999999999999999"}),
+        json!({"emoji":"1"}),
+        json!({"emoji":"wave:0"}),
+        json!({"emoji":"👍/other"}),
+        json!({"emoji":""}),
+        json!({"emoji":42}),
+        json!({"emoji":"👍".repeat(41)}),
+    ];
+    let scope = Scope::bare("", &Value::Null);
+    for (index, item) in items.iter().enumerate() {
+        let result = build(&cfg, Some(&scope.item(item, &items, index)));
+        let segment = match index {
+            0 => "%F0%9F%91%8D",
+            1 => "wave_2%3A999999999999999999",
+            _ => {
+                assert!(result.is_err(), "accepted invalid reaction: {item}");
+                continue;
+            }
+        };
+        let request = result.unwrap();
+        assert_eq!(request.method, Method::PUT);
+        assert_eq!(
+            request.url.path(),
+            format!("/api/v10/channels/2/messages/3/reactions/{segment}/@me")
+        );
+    }
+    cfg["emoji"] = json!("1");
+    assert!(
+        build(&cfg, None).is_err(),
+        "invalid literal must fail on save"
+    );
+}
+
+#[test]
 fn validate_before_dispatch() {
     for cfg in [
         json!({"channelId":1,"content":"test"}),

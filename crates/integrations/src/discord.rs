@@ -204,6 +204,13 @@ fn build(cfg: &Value, scope: Option<&Scope<'_>>) -> Result<Request, String> {
                             audit = true;
                             Method::DELETE
                         }
+                        // Only a rendered item has an emoji to validate and encode.
+                        "react"
+                            if scope.is_none()
+                                && cfg["emoji"].as_str().is_some_and(is_template) =>
+                        {
+                            Method::PUT
+                        }
                         _ => {
                             let emoji = text("emoji", 80, true)?;
                             let custom = emoji.split_once(':').is_some_and(|(name, n)| {

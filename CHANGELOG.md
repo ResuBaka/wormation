@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Discord v2 now accepts expressions in React with Emoji and validates each rendered emoji before sending the reaction.
+
 ### Changed
 
 - The documentation now groups installation, development, architecture, plugins, nodes, AI, use cases and tutorials by task. Existing page bookmarks still work.

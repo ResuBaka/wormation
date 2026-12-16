@@ -729,6 +729,28 @@ mod tests {
     use wormation_nodes::BuiltinOptions;
 
     #[test]
+    fn portable_database_routes_survive_export() {
+        let smoke = decode(include_str!(
+            "../../../examples/node-smoke-tests/20-databases-redis-and-s3-read-only-fixtures.json"
+        ))
+        .unwrap();
+        let restored =
+            decode(&canonical_json(&bundle(smoke.flows.clone(), smoke.variables)).unwrap())
+                .unwrap();
+        assert_eq!(restored.flows, smoke.flows);
+        assert_eq!(
+            restored.flows[0]
+                .definition
+                .nodes
+                .iter()
+                .find(|n| n.id == "probe")
+                .unwrap()
+                .behavior_version,
+            Some(2)
+        );
+    }
+
+    #[test]
     fn portable_versions_require_distinct_formats() {
         let mut legacy = decode(include_str!(
             "../../../examples/agent-skills/order-support.json"

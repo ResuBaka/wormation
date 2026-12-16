@@ -3,6 +3,46 @@ use select::Selection;
 
 pub(super) struct Extended(pub Database);
 
+fn legacy(config: &Value) -> bool {
+    matches!(
+        operation(config),
+        "query" | "execute" | "select" | "insert" | "upsert"
+    )
+}
+
+fn is_routine(config: &Value) -> bool {
+    matches!(operation(config), "function" | "procedure")
+}
+
+fn check_count(value: &Value) -> Result<(), String> {
+    if value["count"]
+        .as_u64()
+        .is_some_and(|n| n <= 9_007_199_254_740_991)
+    {
+        Ok(())
+    } else {
+        Err("count exceeds the safe JSON integer range".into())
+    }
+}
+
+#[test]
+fn count_and_nested_envelope_limits() {
+    assert!(check_count(&json!({"count":9_007_199_254_740_991_u64})).is_ok());
+    assert!(check_count(&json!({"count":9_007_199_254_740_992_u64})).is_err());
+    let mut output = Output {
+        nested: MAX_ROWS - 1,
+        ..Output::default()
+    };
+    output.push(json!({"out":{},"resultSets":[]})).unwrap();
+    assert!(output.push(json!({})).is_err());
+    let mut output = Output {
+        bytes: MAX_BYTES - 4,
+        ..Output::default()
+    };
+    output.account(&json!({}), 0).unwrap();
+    assert!(output.account(&json!({}), 1).is_err());
+}
+
 #[async_trait]
 impl Node for Extended {
     fn descriptor(&self) -> NodeDescriptor {
@@ -10,14 +50,22 @@ impl Node for Extended {
         let schema = &mut d.config_schema;
         for field in schema["fields"].as_array_mut().unwrap() {
             match field["name"].as_str() {
-                Some("operation") => field["options"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!({"value":"exists","label":"Record Exists"})),
+                Some("operation") => field["options"].as_array_mut().unwrap().extend([
+                    json!({"value":"exists","label":"Record Exists"}),
+                    json!({"value":"count","label":"Count Rows"}),
+                    json!({"value":"function","label":"Execute Function"}),
+                    json!({"value":"procedure","label":"Call Procedure"}),
+                    json!({"value":"update","label":"Update Rows"}),
+                    json!({"value":"delete","label":"Delete Rows"}),
+                ]),
                 Some("databaseTarget" | "databaseSelect") => field["showIf"]["operation"]
                     .as_array_mut()
                     .unwrap()
-                    .push(json!("exists")),
+                    .extend(["exists", "count", "update", "delete"].map(Value::from)),
+                Some("writeFields") => field["showIf"]["operation"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("update")),
                 _ => {}
             }
         }
@@ -25,6 +73,30 @@ impl Node for Extended {
             "operation":"exists","namespace":if matches!(self.0,Database::Postgres) {"public"} else {"shop"},
             "relation":"customers","filters":[{"column":"customer_id","operator":"eq","value":"{{ $json.id }}"}]
         }));
+        let pg = matches!(self.0, Database::Postgres);
+        let namespace = if pg { "public" } else { "shop" };
+        let fields = schema["fields"].as_array_mut().unwrap();
+        let show = json!({"operation":["function","procedure"]});
+        fields.extend([
+            json!({"name":"routineNamespace","label":if pg{"Schema"}else{"Database"},"type":"string","runtimeExpression":false,"required":true,"showIf":show}),
+            json!({"name":"routine","label":"Routine name","type":"string","runtimeExpression":false,"required":true,"showIf":show}),
+            json!({"name":"routineMode","label":"Run","type":"select","default":"once","runtimeExpression":false,"options":[{"value":"once","label":"Once"},{"value":"each","label":"For each input item"}],"showIf":show}),
+            json!({"name":"arguments","label":"Ordered arguments","type":"databaseArguments","showIf":show}),
+        ]);
+        if pg {
+            fields.push(json!({"name":"returns","label":"Return","type":"select","runtimeExpression":false,"default":"scalar","options":[{"value":"scalar","label":"Scalar"},{"value":"rows","label":"Return rows"}],"showIf":{"operation":["function"]}}));
+        }
+        let examples = schema["examples"].as_array_mut().unwrap();
+        for op in ["count", "update", "delete"] {
+            let mut example = json!({"operation":op,"namespace":namespace,"relation":"orders","filters":[{"column":"id","operator":"eq","value":"{{ $json.id }}"}]});
+            if op == "update" {
+                example["writeFields"] = json!([{"column":"status","literal":"exported"}]);
+            }
+            examples.push(example);
+        }
+        for (op, name) in [("function", "price"), ("procedure", "finalize_order")] {
+            examples.push(json!({"operation":op,"routineNamespace":namespace,"routine":name,"arguments":[{"expression":"{{ $json.id }}"}]}));
+        }
         d
     }
 
@@ -38,7 +110,12 @@ impl Node for Extended {
 
     fn check_config(&self, config: &Value) -> Result<(), String> {
         match operation(config) {
-            "exists" => Selection::target(self.0, config).map(drop),
+            "exists" | "count" | "delete" => Selection::target(self.0, config).map(drop),
+            "update" => {
+                Selection::target(self.0, config)?;
+                write_fields(self.0, &json!({"writeFields":config["writeFields"]}), None).map(drop)
+            }
+            "function" | "procedure" => routine::statement(self.0, config, None).map(drop),
             "query" | "execute" | "select" | "insert" | "upsert" => self.0.check_config(config),
             _ => Err("select a database operation".into()),
         }
@@ -49,8 +126,11 @@ impl Node for Extended {
         config: &Value,
         bindings: &Map<String, Value>,
     ) -> Result<(), String> {
-        if operation(config) != "exists" {
+        if legacy(config) {
             return self.0.check_config_with_bindings(config, bindings);
+        }
+        if is_routine(config) {
+            return self.check_config(config);
         }
         let mut checked = config.clone();
         for name in ["namespace", "relation"] {
@@ -59,18 +139,27 @@ impl Node for Extended {
             }
         }
         if bindings.contains_key("filters") {
-            checked["filters"] = json!([]);
+            // Validate the target and assignments now, the actual predicate after resolution.
+            checked["filters"] = json!([{"column":"bound","operator":"isNull"}]);
         }
         Selection::check_bound_filters(self.0, &checked, bindings)?;
         self.check_config(&checked)
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
-        if operation(ctx.config) != "exists" {
+        if legacy(ctx.config) {
             return self.0.execute(ctx).await;
         }
-        let target = Selection::target(self.0, ctx.config).map_err(NodeError::Config)?;
+        let config = ctx.config;
+        self.check_config(config).map_err(NodeError::Config)?;
+        let op = operation(config);
+        let target = (!is_routine(config))
+            .then(|| Selection::target(self.0, config))
+            .transpose()
+            .map_err(NodeError::Config)?;
         let items = ctx.take_main();
+        let mut output = Output::default();
+        let mut sources = ctx.output_sources();
         let mut yes = Vec::new();
         let mut no = Vec::new();
         if !items.is_empty() {
@@ -86,17 +175,58 @@ impl Node for Extended {
                     NodeError::Execution(credential.secrets.redact(&e.to_string()))
                 };
                 let mut tx = conn.begin().await.map_err(redact)?;
-                let mut output = Output::default();
                 let mut decisions = Vec::with_capacity(items.len().min(MAX_ROWS));
-                for (i, item) in items.iter().enumerate() {
+                let limit = if target.is_none() && config["routineMode"] != "each" {
+                    1
+                } else {
+                    items.len()
+                };
+                for (i, item) in items.iter().take(limit).enumerate() {
                     let fail = |e: String| NodeError::item(i, credential.secrets.redact(&e));
-                    output.account(item, i).map_err(fail)?;
-                    let statement = target.probe(&scope.item(item, &items, i)).map_err(fail)?;
-                    decisions.push(
-                        tx.invoke(&statement, &mut output, Response::Probe)
-                            .await
-                            .map_err(fail)?,
-                    );
+                    let current = scope.item(item, &items, i);
+                    let start = output.rows.len();
+                    match &target {
+                        Some(target) if op == "exists" => {
+                            output.account(item, i).map_err(fail)?;
+                            let statement = target.probe(&current).map_err(fail)?;
+                            decisions.push(
+                                tx.invoke(&statement, &mut output, Response::Probe)
+                                    .await
+                                    .map_err(fail)?,
+                            );
+                        }
+                        Some(target) => {
+                            let statement = target.action(config, &current).map_err(fail)?;
+                            tx.run(&statement, &mut output).await.map_err(fail)?;
+                            if op == "count" {
+                                check_count(output.rows.get(start).unwrap_or(&Value::Null))
+                                    .map_err(fail)?;
+                            }
+                        }
+                        None => {
+                            let statement =
+                                routine::statement(self.0, config, Some(&current)).map_err(fail)?;
+                            let response = if op == "procedure" {
+                                Response::Procedure
+                            } else {
+                                Response::Normal
+                            };
+                            tx.invoke(&statement, &mut output, response)
+                                .await
+                                .map_err(fail)?;
+                            if op == "function"
+                                && config["returns"] != "rows"
+                                && output.rows.len() != start + 1
+                            {
+                                return Err(fail(
+                                    "expected one scalar; choose Return rows for sets".into(),
+                                ));
+                            }
+                        }
+                    }
+                    for _ in start..output.rows.len() {
+                        sources.record("main", (0, i), None);
+                    }
                 }
                 tx.commit().await.map_err(redact)?;
                 Ok::<_, NodeError>(decisions)
@@ -104,12 +234,17 @@ impl Node for Extended {
             let decisions = tokio::time::timeout(crate::TIMEOUT, batch)
                 .await
                 .map_err(|_| NodeError::Execution("database operation timed out".into()))??;
-            let mut sources = ctx.output_sources();
             for (index, (item, hit)) in items.into_iter().zip(decisions).enumerate() {
                 sources.record(if hit { "true" } else { "false" }, (0, index), None);
                 if hit { yes.push(item) } else { no.push(item) }
             }
             ctx.record_sources(sources);
+        }
+        if op != "exists" {
+            return Ok(NodeResult::Output(BTreeMap::from([(
+                "main".into(),
+                output.rows,
+            )])));
         }
         Ok(NodeResult::Output(BTreeMap::from([
             ("true".into(), yes),

@@ -248,6 +248,41 @@ impl Selection {
             }
         }
         let selection = Self::new(db, &target)?;
+        if matches!(super::operation(config), "update" | "delete")
+            && matches!(&selection.filters,Filters::Flat(v) if v.is_empty())
+        {
+            return Err("Update and Delete require at least one condition".into());
+        }
+        fn validate(value: &Value) -> Result<(), String> {
+            if value.get("column").is_some()
+                && (value.get("children").is_some() || value.get("combinator").is_some())
+            {
+                return Err("a filter cannot be both a group and a condition".into());
+            }
+            if let Some(children) = value.as_array().or_else(|| value["children"].as_array()) {
+                return children.iter().try_for_each(validate);
+            }
+            if matches!(value["operator"].as_str(), Some("isNull" | "isNotNull")) {
+                return Ok(());
+            }
+            let scalar = |v: &Value| match v {
+                Value::Number(_) | Value::Bool(_) => Ok(()),
+                Value::String(s) => super::routine::syntax(s),
+                _ => Err("expected a scalar filter value".to_string()),
+            };
+            if value["operator"] == "in" {
+                if let Some(values) = value["value"].as_array().filter(|v| !v.is_empty()) {
+                    return values.iter().try_for_each(scalar);
+                }
+                if !value["value"].as_str().is_some_and(is_template) {
+                    return Err("In needs a nonempty array".into());
+                }
+            }
+            scalar(&value["value"])
+        }
+        if let Some(filters) = target.get("filters") {
+            validate(filters)?;
+        }
         if let Some(filters) = target["filters"].as_array() {
             for (index, leaf) in filters.iter().enumerate() {
                 parse_leaf(leaf, db, &format!("filters.{}", index + 1), true)?;
@@ -263,6 +298,48 @@ impl Selection {
             sql: format!("SELECT 1 FROM {}{predicate} LIMIT 1", self.table),
             params,
             rows: true,
+            legacy_pg_rows: false,
+            modern: true,
+            page_limit: None,
+        })
+    }
+
+    pub(super) fn action(&self, config: &Value, scope: &Scope<'_>) -> Result<Statement, String> {
+        let mut params = Vec::new();
+        let op = super::operation(config);
+        let prefix = match op {
+            "count" => format!("SELECT COUNT(*) AS count FROM {}", self.table),
+            "delete" => format!("DELETE FROM {}", self.table),
+            "update" => {
+                let values = super::write_fields(
+                    self.db,
+                    &json!({"writeFields":config["writeFields"]}),
+                    Some(scope),
+                )?;
+                let mut assignments = Vec::new();
+                for (name, value) in values {
+                    let column = self.db.quote(&name)?;
+                    let marker = self.db.marker(params.len() + 1);
+                    if matches!(self.db, Database::Postgres) {
+                        params.push(json!({name:value}));
+                        assignments.push(format!("{column} = (jsonb_populate_record(NULL::{}, {marker}::jsonb)).{column}",self.table));
+                    } else {
+                        params.push(value);
+                        assignments.push(format!("{column} = {marker}"));
+                    }
+                }
+                format!("UPDATE {} SET {}", self.table, assignments.join(", "))
+            }
+            _ => return Err("unknown row operation".into()),
+        };
+        let predicate = self.predicate(scope, &mut params)?;
+        if op != "count" && predicate.is_empty() {
+            return Err("missing write condition".into());
+        }
+        Ok(Statement {
+            sql: prefix + &predicate,
+            params,
+            rows: op == "count",
             legacy_pg_rows: false,
             modern: true,
             page_limit: None,

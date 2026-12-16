@@ -18,7 +18,8 @@ const emit = defineEmits<{ change: [Config] }>()
 // Older nodes seeded values with "{}" even before a write was configured.
 // Keep an explicitly opened JSON editor visible while its contents are empty.
 const editingJson = ref(false)
-const json = computed(() => typeof props.config.values === 'string'
+const updating = computed(() => props.config.operation === 'update')
+const json = computed(() => !updating.value && typeof props.config.values === 'string'
   && (editingJson.value || props.config.writeFields !== undefined || !/^\s*(?:\{\s*\})?\s*$/.test(props.config.values)))
 watch(() => props.config.values, value => {
   if (typeof value !== 'string') editingJson.value = false
@@ -168,7 +169,7 @@ function drop(column: string, event: DragEvent) {
     <div class="flex flex-wrap items-center justify-between gap-1">
       <span class="text-sm font-medium">Column values</span>
       <SegmentedControl
-        v-if="!readonly"
+        v-if="!readonly && !updating"
         aria-label="Column values"
         :model-value="json ? 'json' : 'fields'"
         :options="[{ value: 'fields', label: 'Fields' }, { value: 'json', label: 'JSON' }]"
@@ -492,7 +493,7 @@ function drop(column: string, event: DragEvent) {
         </Button>
       </template>
       <p
-        v-if="missing.length"
+        v-if="!updating && missing.length"
         class="break-words text-xs text-destructive"
       >
         Required columns: {{ missing.join(', ') }}

@@ -107,7 +107,7 @@ function commitFilterValue(event: Event, update: (value: unknown) => void) {
 <template>
   <div class="grid gap-2">
     <p class="text-xs text-muted-foreground">
-      Select Rows applies these filters in the database. For handwritten queries, use Run SQL and a WHERE clause.
+      The database applies these filters. For handwritten queries, use Run SQL and a WHERE clause.
     </p>
     <p
       v-if="showMatch"

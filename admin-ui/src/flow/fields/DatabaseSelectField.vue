@@ -67,6 +67,19 @@ function moveSort(index: number, direction: number) {
     >
       Route each original item to true or false. Without conditions, check whether the table has any rows.
     </p>
+    <p
+      v-else-if="config.operation === 'count'"
+      class="text-sm"
+    >
+      Count all matches per item. No conditions counts the entire table.
+    </p>
+    <p
+      v-else-if="config.operation === 'update' || config.operation === 'delete'"
+      role="alert"
+      class="text-sm text-destructive"
+    >
+      {{ config.operation === 'delete' ? 'Delete' : 'Update' }} all matching rows for each input item. At least one condition is required.
+    </p>
     <fieldset
       v-else
       class="grid gap-1"

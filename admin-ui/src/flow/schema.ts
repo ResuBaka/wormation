@@ -31,6 +31,7 @@ export type FieldType =
   | 'databaseTarget'
   | 'databaseSelect'
   | 'databaseWrite'
+  | 'databaseArguments'
 
 export type Field = {
   name: string

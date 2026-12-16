@@ -454,6 +454,36 @@ the probe checks for any row. Errors fail the check; an empty branch skips its
 consumer. This read does not lock a row across nodes. For concurrent writes use
 a unique constraint and *Upsert row*.
 
+*Count Rows* returns `{"count":0}` on a miss and counts the entire table if
+there are no filters. It can cost more than an existence check. Counts above
+9,007,199,254,740,991 fail instead of rounding.
+
+*Update Rows* and *Delete Rows* require conditions and affect *all* matches
+per input in order. Switching to either clears the previous filters. Map
+1–128 distinct columns for updates. NULL clears a value; omissions leave
+columns unchanged. Read `rowsAffected` on `main`, including zero. PostgreSQL
+counts matched updates; MySQL-compatible drivers may report changed or
+matched rows, depending on connection flags.
+
+For *Execute Function* and *Call Procedure*, enter the static schema/database
+and routine name separately. Add up to 128 arguments in signature order.
+Bind text, numbers, JSON, explicit nulls or expressions. *Once* uses the
+first input; *For each input item* invokes in order. Editing does not execute.
+Functions emit `{"result":value}` including null. PostgreSQL *Return rows*
+concatenates sets in order and emits nothing for an empty set. Use *Run SQL*
+with explicit casts to disambiguate overloads.
+
+Procedures emit `{"out":{},"resultSets":[]}` even without data. PostgreSQL
+maps OUT (a NULL slot) and INOUT parameters by name into `out`; cursors are
+not fetched. MySQL and MariaDB accept IN only and preserve ordered result sets
+including empty sets. Affected-row messages are excluded.
+
+Both routine types can write. Use transactional tables and routines without
+internal commit, rollback or implicit-commit DDL. Each batch shares a 30-second
+timeout and 10,000 rows / 8 MiB including nested rows and envelopes. A failure
+aborts the batch without publishing partial results. A retry can repeat
+committed external changes.
+
 Use *Expand editor* to edit a statement without running it. Press Ctrl+Space
 for dialect keywords. *Browse schema* lists objects visible to your credential;
 search a schema or database, then a table or view and its columns. Insert a

@@ -108,6 +108,26 @@ impl TestCredential {
     }
 
     async fn sql(&self, operation: &str, sql: &str) -> PortItems {
+        if matches!(self.db, Database::Mysql)
+            && [
+                "CREATE PROCEDURE",
+                "DROP PROCEDURE",
+                "CREATE FUNCTION",
+                "DROP FUNCTION",
+            ]
+            .iter()
+            .any(|prefix| sql.starts_with(prefix))
+        {
+            let DbConnection::Mysql(mut conn) = self.db.connect(&self.resolved()).await.unwrap()
+            else {
+                unreachable!()
+            };
+            sqlx::raw_sql(AssertSqlSafe(sql))
+                .execute(&mut conn)
+                .await
+                .unwrap();
+            return PortItems::new();
+        }
         self.execute(
             json!({"operation": operation, "sql": sql, "sqlVersion": 1}),
             vec![json!({})],
@@ -700,6 +720,210 @@ impl TestCredential {
     }
 }
 
+#[test]
+fn guarded_writes_and_routine_modes() {
+    for db in [Database::Postgres, Database::Mysql, Database::Mariadb] {
+        let node = extended::Extended(db);
+        for op in ["update", "delete"] {
+            let mut cfg = json!({"operation":op,"namespace":"test","relation":"orders","writeFields":[{"column":"name","literal":"O'Reilly"}]});
+            assert!(node.check_config(&cfg).is_err());
+            for bad in [
+                json!([]),
+                json!({"combinator":"and","children":[]}),
+                json!([{"column":"id","operator":"eq","value":null}]),
+                json!([{"column":"id","operator":"in","value":[]}]),
+                json!([{"column":"id","operator":"eq","value":"{{"}]),
+            ] {
+                cfg["filters"] = bad;
+                assert!(node.check_config(&cfg).is_err());
+            }
+            cfg["filters"] = json!([{"column":"id","operator":"eq","value":42}]);
+            let query = select::Selection::target(db, &cfg)
+                .unwrap()
+                .action(&cfg, &Scope::bare("", &Value::Null))
+                .unwrap();
+            assert!(!query.sql.contains("O'Reilly"));
+            if op == "update" {
+                if matches!(db, Database::Postgres) {
+                    assert!(query.sql.find("$1").unwrap() < query.sql.find("$2").unwrap());
+                    assert_eq!(query.params, [json!({"name":"O'Reilly"}), json!({"id":42})]);
+                } else {
+                    assert_eq!(query.params, [json!("O'Reilly"), json!(42)])
+                }
+            }
+        }
+        for cfg in [
+            json!({"operation":"procedure","routineNamespace":"db","routine":"x","arguments":[{"mode":"out"}]}),
+            json!({"operation":"function","routineNamespace":"db","routine":"x","returns":"rows"}),
+        ] {
+            assert_eq!(
+                node.check_config(&cfg).is_ok(),
+                matches!(db, Database::Postgres)
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL and the full 30-second operation deadline"]
+async fn live_routine_deadline_and_redaction() {
+    let f = TestCredential {
+        db: Database::Postgres,
+        port: std::env::var("WORMATION_TEST_DATABASE_POSTGRES_PORT").unwrap(),
+    };
+    let name = format!("timeout_{}", Uuid::new_v4().simple());
+    f.sql("execute",&format!("CREATE FUNCTION {name}(x bigint) RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN IF x=0 THEN RAISE EXCEPTION 'wormation-test'; END IF; PERFORM pg_sleep(40); RETURN x; END $$")).await;
+    let cfg = json!({"operation":"function","routineNamespace":"public","routine":name,"arguments":[{"expression":"{{ $json.id }}"}]});
+    let error = f
+        .v2(cfg.clone(), vec![json!({"id":0})])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("item 0") && !error.contains("wormation-test"));
+    let error = f
+        .v2(cfg, vec![json!({"id":1})])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("timed out"));
+    f.sql("execute", &format!("DROP FUNCTION {name}")).await;
+}
+
+async fn live_actions(f: &TestCredential, ns: &str, relation: &str, table: &str) {
+    let pg = matches!(f.db, Database::Postgres);
+    let mut cfg = json!({"operation":"count","namespace":ns,"relation":relation,"limit":1,"pagination":true,"filters":[{"column":"sort group","operator":"eq","value":"{{ $json.id }}"}]});
+    let input = vec![json!({"id":7}), json!({"id":9})];
+    assert_eq!(
+        f.v2(cfg.clone(), input.clone()).await.unwrap()["main"],
+        [json!({"count":2}), json!({"count":0})]
+    );
+    cfg["operation"] = json!("update");
+    cfg["writeFields"] = json!([{"column":"name","literal":"O'Reilly"}]);
+    assert!(
+        f.v2(cfg.clone(), vec![json!({"id":7}), json!({})])
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        f.sql(
+            "query",
+            &format!("SELECT COUNT(*) AS n FROM {table} WHERE name IS NULL")
+        )
+        .await["main"],
+        [json!({"n":2})]
+    );
+    assert_eq!(
+        f.v2(cfg.clone(), input.clone()).await.unwrap()["main"],
+        [json!({"rowsAffected":2}), json!({"rowsAffected":0})]
+    );
+    cfg["writeFields"][0]["literal"] = Value::Null;
+    cfg["filters"][0]["column"] = json!("id");
+    f.v2(cfg.clone(), vec![json!({"id":17})]).await.unwrap();
+    assert_eq!(
+        f.sql("query", &format!("SELECT name FROM {table} ORDER BY id"))
+            .await["main"],
+        [json!({"name":null}), json!({"name":"O'Reilly"})]
+    );
+    cfg["operation"] = json!("delete");
+    assert_eq!(
+        f.v2(cfg.clone(), vec![json!({"id":17}); 2]).await.unwrap()["main"],
+        [json!({"rowsAffected":1}), json!({"rowsAffected":0})]
+    );
+    cfg["$expressions"] = json!({"filters":"{{ $json.filters }}"});
+    assert!(f.v2(cfg, vec![json!({"filters":[]})]).await.is_err());
+    let bulk = (100..1101)
+        .map(|id| format!("({id})"))
+        .collect::<Vec<_>>()
+        .join(",");
+    f.sql(
+        "execute",
+        &format!("INSERT INTO {table} (id) VALUES {bulk}"),
+    )
+    .await;
+    let count = json!({"operation":"count","namespace":ns,"relation":relation});
+    assert_eq!(
+        f.v2(count, vec![json!({})]).await.unwrap()["main"],
+        [json!({"count":1002})]
+    );
+    f.sql("execute", &format!("DELETE FROM {table} WHERE id >= 100"))
+        .await;
+    let name = format!("r{}", Uuid::new_v4().simple());
+    let mut call = json!({"operation":"function","routineNamespace":ns,"routine":name,"arguments":[{"expression":"{{ $json.id }}"}]});
+    let body = if pg {
+        "RETURNS bigint LANGUAGE sql AS 'SELECT NULLIF(x,9)'"
+    } else {
+        "RETURNS bigint DETERMINISTIC RETURN NULLIF(x,9)"
+    };
+    f.sql(
+        "execute",
+        &format!("CREATE FUNCTION {name}(x bigint) {body}"),
+    )
+    .await;
+    assert_eq!(
+        f.v2(call.clone(), input.clone()).await.unwrap()["main"],
+        [json!({"result":7})]
+    );
+    call["routineMode"] = json!("each");
+    assert_eq!(
+        f.v2(call.clone(), input.clone()).await.unwrap()["main"],
+        [json!({"result":7}), json!({"result":null})]
+    );
+    f.sql("execute", &format!("DROP FUNCTION {name}")).await;
+    if pg {
+        f.sql("execute",&format!("CREATE FUNCTION {name}(x bigint) RETURNS TABLE(n bigint) LANGUAGE sql AS 'SELECT generate_series(x,8)'")).await;
+        call["returns"] = json!("rows");
+        assert_eq!(
+            f.v2(call.clone(), input.clone()).await.unwrap()["main"],
+            [json!({"n":7}), json!({"n":8})]
+        );
+        f.sql("execute", &format!("DROP FUNCTION {name}")).await;
+    }
+    call["operation"] = json!("procedure");
+    let insert = format!("INSERT INTO {table} (id) VALUES (x)");
+    let body = if pg {
+        format!("LANGUAGE plpgsql AS $$ BEGIN {insert}; END $$")
+    } else {
+        insert
+    };
+    f.sql(
+        "execute",
+        &format!("CREATE PROCEDURE {name}(IN x bigint) {body}"),
+    )
+    .await;
+    assert!(f.v2(call.clone(), vec![json!({"id":7}); 2]).await.is_err());
+    assert_eq!(
+        f.sql("query", &format!("SELECT id FROM {table}")).await["main"],
+        [json!({"id":18})]
+    );
+    let empty = json!({"out":{},"resultSets":[]});
+    assert_eq!(
+        f.v2(call.clone(), input.clone()).await.unwrap()["main"],
+        [empty.clone(), empty]
+    );
+    f.sql("execute", &format!("DROP PROCEDURE {name}")).await;
+    if pg {
+        f.sql("execute",&format!("CREATE PROCEDURE {name}(INOUT x bigint, OUT y bigint) LANGUAGE plpgsql AS $$ BEGIN y:=x; x:=x+1; END $$")).await;
+        call["arguments"] = json!([{"mode":"inout","literal":7},{"mode":"out"}]);
+        assert_eq!(
+            f.v2(call, vec![json!({})]).await.unwrap()["main"],
+            [json!({"out":{"x":8,"y":7},"resultSets":[]})]
+        );
+    } else {
+        f.sql("execute",&format!("CREATE PROCEDURE {name}(IN x bigint) BEGIN SELECT x AS n; SELECT 1 WHERE FALSE; SELECT 2 AS z; IF x=10 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='late failure'; END IF; END")).await;
+        let result = f.v2(call.clone(), input).await.unwrap();
+        assert_eq!(
+            result["main"],
+            [7, 9].map(|n| json!({"out":{},"resultSets":[[{"n":n}],[],[{"z":2}]]}))
+        );
+        assert!(
+            f.v2(call, vec![json!({"id":7}), json!({"id":10})])
+                .await
+                .is_err()
+        );
+    }
+    f.sql("execute", &format!("DROP PROCEDURE {name}")).await;
+}
+
 async fn live(db: Database, port_var: &str) {
     let Ok(port) = std::env::var(port_var) else {
         eprintln!("Skipping: {port_var} is not set");
@@ -766,6 +990,7 @@ async fn live(db: Database, port_var: &str) {
             .await
             .is_err()
     );
+    live_actions(&fixture, namespace, &relation, &table).await;
     fixture
         .sql("execute", &format!("DELETE FROM {table}"))
         .await;

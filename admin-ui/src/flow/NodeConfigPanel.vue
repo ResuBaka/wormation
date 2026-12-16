@@ -30,6 +30,7 @@ import { conversationSessionKey } from './workflowChat'
 
 const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptField.vue'))
 const SqlField = defineAsyncComponent(() => import('./fields/SqlField.vue'))
+const DatabaseArguments = defineAsyncComponent(() => import('./fields/DatabaseArguments.vue'))
 const AgentLibrary = defineAsyncComponent(() => import('./fields/AgentLibrary.vue'))
 const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vue'))
 const MappingEditor = defineAsyncComponent(() => import('./fields/MappingEditor.vue'))
@@ -82,6 +83,15 @@ const batchPreview = computed(() => {
 })
 
 function set(name: string, v: unknown) {
+  if (database.value && name === 'operation' && v !== value(name) && (v === 'update' || v === 'delete')) {
+    let next: Config = { ...props.config, operation: v }
+    for (const key of ['filters', 'filterMatch', 'writeFields', 'values']) {
+      delete next[key]
+      next = setParameterExpression(next, key)
+    }
+    emit('update:config', next)
+    return
+  }
   if (props.nodeType?.type === 'core.http' && name === 'batching' && v === 'parallel' && value('batching') === 'off') {
     change({ batching: v, batchSize: value('batchSize') === 1 ? 5 : value('batchSize') })
     return
@@ -409,6 +419,13 @@ function applyExpanded() {
               />
             </ExpressionModeField>
           </template>
+          <DatabaseArguments
+            v-else-if="field.type === 'databaseArguments'"
+            :value="config.arguments"
+            :output-modes="dialect === 'PostgreSQL' && config.operation === 'procedure'"
+            :readonly="readonly"
+            @change="set('arguments', $event)"
+          />
           <DatabaseWriteField
             v-else-if="field.type === 'databaseWrite'"
             :key="nodeId"

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 
 - Route original items by Record Exists with database node behavior v2 on PostgreSQL, MySQL and MariaDB.
+- Count, update or delete matching rows and invoke functions or procedures with ordered parameters on database nodes v2.
 - Write SQL with PostgreSQL, MySQL and MariaDB highlighting, completion and a full-screen schema browser.
 - Expand Map Fields, JavaScript and raw node JSON into a full-screen editor with a separate draft.
 - Filter, If and Switch now support typed comparisons, date and array operations, and optional per-rule type conversion.

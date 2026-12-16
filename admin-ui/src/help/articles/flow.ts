@@ -246,6 +246,22 @@ export default {
       ],
     },
     {
+      title: 'Count or change matching rows in database nodes v2',
+      steps: [
+        'Use Count Rows to return count for each item. With no filters this counts the entire table. Use Record Exists for a cheaper yes/no check.',
+        'Update Rows and Delete Rows affect every match. Choose the operation first, then add a condition. For Update Rows map only columns you want to change. NULL clears a column; omitted columns keep their value.',
+        'Check rowsAffected on main. Zero can mean no match or, depending on the driver, an unchanged update. Use transactional tables for rollback.',
+      ],
+    },
+    {
+      title: 'Call a database routine',
+      steps: [
+        'Choose Execute Function or Call Procedure on version 2. Enter the schema or database and routine name separately. Add arguments in signature order and select Text, Number / JSON, NULL or Expression. PostgreSQL procedures also allow OUT and INOUT.',
+        'Once uses the first item. For each input item calls in order. Both operations can write; retries can repeat writes. Use routines without transaction control or implicit commits.',
+        'Read result for a function, or choose Return rows on PostgreSQL. Procedures return out and resultSets, including an empty object and array when there is no data.',
+      ],
+    },
+    {
       title: 'Filter rows in PostgreSQL, MariaDB, or MySQL',
       id: 'database-filters',
       steps: [

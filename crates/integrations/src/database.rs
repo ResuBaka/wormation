@@ -19,6 +19,7 @@ use wormation_nodes::{
 
 mod catalog;
 mod extended;
+mod routine;
 mod select;
 pub use catalog::browse;
 #[cfg(test)]
@@ -242,7 +243,18 @@ impl DbTransaction<'_> {
                         .map_err(db_error)?
                         .is_some());
                 }
-                if statement.rows {
+                if matches!(response, Response::Procedure) {
+                    let mut rows = query.fetch(&mut **tx);
+                    let mut out = json!({});
+                    if let Some(row) = rows.try_next().await.map_err(db_error)? {
+                        out = postgres_values(row)?;
+                        output.nested += 1;
+                        if rows.try_next().await.map_err(db_error)?.is_some() {
+                            return Err("unexpected additional procedure row".into());
+                        }
+                    }
+                    output.push(json!({"out":out,"resultSets":[]}))?;
+                } else if statement.rows {
                     let mut rows = query.fetch(&mut **tx);
                     while let Some(row) = rows.try_next().await.map_err(db_error)? {
                         if statement.page_limit == Some(output.rows.len()) {
@@ -280,7 +292,10 @@ impl DbTransaction<'_> {
                         .map_err(db_error)?
                         .is_some());
                 }
-                if statement.rows {
+                if matches!(response, Response::Procedure) {
+                    use sqlx::Executor;
+                    routine::read_sets(tx.fetch_many(query), output).await?;
+                } else if statement.rows {
                     let mut rows = query.fetch(&mut **tx);
                     while let Some(row) = rows.try_next().await.map_err(db_error)? {
                         if statement.page_limit == Some(output.rows.len()) {
@@ -453,6 +468,7 @@ fn binary_value(bytes: &[u8]) -> Value {
 struct Output {
     rows: Vec<Value>,
     bytes: usize,
+    nested: usize,
 }
 
 impl Output {
@@ -469,7 +485,7 @@ impl Output {
                 .len()
                 + 1,
         );
-        if index >= MAX_ROWS || self.bytes > MAX_BYTES {
+        if index + self.nested >= MAX_ROWS || self.bytes > MAX_BYTES {
             return Err(
                 "database result exceeds 10,000 rows or 8 MiB; page results in the query".into(),
             );
@@ -481,6 +497,7 @@ impl Output {
 enum Response {
     Normal,
     Probe,
+    Procedure,
 }
 
 struct Statement {

@@ -493,6 +493,11 @@ xref:integrations.adoc[] for setup and xref:credentials.adoc[] for authenticatio
 |Send team notifications or look up Slack channels.
 |Send a message or list channels; supports mapped message payloads and list query parameters.
 
+|*SSH* +
+`integration.ssh`
+|Run a command or transfer files using an SSH password or private key.
+|Executes once per item with an optional working directory, or downloads and uploads binary references over SFTP. Requires a verified host key.
+
 |*SSH Command* +
 `integration.sshCommand`
 |Run an operation preapproved by an installation administrator.

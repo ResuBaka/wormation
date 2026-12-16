@@ -385,7 +385,7 @@ async function check(item: Credential, authorize: boolean, approval?: HostKeyApp
               credential: item,
               approval: { jobId: job.id, fingerprint: job.sftpHostKeyFingerprint },
             }
-            detail = 'Verify the fingerprint with your SFTP server administrator before trusting this host key.'
+            detail = 'Verify the fingerprint with your SSH server administrator before trusting this host key.'
           }
           operation.value = { kind: 'failed', title: failureTitle, detail }
           providerUrl.value = ''

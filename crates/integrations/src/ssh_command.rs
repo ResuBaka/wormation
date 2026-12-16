@@ -239,6 +239,14 @@ impl Node for SshCommands {
 
 async fn execute(credential: &Resolved, command: &str) -> Result<Value, String> {
     let ssh = super::sftp::authenticate_pinned(credential).await?;
+    execute_on(&ssh, credential, command).await
+}
+
+pub(super) async fn execute_on(
+    ssh: &russh::client::Handle<super::sftp::HostKey>,
+    credential: &Resolved,
+    command: &str,
+) -> Result<Value, String> {
     let mut channel = ssh
         .channel_open_session()
         .await

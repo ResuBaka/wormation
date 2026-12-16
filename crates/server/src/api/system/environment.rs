@@ -45,6 +45,7 @@ const VARIABLES: &[(&str, &[(&str, Exposure)])] = &[
             ("WORMATION_PLUGIN_MAX_MEMORY_MB", Plain),
             ("WORMATION_PLUGIN_MAX_OUTPUT_MB", Plain),
             ("WORMATION_PLUGIN_TIMEOUT_MS", Plain),
+            ("WORMATION_SSH_COMMANDS_FILE", Plain),
         ],
     ),
     (
@@ -235,6 +236,7 @@ mod tests {
                 "OTEL_EXPORTER_OTLP_ENDPOINT" => "https://collector.example.test?key=trace-token",
                 "WORMATION_API_UPSTREAM" => "user:password@server:8080",
                 "WORMATION_WORKER_CONCURRENCY" => "8",
+                "WORMATION_SSH_COMMANDS_FILE" => "/etc/wormation/ssh-commands.json",
                 "WORMATION_PLUGIN_DIR" => "",
                 "UNRELATED_TOKEN" => panic!("read an unrelated environment variable"),
                 _ => return None,
@@ -279,6 +281,10 @@ mod tests {
         assert_eq!(
             configured("WORMATION_PLUGIN_DIR"),
             &Some(Configured::Value(String::new()))
+        );
+        assert_eq!(
+            configured("WORMATION_SSH_COMMANDS_FILE"),
+            &Some(Configured::Value("/etc/wormation/ssh-commands.json".into()))
         );
         assert_eq!(configured("WORMATION_WORKER_ID"), &None);
         assert_eq!(configured("WORMATION_UPDATE_CHECK_ENABLED"), &None);

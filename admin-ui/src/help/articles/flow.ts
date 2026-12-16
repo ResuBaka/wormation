@@ -3,6 +3,16 @@ import type { GuideArticle } from '../topics'
 export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
+    {
+      title: 'Run commands and transfer files with SSH',
+      steps: [
+        'Add SSH. Select or create SSH (Password) or SSH (Private Key). Enter the host, port (default 22), username and password or complete private key with optional passphrase. Test the credential and verify the host fingerprint with the administrator before approving it. Anyone who can use this credential can run remote commands as that account.',
+        'For a private target, select a separate SSH credential under Jump host. The jump host must allow forwarding to the target host and port. Test connection in the credential dialog connects directly, so enter the independently verified target fingerprint manually if only the jump host can reach it. Run the node to test the complete route. Choose Direct connection to remove the jump host.',
+        'Choose Execute Command for a literal command and optional POSIX working directory. Each input runs it once. Check exitCode, stdout and stderr. A nonzero exit code is returned as data. After a timeout, check the remote result before running again.',
+        'Choose Download File for a full remote path. File Property defaults to binary. To upload, select Upload File, set Input Binary Field to that property and enter a Target Directory. File Name overrides the original name and is required on upload if the file has no name.',
+      ],
+      paragraphs: ['For operator-approved operations with an SFTP credential, use SSH Command instead.'],
+    },
     { title: 'Match on multiple fields in Merge', paragraphs: ['Choose Combine by matching field and enter a field path for each input. Select Add field to enter another set of paths. For example, match customer_id first and order_id second to keep orders from different customers separate. All fields must match. Use the × beside an extra condition to remove it.'] },
     { title: 'Connect a plugin node', paragraphs: ['Use + beside the credential picker to create a credential for this package version. Verify the destination, test the connection if available, then save. A selection can be reused by other nodes bound to the same type. If access was revoked, restore the approval or clear an optional selection before running again.'] },
     { title: 'Choose how much history to keep', paragraphs: ['Open Flow settings → Retention. Override one field at a time or choose Use tenant default. Save retention separately from the graph. Changes apply to existing history on cleanup. A tenant using combined limits must adopt split limits first.', 'Version history keeps the newest saved revisions plus the current publication. A run can still show an expired revision number. Refresh history if a version disappears while you are comparing it.'] },

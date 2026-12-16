@@ -12,6 +12,10 @@ Run [49 · Map Fields](49-map-fields.json) with no input. Expect one item with `
 
 For the [database migration example](fixtures/49-mysql-to-postgres.json), bind `Source MySQL` and `Target PostgreSQL` to test databases. Create `shop.customers` with text fields `customer_id`, `email`, `given_name`, `family_name` and `public.contacts` with `"customerId" text PRIMARY KEY`, `email text`, `full_name text`, `created_at timestamptz DEFAULT now()`. Run twice with the same source data. Expect one contact per customer ID, with its original creation time.
 
+## SSH editor fixture
+
+For [52 · SSH](52-ssh.json), create **SSH (Password)** named `Node Smoke Tests · SSH fixture` for a disposable SSH/SFTP account. Verify and approve its fingerprint. Put `smoke.txt` in the account's writable home and ensure `smoke-copy.txt` is absent. Import and run once. Expect `pwd` to exit 0 and both files to match. Remove the copy before repeating.
+
 ## SSH Command loopback fixture
 
 Set up the following before importing [`26-ssh-command-loopback.json`](26-ssh-command-loopback.json):

@@ -20,6 +20,7 @@ mod rss;
 mod s3;
 mod sftp;
 mod smtp;
+mod ssh;
 mod ssh_command;
 mod todoist;
 mod wordpress;
@@ -67,7 +68,15 @@ fn tls(credential: &Resolved) -> Result<bool, String> {
 }
 
 async fn credential(ctx: &NodeContext<'_>, kind: &str) -> Result<Resolved, NodeError> {
-    let id = ctx.config["credential"]
+    credential_of(ctx, "credential", &[kind]).await
+}
+
+async fn credential_of(
+    ctx: &NodeContext<'_>,
+    field: &str,
+    kinds: &[&str],
+) -> Result<Resolved, NodeError> {
+    let id = ctx.config[field]
         .as_str()
         .and_then(|id| id.parse().ok())
         .ok_or_else(|| NodeError::Config("select a valid credential".into()))?;
@@ -76,8 +85,11 @@ async fn credential(ctx: &NodeContext<'_>, kind: &str) -> Result<Resolved, NodeE
         .resolve(id)
         .await
         .map_err(|error| NodeError::Execution(error.to_string()))?;
-    if credential.kind != kind {
-        return Err(NodeError::Config(format!("select a {kind} credential")));
+    if !kinds.contains(&credential.kind.as_str()) {
+        return Err(NodeError::Config(format!(
+            "select a {} credential",
+            kinds.join(" or ")
+        )));
     }
     Ok(credential)
 }
@@ -109,6 +121,7 @@ pub fn register(
     imap::register(registry, pool.clone());
     csv::register(registry, pool.clone());
     s3::register(registry, pool.clone());
+    ssh::register(registry, pool.clone());
     sftp::register(registry, pool);
     ssh_commands.register(registry);
 }
@@ -124,7 +137,7 @@ pub async fn test_credential(credential: &Resolved) -> Option<Result<ConnectionT
         "redis" => kv::test(credential).await,
         "smtp" => smtp::test(credential).await,
         "s3" => s3::test(credential).await,
-        "sftp" => return Some(sftp::test(credential).await),
+        "sftp" | "sshPassword" | "sshPrivateKey" => return Some(sftp::test(credential).await),
         "imap" => imap::test(credential).await,
         "kafka" => brokers::test_kafka(credential).await,
         "mqtt" => mqtt::test(credential).await,

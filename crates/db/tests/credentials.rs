@@ -408,10 +408,22 @@ async fn ai_model_jobs_preserve_purpose_and_tenant_scope(pool: PgPool) {
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn sftp_approval_requires_a_matching_recent_test_and_pins_only_once(pool: PgPool) {
+    for kind in ["sftp", "sshPassword", "sshPrivateKey"] {
+        check_host_key_approval(pool.clone(), kind).await;
+    }
+}
+
+async fn check_host_key_approval(pool: PgPool, kind: &str) {
     let tenant = DEFAULT_TENANT_ID;
-    let user = users::create(&pool, tenant, "sftp@example.invalid", "Test", "unused")
-        .await
-        .unwrap();
+    let user = users::create(
+        &pool,
+        tenant,
+        &format!("{kind}@example.invalid"),
+        "Test",
+        "unused",
+    )
+    .await
+    .unwrap();
     let address = Address {
         tenant,
         credential: Uuid::new_v4(),
@@ -425,8 +437,8 @@ async fn sftp_approval_requires_a_matching_recent_test_and_pins_only_once(pool: 
         credentials::Create {
             address,
             owner: user.id,
-            name: "SFTP test",
-            kind: "sftp",
+            name: kind,
+            kind,
             key_id: "fixture",
             sealed_fields: &BTreeMap::new(),
             public_meta: &public_meta,

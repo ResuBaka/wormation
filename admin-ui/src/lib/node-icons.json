@@ -431,6 +431,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "terminal",
+    "kind": "integration.ssh"
+  },
+  {
+    "category": "Integrations",
     "icon": "server-cog",
     "kind": "integration.sshCommand"
   },

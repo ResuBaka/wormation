@@ -59,6 +59,12 @@ const PORT: Field = field("port", "Port", false, false);
 const TLS: Field = field("tls", "TLS mode", false, false);
 const USERNAME: Field = field("username", "Username", false, true);
 const PASSWORD: Field = field("password", "Password", true, true);
+const SSH_PIN: Field = field(
+    "fingerprint",
+    "SSH host key SHA256 fingerprint",
+    false,
+    false,
+);
 
 pub const MQTT_PROTOCOL_VERSION: &str = "protocolVersion";
 
@@ -305,20 +311,26 @@ pub const TYPES: &[CredentialType] = &[
         ],
     },
     CredentialType {
-        id: "sftp",
-        label: "SFTP",
+        id: "sshPassword",
+        label: "SSH (Password)",
+        fields: &[HOST, PORT, USERNAME, PASSWORD, SSH_PIN],
+    },
+    CredentialType {
+        id: "sshPrivateKey",
+        label: "SSH (Private Key)",
         fields: &[
             HOST,
             PORT,
             USERNAME,
-            PASSWORD,
-            field(
-                "fingerprint",
-                "SSH host key SHA256 fingerprint",
-                false,
-                false,
-            ),
+            field("privateKey", "Private key", true, true),
+            field("passphrase", "Key passphrase", true, false),
+            SSH_PIN,
         ],
+    },
+    CredentialType {
+        id: "sftp",
+        label: "SFTP",
+        fields: &[HOST, PORT, USERNAME, PASSWORD, SSH_PIN],
     },
     CredentialType {
         id: "imap",
@@ -387,6 +399,8 @@ impl CredentialType {
                     | "telegramBot"
                     | "s3"
                     | "sftp"
+                    | "sshPassword"
+                    | "sshPrivateKey"
                     | "imap"
                     | "kafka"
                     | "mqtt"

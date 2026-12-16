@@ -202,7 +202,7 @@ pub async fn approve_sftp_host_key(
              UPDATE credentials c
                 SET public_meta = public_meta || jsonb_build_object('fingerprint', $4::text),
                     updated_at = clock_timestamp()
-              WHERE c.tenant_id = $1 AND c.id = $2 AND c.type = 'sftp'
+              WHERE c.tenant_id = $1 AND c.id = $2 AND c.type IN ('sftp', 'sshPassword', 'sshPrivateKey')
                 AND coalesce(c.public_meta->>'fingerprint', '') = ''
                 AND EXISTS (
                     SELECT 1 FROM credential_jobs j

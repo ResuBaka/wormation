@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Configure SSH commands, working directories and file transfers in the flow editor with dedicated password or private-key credentials and an optional jump host.
+
+### Fixed
+
+- Deployment environment now lists `WORMATION_SSH_COMMANDS_FILE` under Server and worker.
+
 ## [0.24.1] - 2026-12-15
 
 ### Fixed

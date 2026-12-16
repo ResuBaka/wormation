@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { formatTime } from '@/flow/runview'
 import { CredentialOAuthStatus, type Credential, type CredentialPreset, type CredentialType, type OAuthApp, type SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
@@ -511,7 +512,7 @@ async function testConnection(approval?: HostKeyApproval) {
           let detail = job.error
           if (job.sftpHostKeyFingerprint) {
             hostKeyPrompt.value = { jobId: job.id, fingerprint: job.sftpHostKeyFingerprint }
-            detail = 'Verify the fingerprint with your SFTP server administrator before trusting this host key.'
+            detail = 'Verify the fingerprint with your SSH server administrator before trusting this host key.'
           }
           testStatus.value = { kind: 'failed', title: 'Connection test failed', detail }
           return
@@ -979,6 +980,18 @@ async function submit() {
             :model-value="values[field.name] || field.defaultValue || undefined"
             :options="field.options.map(({ value, label }) => ({ value, label }))"
             @update:model-value="setFieldValue(field.name, $event ?? '')"
+          />
+          <Textarea
+            v-else-if="typeId === 'sshPrivateKey' && field.name === 'privateKey'"
+            :id="`credential-${field.name}`"
+            class="font-mono [-webkit-text-security:disc]"
+            rows="5"
+            spellcheck="false"
+            autocomplete="off"
+            :model-value="values[field.name] ?? ''"
+            :required="!activeCredential || replacingSecrets || !!activeCredential.managedFields[field.name] || !!activeCredential.externalFields[field.name]"
+            :placeholder="activeCredential && !replacingSecrets ? 'Leave blank to keep current value' : 'Paste the complete private key, including header and footer'"
+            @update:model-value="setFieldValue(field.name, String($event))"
           />
           <Input
             v-else

@@ -386,6 +386,13 @@ Input file IDs must belong to the current tenant and execution. Malformed input
 fails the item before a file is created. The combined successful output is
 limited to 16 MiB per node execution.
 
+== SSH
+
+Choose *SSH* to configure a command and working directory, download a file,
+or upload a binary field directly in the flow editor. See
+xref:integrations.adoc#_data_and_files[SSH operations and credentials].
+Use *SSH Command* below for fixed, operator-approved operations.
+
 == SSH Command
 
 *SSH Command* runs an operator-approved operation once when the step executes.

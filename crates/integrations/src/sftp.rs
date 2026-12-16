@@ -71,6 +71,7 @@ pub fn register(registry: &mut Registry, pool: PgPool) {
 async fn open_ssh(
     credential: &Resolved,
     host_key: HostKey,
+    jump: Option<&client::Handle<HostKey>>,
 ) -> Result<client::Handle<HostKey>, ConnectError> {
     let host = super::field(credential, "host").map_err(ConnectError::Failed)?;
     let port = super::port(credential, 22).map_err(ConnectError::Failed)?;
@@ -85,28 +86,83 @@ async fn open_ssh(
         preferred,
         ..Default::default()
     });
-    client::connect(config, (host, port), host_key).await
+    if let Some(jump) = jump {
+        let channel = jump
+            .channel_open_direct_tcpip(host, port.into(), "127.0.0.1", 0)
+            .await
+            .map_err(|_| {
+                ConnectError::Failed("Jump host could not open the target connection".into())
+            })?;
+        client::connect_stream(config, channel.into_stream(), host_key).await
+    } else {
+        client::connect(config, (host, port), host_key).await
+    }
 }
 
 pub(super) async fn authenticate_pinned(
     credential: &Resolved,
 ) -> Result<client::Handle<HostKey>, String> {
+    authenticate_via(credential, None).await
+}
+
+pub(super) async fn authenticate_via(
+    credential: &Resolved,
+    jump: Option<&client::Handle<HostKey>>,
+) -> Result<client::Handle<HostKey>, String> {
     let fingerprint = super::field(credential, "fingerprint")
         .map_err(|_| "SFTP host key is not trusted yet; test the credential to approve it")?;
     let user = super::field(credential, "username")?;
-    let password = credential
-        .secrets
-        .get("password")
-        .ok_or("missing SFTP password")?;
-    let mut ssh = open_ssh(credential, HostKey::Pinned(fingerprint.into()))
+    let mut ssh = open_ssh(credential, HostKey::Pinned(fingerprint.into()), jump)
         .await
         .map_err(ConnectError::message)?;
-    let auth = ssh
-        .authenticate_password(user, password)
+    let auth = if credential.kind == "sshPrivateKey" {
+        let pem = credential
+            .secrets
+            .get("privateKey")
+            .ok_or("missing SSH private key")?
+            .to_owned();
+        let passphrase = credential
+            .secrets
+            .get("passphrase")
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let key = tokio::task::spawn_blocking(move || {
+            russh::keys::decode_secret_key(&pem, passphrase.as_deref())
+        })
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| "SSH key processing failed")?
+        .map_err(|_| "invalid SSH private key or passphrase")?;
+        let hash = if matches!(key.algorithm(), Algorithm::Rsa { .. }) {
+            Some(
+                ssh.best_supported_rsa_hash()
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .flatten()
+                    .ok_or("SSH server requires legacy RSA signatures")?,
+            )
+        } else {
+            None
+        };
+        ssh.authenticate_publickey(
+            user,
+            russh::keys::PrivateKeyWithHashAlg::new(Arc::new(key), hash),
+        )
+        .await
+    } else {
+        let password = credential
+            .secrets
+            .get("password")
+            .ok_or("missing SSH password")?;
+        ssh.authenticate_password(user, password).await
+    }
+    .map_err(|error| error.to_string())?;
     if !auth.success() {
-        return Err("SFTP authentication failed".into());
+        return Err(if credential.kind == "sftp" {
+            "SFTP authentication failed"
+        } else {
+            "SSH authentication failed"
+        }
+        .into());
     }
     Ok(ssh)
 }
@@ -114,28 +170,35 @@ pub(super) async fn authenticate_pinned(
 async fn connect(credential: &Resolved) -> Result<(client::Handle<HostKey>, SftpSession), String> {
     tokio::time::timeout(super::TIMEOUT, async {
         let ssh = authenticate_pinned(credential).await?;
-        let channel = ssh
-            .channel_open_session()
-            .await
-            .map_err(|error| error.to_string())?;
-        channel
-            .request_subsystem(true, "sftp")
-            .await
-            .map_err(|error| error.to_string())?;
-        let sftp = SftpSession::new(channel.into_stream())
-            .await
-            .map_err(|error| error.to_string())?;
-        Ok((ssh, sftp))
+        let session = subsystem(&ssh).await?;
+        Ok((ssh, session))
     })
     .await
     .map_err(|_| "SFTP connection timed out")?
 }
 
+pub(super) async fn subsystem(ssh: &client::Handle<HostKey>) -> Result<SftpSession, String> {
+    let channel = ssh
+        .channel_open_session()
+        .await
+        .map_err(|error| error.to_string())?;
+    channel
+        .request_subsystem(true, "sftp")
+        .await
+        .map_err(|error| error.to_string())?;
+    SftpSession::new(channel.into_stream())
+        .await
+        .map_err(|error| error.to_string())
+}
+
 pub async fn test(credential: &Resolved) -> Result<super::ConnectionTest, String> {
     if super::field(credential, "fingerprint").is_err() {
-        let result = tokio::time::timeout(super::TIMEOUT, open_ssh(credential, HostKey::Discover))
-            .await
-            .map_err(|_| "SFTP connection timed out")?;
+        let result = tokio::time::timeout(
+            super::TIMEOUT,
+            open_ssh(credential, HostKey::Discover, None),
+        )
+        .await
+        .map_err(|_| "SFTP connection timed out")?;
         return match result {
             Err(ConnectError::UntrustedHostKey(fingerprint)) => {
                 Ok(super::ConnectionTest::UntrustedSftpHostKey(fingerprint))
@@ -143,6 +206,12 @@ pub async fn test(credential: &Resolved) -> Result<super::ConnectionTest, String
             Err(error) => Err(error.message()),
             Ok(_) => Err("SFTP server did not present a host key".into()),
         };
+    }
+    if credential.kind != "sftp" {
+        tokio::time::timeout(super::TIMEOUT, authenticate_pinned(credential))
+            .await
+            .map_err(|_| "SSH connection timed out")??;
+        return Ok(super::ConnectionTest::Passed);
     }
     let (_ssh, session) = connect(credential).await?;
     session
@@ -152,7 +221,24 @@ pub async fn test(credential: &Resolved) -> Result<super::ConnectionTest, String
     Ok(super::ConnectionTest::Passed)
 }
 
-async fn upload(
+pub(super) async fn download(
+    pool: &PgPool,
+    session: &SftpSession,
+    tenant: Uuid,
+    run: Uuid,
+    path: &str,
+) -> Result<binary::Reference, String> {
+    let file = session
+        .open(path)
+        .await
+        .map_err(|error| error.to_string())?;
+    let source = ReaderStream::with_capacity(file, 64 * 1024).map_err(|error| error.to_string());
+    binary::write(pool, tenant, run, source)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub(super) async fn upload(
     pool: &PgPool,
     session: &SftpSession,
     tenant: Uuid,
@@ -258,15 +344,7 @@ impl Node for Sftp {
                 }
                 match operation {
                     "download" => {
-                        let file = session
-                            .open(path.as_str())
-                            .await
-                            .map_err(|error| error.to_string())?;
-                        let source = ReaderStream::with_capacity(file, 64 * 1024)
-                            .map_err(|error| error.to_string());
-                        let saved = binary::write(&self.0, tenant, run, source)
-                            .await
-                            .map_err(|error| error.to_string())?;
+                        let saved = download(&self.0, &session, tenant, run, &path).await?;
                         Ok(json!({"path": path, "binary": saved}))
                     }
                     "upload" => {

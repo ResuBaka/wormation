@@ -16,6 +16,7 @@ const props = defineProps<{
   nodeType?: string
   disabled?: boolean
   anonymous?: boolean
+  emptyLabel?: string
   baseUrl?: string
   fixedBaseUrl?: string
 }>()
@@ -33,7 +34,7 @@ const options = computed(() => {
     ? item.linkedPluginTypes.some(type => props.types.includes(type)) : props.types.includes(item.type))
     && (!props.fixedBaseUrl || item.publicMeta.baseUrl === props.fixedBaseUrl))
     .map(item => ({ label: item.name, value: item.id }))
-  if (props.anonymous) items.unshift({ label: 'Anonymous', value: 'anonymous' })
+  if (props.anonymous || props.emptyLabel) items.unshift({ label: props.emptyLabel ?? 'Anonymous', value: 'anonymous' })
   return items
 })
 const selected = computed(() => credentials.value.find((item) => item.id === model.value))
@@ -86,7 +87,7 @@ function onSaved(credential: Credential) {
 }
 
 function pick(value?: string) {
-  const id = props.anonymous && value === 'anonymous' ? '' : value
+  const id = (props.anonymous || props.emptyLabel) && value === 'anonymous' ? '' : value
   model.value = id
   emit('picked', credentials.value.find(item => item.id === id))
 }
@@ -96,7 +97,7 @@ function pick(value?: string) {
   <div class="flex items-center gap-2">
     <SimpleSelect
       :id="inputId"
-      :model-value="anonymous && !model ? 'anonymous' : model"
+      :model-value="(anonymous || emptyLabel) && !model ? 'anonymous' : model"
       class="min-w-0 flex-1 [&_[data-slot=select-value]]:truncate"
       :options="options"
       :disabled="disabled || loading"

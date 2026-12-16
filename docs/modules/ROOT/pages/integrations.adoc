@@ -180,6 +180,31 @@ resets its health and delivery history.
 * *PostgreSQL*, *MySQL*, and *MariaDB*: run SQL, select rows, insert, or upsert.
   MariaDB uses the MySQL credential type. See <<database-nodes>>.
 * *Redis / Valkey*: get, set, or delete string keys. Set can apply a TTL.
+* *SSH* (`integration.ssh`): choose *SSH (Password)* or *SSH (Private Key)*,
+  enter host, port (default 22), username and password or the complete private
+  key with optional passphrase. Test and independently verify the SHA256 host
+  fingerprint before approving. Testing verifies SSH login; transfers also
+  require SFTP. Granting access to this credential allows arbitrary commands as
+  that account. The separate *SSH Command* node still requires operator approvals
+  and an SFTP credential. Deploy updated workers before enabling the new server.
+** *Jump host* defaults to *Direct connection*. To reach a private target,
+   select a different SSH credential for one bastion. It must allow TCP
+   forwarding to the target host and port. Both SSH logins verify their own
+   host keys. The target hostname is resolved from the bastion. Connection
+   failures never fall back to a direct connection. Credential tests are
+   direct, so enter a verified fingerprint for a private target and test the
+   route by running the node. Upgrade all workers first: older workers ignore
+   the jump host setting.
+** *Execute Command* runs literal shell text once per item. The optional working
+   directory is quoted for a POSIX shell. Inspect `exitCode`, `stdout` and
+   `stderr`, including nonzero exits. Combined output is limited to 256 KiB.
+   Operations time out after 30 seconds per item. Automatic retries are disabled;
+   verify remote state before repeating an interrupted operation.
+** *Download File* takes a full path and adds a binary reference (`id`, `size`,
+   `fileName`) to the input under *File Property* (default `binary`, 64 MiB limit).
+** *Upload File* reads *Input Binary Field* (default `binary`) and writes into
+   *Target Directory*. Both transfers accept a *File Name* override; supply one
+   when the input reference lacks a name. Paths and file names support expressions.
 * *S3 Storage* and *SFTP*: download, upload, or delete. A download returns
   `binary.id` and `binary.size`; the bytes stay in PostgreSQL, in chunks associated
   with the originating run. Use `{{ $json.binary.id }}` when uploading the item

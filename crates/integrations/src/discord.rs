@@ -218,15 +218,8 @@ fn build(cfg: &Value, scope: Option<&Scope<'_>>) -> Result<Request, String> {
                                     && (2..=32).contains(&name.len())
                                     && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
                             });
-                            if !custom
-                                && (emoji.is_ascii()
-                                    || emoji.chars().any(|c| {
-                                        c.is_ascii()
-                                            && !c.is_ascii_digit()
-                                            && !matches!(c, '#' | '*')
-                                    }))
-                            {
-                                return Err("enter Unicode emoji or name:id".into());
+                            if !custom && emojis::get(&emoji).is_none() {
+                                return Err("enter one Unicode emoji or name:id".into());
                             }
                             const SEGMENT: &percent_encoding::AsciiSet =
                                 &percent_encoding::NON_ALPHANUMERIC.remove(b'_');

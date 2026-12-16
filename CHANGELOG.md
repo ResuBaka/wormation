@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
-- Discord v2 now accepts expressions in React with Emoji and validates each rendered emoji before sending the reaction.
+- Discord v2 accepts expressions in React with Emoji and requires one Unicode emoji sequence or a custom `name:id` for both literals and rendered values.
 
 ### Changed
 

@@ -282,6 +282,43 @@ fn reaction_expressions_validate_each_item_before_dispatch() {
 }
 
 #[test]
+fn reactions_require_one_unicode_emoji_sequence() {
+    let mut cfg = json!({
+        "operation":"react", "channelId":"2", "messageId":"3"
+    });
+    let scope = Scope::bare("", &Value::Null);
+    for (emoji, valid) in [
+        ("é", false),
+        ("中文", false),
+        ("👍👍", false),
+        ("👍é", false),
+        ("👩\u{200d}", false),
+        ("🏽", false),
+        ("🇩", false),
+        ("👩🏽‍💻", true),
+        ("👨‍👩‍👧‍👦", true),
+        ("🇩🇪", true),
+        ("1️⃣", true),
+        ("❤️", true),
+    ] {
+        cfg["emoji"] = json!(emoji);
+        let literal = build(&cfg, None);
+        assert_eq!(literal.is_ok(), valid, "literal {emoji:?}");
+
+        cfg["emoji"] = json!("{{ $json.emoji }}");
+        let item = json!({"emoji": emoji});
+        let rendered = build(
+            &cfg,
+            Some(&scope.item(&item, std::slice::from_ref(&item), 0)),
+        );
+        assert_eq!(rendered.is_ok(), valid, "rendered {emoji:?}");
+        if valid {
+            assert_eq!(literal.unwrap().url, rendered.unwrap().url);
+        }
+    }
+}
+
+#[test]
 fn validate_before_dispatch() {
     for cfg in [
         json!({"channelId":1,"content":"test"}),

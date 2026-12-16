@@ -13,6 +13,7 @@ use crate::{
     util::{config, schema},
 };
 
+mod render_markdown;
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +32,7 @@ enum HtmlTransform {
 pub(super) fn register(registry: &mut Registry) {
     registry.register(Arc::new(HtmlTransform::Extract));
     registry.register(Arc::new(HtmlTransform::Markdown));
+    registry.register(Arc::new(render_markdown::MarkdownToHtml));
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]

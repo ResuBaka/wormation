@@ -516,6 +516,8 @@ check the approval on every worker. Match its tenant UUID to the flow's tenant a
 its operation and credential to the node's selections. Imported bundles resolve
 credentials by type and exact name in the target tenant.
 
+anchor:document-markdown[]
+
 == HTML extraction and Markdown
 
 *Extract HTML* takes HTML text (by default, `{{ $json.body }}`) and a CSS selector,
@@ -538,6 +540,22 @@ rendering.
 Each document is limited to 1 MiB and 64 levels of nesting. Extraction accepts up
 to 1,000 matches and 2 MiB of match data per input; conversion accepts up to
 2 MiB of Markdown per input.
+
+Connect xref:nodes:data/html-to-markdown.adoc[HTML to Markdown] directly to
+xref:nodes:data/markdown-to-html.adoc[Markdown to HTML] for a new HTML
+fragment. The round trip preserves common formatting, not the original
+markup or styling. The default `{{ $json.markdown }}` reads a string once;
+enter literal Markdown or `{{ $json.body }}` to use another source.
+`Hello **world**` becomes `<p>Hello <strong>world</strong></p>` with a trailing
+newline in `html`. Empty text returns an empty string.
+
+The renderer supports CommonMark, tables and strikethrough. It escapes
+raw HTML. Relative destinations, fragments and HTTP(S) without credentials
+are allowed. Other destinations, including protocol-relative URLs, keep
+only the label or alt text. No resource is fetched. Each input and fragment
+is limited to 1 MiB, with up to 64 levels and 50,000 structural entries.
+Missing or non-string inputs and document errors follow the item error
+policy. Cancellation and output over 16 MiB stop the node.
 
 == Internal Table
 

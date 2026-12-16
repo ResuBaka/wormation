@@ -14,6 +14,10 @@ Run [50 · Data operations](50-data-operations.json) with no input. The two shop
 
 Import [53 · Persistent cursor and temporary stack](53-variable-and-stack.json) as a new flow. Run twice without input. The first Pop finds JSON null at depth zero; the second recovers `1`. The last node reports `variable.value` of `1` then `2`. Open Flow settings → Variables → Test runs to inspect or delete `cursor`. The stack is private to each run.
 
+## Markdown to HTML
+
+Run [54 · Markdown to HTML](54-markdown-to-html.json) without input. Inspect `render.html` for a News heading, emphasized “today” and the link to `https://example.org/`. To test a different source, connect Start directly to the renderer, enter `{{ $json.body }}` and run with `{"body":"Hello **world**"}`.
+
 ## Database routing
 
 [20 · Read-only fixtures](20-databases-redis-and-s3-read-only-fixtures.json) requires node behavior versions. PostgreSQL Record Exists checks two names against `pg_catalog.pg_namespace`. Known schema receives `pg_catalog` and Missing schema receives the empty name.

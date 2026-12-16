@@ -254,6 +254,11 @@ files in the current run.
 |Generate placeholder text for a document or test.
 |Plain text or Markdown; 1–20 paragraphs per input item; same settings produce the same text.
 
+|*Markdown to HTML* +
+`core.markdownToHtml`
+|Turn Markdown from a file, an AI response or HTML to Markdown into an HTML fragment.
+|Renders CommonMark, tables and strikethrough, escaping raw HTML and filtering links and images.
+
 |*Map Fields* +
 `core.mapFields`
 |Reshape records to match a destination schema.

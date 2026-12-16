@@ -31,6 +31,7 @@ rmcp = { workspace = true, features = ["transport-streamable-http-client-reqwest
 roxmltree.workspace = true
 saphyr-parser.workspace = true
 scraper.workspace = true
+pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

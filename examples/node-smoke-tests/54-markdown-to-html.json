@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "4deb8dc0-bd17-42d2-8b2a-0ef832d813c2",
+    "name": "54 · Markdown to HTML",
+    "credentials": [],
+    "settings": {"tags":["node-smoke-test"]},
+    "definition": {
+      "nodes":[
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"convert","type":"core.htmlToMarkdown","position":{"x":260,"y":0},"config":{"html":"<h1>News</h1><p>Read <em>today</em> at <a href=\"https://example.org/\">our site</a>.</p>"}},
+        {"id":"render","type":"core.markdownToHtml","position":{"x":520,"y":0},"config":{"markdown":"{{ $json.markdown }}"}}
+      ],
+      "edges":[{"from":"start","to":"convert"},{"from":"convert","to":"render"}]
+    }
+  }]
+}

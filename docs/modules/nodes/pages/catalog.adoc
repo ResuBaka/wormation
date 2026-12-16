@@ -32,6 +32,7 @@ Use the browser search to find a display name or kind. Open the category to comp
 * xref:nodes:data/limit.adoc[Limit] (`core.limit`)
 * xref:nodes:data/lorem-ipsum.adoc[Lorem Ipsum] (`core.loremIpsum`)
 * xref:nodes:data/map-fields.adoc[Map Fields] (`core.mapFields`)
+* xref:nodes:data/markdown-to-html.adoc[Markdown to HTML] (`core.markdownToHtml`)
 * xref:nodes:data/math.adoc[Math] (`core.math`)
 * xref:nodes:data/parse-css.adoc[Parse CSS] (`core.parseCss`)
 * xref:nodes:data/parse-document.adoc[Format Parser] (`core.parseDocument`)

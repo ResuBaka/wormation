@@ -10,7 +10,7 @@ Outputs:: `main`
 
 Converts HTML documents or fragments; optionally resolves relative links and images against a source URL.
 
-
+Connect to xref:nodes:data/markdown-to-html.adoc[Markdown to HTML] to render the resulting Markdown.
 
 == Options
 

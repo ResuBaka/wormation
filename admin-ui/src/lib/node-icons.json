@@ -156,6 +156,11 @@
   },
   {
     "category": "Data",
+    "icon": "file-code-2",
+    "kind": "core.markdownToHtml"
+  },
+  {
+    "category": "Data",
     "icon": "sigma",
     "kind": "core.math"
   },

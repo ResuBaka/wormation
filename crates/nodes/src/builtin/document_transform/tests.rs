@@ -2,11 +2,121 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::{Router, response::Html as HttpHtml, routing::get};
 
+use super::render_markdown::{MarkdownToHtml, fragment};
 use super::*;
 use crate::{
     BuiltinOptions,
     builtin::test_support::{ctx, port},
 };
+
+#[tokio::test]
+async fn markdown_typed_input_errors_order_and_cancellation() {
+    let rows = vec![
+        json!({"body":"Hello **world**","other":42}),
+        json!({}),
+        json!({"body":false}),
+        json!({"body":""}),
+        json!({"body":"{{ $json.secret }}","secret":"never"}),
+    ];
+    let config = json!({"markdown":"{{ $json.body }}"});
+    assert!(
+        MarkdownToHtml
+            .execute(ctx(&config, rows.clone()))
+            .await
+            .is_err()
+    );
+    let mut context = ctx(&config, rows);
+    context.collect_item_errors = true;
+    let NodeResult::OutputWithErrors { output, errors } =
+        MarkdownToHtml.execute(context).await.unwrap()
+    else {
+        panic!("expected item errors")
+    };
+    assert_eq!(errors.len(), 2);
+    assert_eq!(
+        output[MAIN],
+        vec![
+            json!({"html":"<p>Hello <strong>world</strong></p>\n"}),
+            json!({"html":""}),
+            json!({"html":"<p>{{ $json.secret }}</p>\n"})
+        ]
+    );
+    let context = ctx(&config, vec![json!({"body":"valid"})]);
+    context.cancellation.cancel();
+    assert!(MarkdownToHtml.execute(context).await.is_err());
+    let config = json!({"markdown":"{{ parseJson($json.body) }}"});
+    let Err(error) = MarkdownToHtml
+        .execute(ctx(&config, vec![json!({"body":"private"})]))
+        .await
+    else {
+        panic!("expected expression failure")
+    };
+    assert!(!error.to_string().contains("private"));
+}
+
+#[test]
+fn markdown_extensions_and_inert_links() {
+    let html=fragment("# Café\n\n- ~~one~~\n- two\n\nx\ny  \nz\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```\n<&\n```\n\n**unfinished").unwrap();
+    for token in [
+        "<h1>Café</h1>",
+        "<ul>",
+        "<del>one</del>",
+        "x\ny<br />\nz",
+        "<table>",
+        "&lt;&amp;",
+        "**unfinished",
+    ] {
+        assert!(html.contains(token), "{html}");
+    }
+    let html=fragment("<script>alert(1)</script>\n\ninline <b>raw</b> [label](javascript&#58;ignored) ![alt](data:text/html,test) [bad](//host/path) [hidden](https://name:password@host/) [ok](https://example.test/) [part](#section) ![pic](../img.png)").unwrap();
+    for token in [
+        "<script>",
+        "<b>",
+        "javascript",
+        "data:",
+        "//host",
+        "password",
+    ] {
+        assert!(!html.contains(token), "{html}");
+    }
+    for token in [
+        "&lt;script",
+        "&lt;b",
+        "label",
+        "alt",
+        "href=\"https://example.test/\"",
+        "href=\"#section\"",
+        "src=\"../img.png\"",
+    ] {
+        assert!(html.contains(token), "{html}");
+    }
+}
+
+#[tokio::test]
+async fn markdown_enforces_document_and_serialized_batch_limits() {
+    let max = parsers::MAX_TEXT_BYTES;
+    assert_eq!(fragment(&" ".repeat(max)).unwrap(), "");
+    assert!(fragment(&" ".repeat(max + 1)).is_err());
+    assert_eq!(fragment(&"a".repeat(max - 8)).unwrap().len(), max);
+    assert!(fragment(&"a".repeat(max - 7)).is_err());
+    assert!(fragment(&"> ".repeat(64)).is_ok());
+    assert_eq!(
+        fragment(&"> ".repeat(65)).unwrap_err(),
+        parsers::DEPTH_ERROR
+    );
+    assert!(fragment(&"---\n".repeat(50_000)).is_ok());
+    assert_eq!(
+        fragment(&"---\n".repeat(50_001)).unwrap_err(),
+        parsers::ENTRY_ERROR
+    );
+    let config = json!({"markdown":"\"".repeat(950_000)});
+    let mut context = ctx(&config, vec![json!({}); 9]);
+    context.collect_item_errors = true;
+    let Err(error) = MarkdownToHtml.execute(context).await else {
+        panic!("expected serialized batch limit")
+    };
+    assert!(error.to_string().contains("16 MiB"));
+}
 
 #[tokio::test]
 async fn newsletter_fixture_extracts_text_markup_links_and_markdown() {

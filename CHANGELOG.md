@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Render Markdown as HTML fragments with tables, strikethrough, escaped raw HTML and filtered links.
 - Chain up to eight expressions on each Map Fields v2 connection, preview the typed result and reorder steps before conversion.
 - Remember non-secret flow and tenant values across runs with Variable, and carry temporary JSON across steps with Stack. Manage test and live values separately.
 - Route original items by Record Exists with database node behavior v2 on PostgreSQL, MySQL and MariaDB.

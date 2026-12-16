@@ -161,6 +161,14 @@ export default {
       ],
     },
     {
+      title: 'Render Markdown as HTML',
+      steps: [
+        'Connect HTML to Markdown directly to Markdown to HTML, or choose Markdown to HTML under Data. Leave {{ $json.markdown }} for the default field, enter {{ $json.body }} for another string, or type Markdown directly.',
+        'Run the node and inspect html for a fragment without styles or a document wrapper. Tables and strikethrough are supported. The conversion does not restore original HTML exactly.',
+        'Raw HTML is escaped. Links and images accept relative paths, fragments and HTTP(S) without credentials. Blocked destinations keep their labels. Each input and fragment can contain up to 1 MiB.',
+      ],
+    },
+    {
       title: 'Map records between tables',
       id: 'map-fields',
       steps: [

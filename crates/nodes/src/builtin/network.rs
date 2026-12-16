@@ -190,7 +190,13 @@ impl<'a> Check<'a> {
     }
 }
 
+#[cfg(test)]
+type TestConnect =
+    fn(SocketAddr) -> futures_util::future::BoxFuture<'static, std::io::Result<TcpStream>>;
+
 pub(super) struct Diagnostics {
+    #[cfg(test)]
+    connect_override: Option<TestConnect>,
     policy: NetworkPolicy,
     restrict: bool,
     roots: tokio::sync::OnceCell<Arc<rustls::ClientConfig>>,
@@ -209,6 +215,8 @@ impl Diagnostics {
     }
     pub(super) fn new(options: &BuiltinOptions) -> Self {
         Self {
+            #[cfg(test)]
+            connect_override: None,
             policy: options.network.clone(),
             restrict: options.http.deny_private_networks,
             roots: Default::default(),
@@ -230,6 +238,14 @@ impl Diagnostics {
         }
         Ok(first)
     }
+    async fn connect(&self, addr: SocketAddr) -> std::io::Result<TcpStream> {
+        #[cfg(test)]
+        if let Some(connect) = self.connect_override {
+            return connect(addr).await;
+        }
+        TcpStream::connect(addr).await
+    }
+
     async fn observe(&self, c: &Check<'_>, g: &Grant) -> Observation {
         if c.op == Operation::Dns {
             return dns::lookup(
@@ -253,12 +269,15 @@ impl Diagnostics {
         if c.op == Operation::Ping {
             return ping::echo(c, addr).await;
         }
-        let stream = match TcpStream::connect(addr).await {
+        let stream = match self.connect(addr).await {
             Ok(stream) => stream,
-            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
-                return c.negative("refused");
+            Err(error) => {
+                return c.negative(match error.kind() {
+                    std::io::ErrorKind::ConnectionRefused => "refused",
+                    std::io::ErrorKind::TimedOut => "timeout",
+                    _ => "unreachable",
+                });
             }
-            Err(_) => return c.negative("unreachable"),
         };
         if c.op == Operation::Tcp {
             return Ok(("success", json!({"open":true})));

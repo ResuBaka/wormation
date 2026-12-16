@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- Network Diagnostics now reports TCP socket timeouts as `timeout` rather than `unreachable`, with `open: null`.
 - Discord v2 accepts expressions in React with Emoji and requires one Unicode emoji sequence or a custom `name:id` for both literals and rendered values.
 
 ### Changed

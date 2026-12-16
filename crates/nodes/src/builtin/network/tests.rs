@@ -66,10 +66,7 @@ async fn preflight_policy_and_order() {
         MAIN,
     );
     assert_eq!(closed[0]["network"]["details"]["open"], false);
-    assert_eq!(
-        Check::parse(&cfg).unwrap().negative("timeout").unwrap().1["open"],
-        Value::Null
-    );
+    assert_eq!(closed[0]["network"]["status"], "refused");
     n.restrict = true;
     assert!(n.execute(ctx(&cfg, vec![allowed])).await.is_err());
     assert!(
@@ -83,6 +80,33 @@ async fn preflight_policy_and_order() {
         )
         .is_err()
     );
+}
+
+#[tokio::test]
+async fn tcp_socket_timeout_is_not_unreachable() {
+    let mut n = node(json!({"targets":[{"host":"127.0.0.1","operation":"tcp","port":443}]}));
+    n.connect_override = Some(|addr| {
+        assert_eq!(addr, SocketAddr::from(([127, 0, 0, 1], 443)));
+        Box::pin(async { Err(std::io::ErrorKind::TimedOut.into()) })
+    });
+    let cfg = json!({"operation":"tcp","target":"127.0.0.1","port":443});
+    let output = port(n.execute(ctx(&cfg, vec![json!({})])).await.unwrap(), MAIN);
+    assert_eq!(output[0]["network"]["status"], "timeout");
+    assert_eq!(output[0]["network"]["ok"], false);
+    assert_eq!(output[0]["network"]["details"], json!({"open":null}));
+}
+
+#[tokio::test(start_paused = true)]
+async fn tcp_deadline_expires_during_connect() {
+    let mut n = node(json!({"targets":[{"host":"127.0.0.1","operation":"tcp","port":443}]}));
+    n.connect_override = Some(|_| Box::pin(std::future::pending()));
+    let cfg = json!({"operation":"tcp","target":"127.0.0.1","port":443,"timeout":2});
+    let output = port(n.execute(ctx(&cfg, vec![json!({})])).await.unwrap(), MAIN);
+    let result = &output[0]["network"];
+    assert_eq!(result["status"], "timeout");
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["details"], json!({"open":null}));
+    assert!(result["durationMs"].as_u64().unwrap() >= 2000);
 }
 
 #[tokio::test]

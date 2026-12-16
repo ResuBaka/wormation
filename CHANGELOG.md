@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-16
+
 ### Added
 
 - The Team audit log and JSON export show the access channel for each new event.
@@ -14,29 +16,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Execute an unsaved SQL statement with one JSON test input and inspect paged results in a resizable pane inside the full-screen editor.
 - Marketplace results and Versions show the source forge and mark official Wormation repositories on GitHub and Codeberg.
 - New GitHub Releases include version-pinned production Compose downloads and migration guidance after all three images are verified.
-
-### Changed
-
-- Network Diagnostics now allows public checks when `WORMATION_NETWORK_POLICY` is unset or blank. DNS defaults to Cloudflare (1.1.1.1), and RDAP uses IANA's registry directory. Existing JSON allowlists stay strict. Set `{"mode":"disabled"}` to deny all checks.
-- Release builds generate architecture-specific license notices and verify the downloads and all three images before publication.
-- The full-screen SQL editor opens the working schema on desktop, remembers open branches and lets you refresh metadata or drag quoted names into a statement.
-
-### Fixed
-
-- The quick menu waits for the initial page to load so opening it after a refresh no longer loses the search.
-
-## [0.26.0] - 2026-12-16
-
-### Added
-
-- Check approved services from workers with Network Diagnostics: DNS, ICMP, RDAP, TLS expiry and TCP availability.
+- Check DNS, ICMP, domain registration (RDAP), TLS expiry and TCP availability from workers with Network Diagnostics. An unset or blank `WORMATION_NETWORK_POLICY` permits public checks, using Cloudflare (1.1.1.1) for DNS and IANA's registry directory for RDAP. Set a JSON allowlist to restrict targets or `{"mode":"disabled"}` to deny all checks.
 - Discord v2 manages channels, messages and members and can suspend a run for a signed choice or text response.
 - Create and update WordPress posts, pages and users, browse categories and tags, and read multiple pages in one operation.
 - Render Markdown as HTML fragments with tables, strikethrough, escaped raw HTML and filtered links.
 - Chain up to eight expressions on each Map Fields v2 connection, preview the typed result and reorder steps before conversion.
 - Remember non-secret flow and tenant values across runs with Variable, and carry temporary JSON across steps with Stack. Manage test and live values separately.
 - PostgreSQL, MySQL and MariaDB nodes v2 can route original items based on whether a matching record exists, count, update or delete matching rows, and call functions or procedures with ordered parameters.
-- Write SQL with PostgreSQL, MySQL and MariaDB highlighting, completion and a full-screen schema browser.
+- Write SQL with PostgreSQL, MySQL and MariaDB highlighting and completion. The full-screen schema browser opens at the working schema on desktop, remembers open branches and lets you refresh metadata or drag quoted names into a statement.
 - Explore GraphQL schemas, complete queries with field suggestions and run queries or mutations without running the rest of the flow. MCP clients can load schemas with `begin_graphql_schema` and `get_graphql_schema`.
 - Expand Map Fields, JavaScript and raw node JSON into a full-screen editor with a separate draft.
 - Filter, If and Switch now support typed comparisons, date and array operations, and optional per-rule type conversion.
@@ -45,17 +32,17 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 
 - Plugin removal now lists blocking accounts and compatible versions, with links to review usage and grant reuse before rechecking.
+- The flow editor opens at the leftmost trigger, leaving room for downstream steps. Icons distinguish the tabs in the node panel.
+- The MCP authorization page now shows the tenant, redirect URL and a plain-language description of each requested permission in a centered layout with light and dark modes.
+- Release builds generate architecture-specific license notices and verify the downloads and all three images before publication.
 - The documentation now groups installation, development, architecture, plugins, nodes, AI, use cases and tutorials by task. Existing page bookmarks still work.
 
 ### Fixed
 
+- The quick menu waits for the initial page to load so opening it after a refresh no longer loses the search.
 - Discord v2 accepts expressions in React with Emoji and requires one Unicode emoji sequence or a custom `name:id` for both literals and rendered values.
 - Discord v2 rejects message responses with missing or non-string content or an incorrect channel. Empty message text remains valid.
 - Network Diagnostics now reports TCP socket timeouts as `timeout` rather than `unreachable`, with `open: null`.
-
-### Changed
-
-- The MCP authorization page now shows the tenant, redirect URL and a plain-language description of each requested permission in a centered layout with light and dark modes.
 
 ## [0.25.0] - 2026-12-16
 

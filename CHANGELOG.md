@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 
 - Marketplace results and Versions show the source forge and mark official Wormation repositories on GitHub and Codeberg.
+- New GitHub Releases include version-pinned production Compose downloads and migration guidance after all three images are verified.
 
 ### Changed
 

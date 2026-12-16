@@ -1,6 +1,11 @@
 = Deployment and scaling
 :page-aliases: ROOT:deployment.adoc
 
+Download `compose.production.yml` from the exact version on https://github.com/wormation/wormation/releases[GitHub Releases].
+Read its *Migration* notes and use the matching environment template before starting the stack.
+The download pins all three Wormation images and leaves environment variables unexpanded.
+For older versions without an asset, follow the version-specific xref:setup:install-docker.adoc[Docker guide].
+
 For a small installation, `wormation-server all` runs the API, scheduler and worker
 in one process. It accepts the usual server and worker environment variables. Leave out
 `all` to run the API separately, and start as many `wormation-worker` processes as needed.

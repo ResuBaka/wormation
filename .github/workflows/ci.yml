@@ -245,6 +245,9 @@ jobs:
           node scripts/licenses/generate.mjs --check --target arm64
           node --test scripts/licenses/model.test.mjs
 
+      - name: Verify release inventory and Compose rendering
+        run: python3 -m unittest discover -s docker -p test_releases.py
+
   docs:
     name: Docs (Antora, all versions)
     runs-on: ubuntu-latest

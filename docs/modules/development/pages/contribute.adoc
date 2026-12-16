@@ -51,3 +51,24 @@ Fetch all tags (`git fetch --tags`), run `just docs` and inspect `next`.
 Run `just docs-ci` to check the published layout, old bookmarks and attachment
 copies. The latest patch tag per minor supplies its own pages and fixtures.
 Promote with a normal stable release tag, then check `latest` and one earlier minor.
+
+== Server GitHub Releases
+
+The tag workflow verifies all three remote image digests before its release job can run.
+Retry a failed release job with *Re-run failed jobs*; do not move the tag or republish images.
+From a full checkout with `origin` pointing to Wormation, authenticate `gh` and Docker for GHCR and run:
+
+[source,shell]
+----
+git fetch --tags origin
+python3 -m unittest discover -s docker -p test_releases.py
+python3 docker/releases.py
+----
+
+Review the read-only inventory, rendered notes, migration range and exact image digests.
+For ambiguous changes, record reviewed prerequisites, breaking changes and manual steps (or explicitly none) in `docker/migrations/<tag>.md`.
+Run `python3 docker/releases.py --apply` to create eligible missing releases oldest first, then repeat the inventory and check `gh api repos/wormation/wormation/releases/latest --jq .tag_name`.
+For one tag use `--tag vX.Y.Z --commit <full-commit>` as well.
+Existing releases and drafts are skipped. Inspect incomplete drafts manually.
+Resolve blocked historical assets against verified originals; never guess a tag, copy another release's Compose file or rebuild historical images.
+Only the highest non-yanked stable version is eligible for Latest.

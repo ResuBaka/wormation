@@ -767,9 +767,12 @@ fn guarded_writes_and_routine_modes() {
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL and the full 30-second operation deadline"]
 async fn live_routine_deadline_and_redaction() {
+    let Ok(port) = std::env::var("WORMATION_TEST_DATABASE_POSTGRES_PORT") else {
+        return;
+    };
     let f = TestCredential {
         db: Database::Postgres,
-        port: std::env::var("WORMATION_TEST_DATABASE_POSTGRES_PORT").unwrap(),
+        port,
     };
     let name = format!("timeout_{}", Uuid::new_v4().simple());
     f.sql("execute",&format!("CREATE FUNCTION {name}(x bigint) RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN IF x=0 THEN RAISE EXCEPTION 'wormation-test'; END IF; PERFORM pg_sleep(40); RETURN x; END $$")).await;

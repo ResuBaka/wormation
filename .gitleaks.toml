@@ -37,6 +37,8 @@ commits = [
   "f448932574cc925b71498a8eed80165849e4ddea",
   "f6215945531cec5d6eea6f7ec0cd204d8fa5125b",
   "f6f9492b129f4c09b94aeecfe4e19817941c5812",
+  "81f53d6ae9815841f9d5bcdf4332e774fd3c2b8d",
+  "c5bc2b5b43dbc8e113126728641433bdfa505606",
 ]
 paths = ['''^examples/node-smoke-tests/(fixtures/)?[0-9][0-9]-[^/]+\.json$''']
 regexTarget = "line"

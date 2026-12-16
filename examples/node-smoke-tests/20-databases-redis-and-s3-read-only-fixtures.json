@@ -25,6 +25,10 @@
       ],
       "definition": {
         "edges": [
+          {"from":"start","to":"names"},
+          {"from":"names","to":"probe"},
+          {"from":"probe","from_port":"true","to":"known"},
+          {"from":"probe","from_port":"false","to":"missing"},
           {
             "from": "start",
             "to": "postgres"
@@ -51,6 +55,16 @@
           }
         ],
         "nodes": [
+          {
+            "id":"names","type":"integration.postgres","position":{"x":310,"y":-230},
+            "config":{"credential":"rustmation:credential:2","operation":"query","sqlVersion":1,"sql":"SELECT 'pg_catalog' AS schema_name UNION ALL SELECT ''"}
+          },
+          {
+            "id":"probe","type":"integration.postgres","behaviorVersion":2,"position":{"x":620,"y":-230},
+            "config":{"credential":"rustmation:credential:2","operation":"exists","namespace":"pg_catalog","relation":"pg_namespace","filters":[{"column":"nspname","operator":"eq","value":"{{ $json.schema_name }}"}]}
+          },
+          {"id":"known","type":"core.noop","name":"Known schema","config":{},"position":{"x":920,"y":-310}},
+          {"id":"missing","type":"core.noop","name":"Missing schema","config":{},"position":{"x":920,"y":-150}},
           {
             "config": {
               "text": "Run with no input. SQL runs only SELECT 42 AS fixture_value on disposable PostgreSQL, MySQL and MariaDB instances. Redis reads the fixture key; S3 downloads a mock object, then UTF-8 Text File should read Hello, fixture! Local fixtures: ports 18471–18474 and 18478."
@@ -171,6 +185,6 @@
       }
     }
   ],
-  "format": 1,
+  "format": 3,
   "variables": {}
 }

@@ -6,6 +6,10 @@ Import these flow bundles using **Flows → Import JSON** or **Environments → 
 
 Run [50 · Data operations](50-data-operations.json) with no input. The two shops produce totals of 8 and 12. Expect one `east` group with median 10 and population standard deviation 2.
 
+## Database routing
+
+[20 · Read-only fixtures](20-databases-redis-and-s3-read-only-fixtures.json) requires node behavior versions. PostgreSQL Record Exists checks two names against `pg_catalog.pg_namespace`. Known schema receives `pg_catalog` and Missing schema receives the empty name.
+
 Run [51 · Nested loops and node groups](51-inline-loops-and-groups.json) with no input. The visual group prepares five orders. The outer loop runs two batches concurrently, then one final batch. The inner loop returns one order at a time. Expect five ordered rows in `done.items`.
 
 Run [49 · Map Fields](49-map-fields.json) with no input. Expect one item with `customerId` `"007"`, `email` `"a@b.test"` and `full_name` `"Ada L."`. The `legacy_note` field is omitted.

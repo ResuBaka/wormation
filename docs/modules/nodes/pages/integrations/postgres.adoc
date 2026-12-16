@@ -6,7 +6,7 @@
 Availability:: Built-in
 Credentials:: `credential` (required): postgres
 Inputs:: `main`
-Outputs:: Configuration-dependent. Select Rows with pagination adds a `page` output. See xref:nodes:integrations.adoc#database-nodes[database settings].
+Outputs:: Configuration-dependent. Select Rows with pagination adds a `page` output. Version 2 also supports Record Exists with `true` and `false` outputs. See xref:nodes:integrations.adoc#database-nodes[database settings].
 
 Parameterized SQL, filtered and paginated row selection, inserts, and upserts with configured conflict columns.
 
@@ -39,8 +39,8 @@ local resources and select credentials in the editor before running.
 {
   "credential": "rustmation:credential:2",
   "operation": "query",
-  "sql": "SELECT 42 AS fixture_value",
-  "sqlVersion": 1
+  "sqlVersion": 1,
+  "sql": "SELECT 'pg_catalog' AS schema_name UNION ALL SELECT ''"
 }
 ----
 

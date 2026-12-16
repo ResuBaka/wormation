@@ -34,7 +34,7 @@ details = {
     'trigger.webhook': 'Use a single-use test listener before publishing. See xref:nodes:triggers.adoc#_webhook[authentication and response limits] and xref:tutorials:echo.adoc[].',
 }
 for db in ('postgres', 'mariadb', 'mysql'):
-    details['integration.' + db] = 'Select Rows with pagination adds a `page` output. See xref:nodes:integrations.adoc#database-nodes[database settings].'
+    details['integration.' + db] = 'Select Rows with pagination adds a `page` output. Version 2 also supports Record Exists with `true` and `false` outputs. See xref:nodes:integrations.adoc#database-nodes[database settings].'
 
 
 def emit(name, content):

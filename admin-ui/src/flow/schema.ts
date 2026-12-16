@@ -153,7 +153,8 @@ export function outputPorts(type: NodeType | undefined, config: Config, settings
     if (type?.type === 'ai.classify') {
       ports = [...(cfg.categories ?? []).map((_, i) => String(i)), 'other']
     } else if (isDatabaseNode(type?.type)) {
-      ports = config.operation === 'select' && config.pagination === true ? [MAIN, 'page'] : [MAIN]
+      if (config.operation === 'exists' && type.behaviorVersion === 2) ports = ['true', 'false']
+      else ports = config.operation === 'select' && config.pagination === true ? [MAIN, 'page'] : [MAIN]
     } else {
       ports = (cfg.rules ?? []).map((_, i) => String(i))
       if (cfg.fallback) ports.push('fallback')

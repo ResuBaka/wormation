@@ -61,7 +61,16 @@ function moveSort(index: number, direction: number) {
 
 <template>
   <div class="grid gap-3">
-    <fieldset class="grid gap-1">
+    <p
+      v-if="config.operation === 'exists'"
+      class="text-sm"
+    >
+      Route each original item to true or false. Without conditions, check whether the table has any rows.
+    </p>
+    <fieldset
+      v-else
+      class="grid gap-1"
+    >
       <legend class="mb-1 text-sm font-medium">
         Columns
       </legend>
@@ -133,179 +142,181 @@ function moveSort(index: number, direction: number) {
       @binding="(field, value) => emit('binding', field, value)"
     />
 
-    <fieldset class="grid gap-2">
-      <legend class="mb-1 text-sm font-medium">
-        Sort order
-      </legend>
-      <ExpressionModeField
-        :node-id="nodeId"
-        :run-id="runId"
-        :input-id="`${nodeId}-database-sort`"
-        label="Sort order"
-        runtime-type="array"
-        :model-value="sort"
-        :binding="parameterExpression(config, 'sort')"
-        :readonly="readonly"
-        @update:binding="emit('binding', 'sort', $event)"
-      >
-        <div class="grid gap-2">
-          <div
-            v-for="(entry, i) in sort"
-            :key="i"
-            class="grid gap-1 rounded-md border p-2"
-          >
-            <DatabaseCatalogPicker
-              label="Sort column"
-              :model-value="entry.column"
-              :credential="browse"
-              :namespace="namespace"
-              :relation="relation"
-              :readonly="readonly"
-              @update:model-value="changeRow('sort', sort, i, { ...entry, column: $event ?? '' })"
-            />
-            <div class="flex items-center gap-1">
-              <SimpleSelect
-                aria-label="Sort direction"
-                :model-value="entry.direction"
-                :options="directions"
-                @update:model-value="changeRow('sort', sort, i, { ...entry, direction: $event ?? 'asc' })"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Move sort column up"
-                :disabled="i === 0"
-                @click="moveSort(i, -1)"
-              >
-                <ArrowUp />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Move sort column down"
-                :disabled="i === sort.length - 1"
-                @click="moveSort(i, 1)"
-              >
-                <ArrowDown />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Remove sort column"
-                @click="removeRow('sort', sort, i)"
-              >
-                <X />
-              </Button>
-            </div>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="justify-self-start"
-            @click="emit('change', { sort: [...sort, { column: '', direction: 'asc' }] })"
-          >
-            <Plus /> Add sort column
-          </Button>
-        </div>
-      </ExpressionModeField>
-    </fieldset>
-
-    <div class="grid gap-1">
-      <label
-        :for="`${nodeId}-database-limit`"
-        class="text-sm font-medium"
-      >Row limit</label>
-      <ExpressionModeField
-        :node-id="nodeId"
-        :run-id="runId"
-        :input-id="`${nodeId}-database-limit`"
-        label="Row limit"
-        runtime-type="number"
-        :model-value="typeof config.limit === 'number' ? config.limit : 100"
-        :binding="parameterExpression(config, 'limit')"
-        :readonly="readonly"
-        @update:binding="emit('binding', 'limit', $event)"
-      >
-        <Input
-          :id="`${nodeId}-database-limit`"
-          type="number"
-          min="1"
-          max="1000"
-          :model-value="typeof config.limit === 'number' ? config.limit : 100"
-          class="h-8"
-          @update:model-value="emit('change', { limit: $event === '' ? undefined : Number($event) })"
-        />
-      </ExpressionModeField>
-    </div>
-    <label class="flex items-center gap-2 text-sm">
-      <Switch
-        :model-value="config.pagination === true"
-        @update:model-value="emit('change', { pagination: $event })"
-      />
-      Paginate results
-    </label>
-    <template v-if="config.pagination === true">
-      <div class="grid gap-1">
-        <label
-          :for="`${nodeId}-database-offset`"
-          class="text-sm font-medium"
-        >Offset</label>
+    <template v-if="config.operation === 'select'">
+      <fieldset class="grid gap-2">
+        <legend class="mb-1 text-sm font-medium">
+          Sort order
+        </legend>
         <ExpressionModeField
-          v-if="!readonly"
           :node-id="nodeId"
           :run-id="runId"
-          :input-id="`${nodeId}-database-offset`"
-          :model-value="offset"
-          label="Offset"
-          @update:model-value="emit('change', { offset: $event })"
+          :input-id="`${nodeId}-database-sort`"
+          label="Sort order"
+          runtime-type="array"
+          :model-value="sort"
+          :binding="parameterExpression(config, 'sort')"
+          :readonly="readonly"
+          @update:binding="emit('binding', 'sort', $event)"
         >
-          <template #default="{ value, update }">
+          <div class="grid gap-2">
+            <div
+              v-for="(entry, i) in sort"
+              :key="i"
+              class="grid gap-1 rounded-md border p-2"
+            >
+              <DatabaseCatalogPicker
+                label="Sort column"
+                :model-value="entry.column"
+                :credential="browse"
+                :namespace="namespace"
+                :relation="relation"
+                :readonly="readonly"
+                @update:model-value="changeRow('sort', sort, i, { ...entry, column: $event ?? '' })"
+              />
+              <div class="flex items-center gap-1">
+                <SimpleSelect
+                  aria-label="Sort direction"
+                  :model-value="entry.direction"
+                  :options="directions"
+                  @update:model-value="changeRow('sort', sort, i, { ...entry, direction: $event ?? 'asc' })"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Move sort column up"
+                  :disabled="i === 0"
+                  @click="moveSort(i, -1)"
+                >
+                  <ArrowUp />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Move sort column down"
+                  :disabled="i === sort.length - 1"
+                  @click="moveSort(i, 1)"
+                >
+                  <ArrowDown />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Remove sort column"
+                  @click="removeRow('sort', sort, i)"
+                >
+                  <X />
+                </Button>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="justify-self-start"
+              @click="emit('change', { sort: [...sort, { column: '', direction: 'asc' }] })"
+            >
+              <Plus /> Add sort column
+            </Button>
+          </div>
+        </ExpressionModeField>
+      </fieldset>
+
+      <div class="grid gap-1">
+        <label
+          :for="`${nodeId}-database-limit`"
+          class="text-sm font-medium"
+        >Row limit</label>
+        <ExpressionModeField
+          :node-id="nodeId"
+          :run-id="runId"
+          :input-id="`${nodeId}-database-limit`"
+          label="Row limit"
+          runtime-type="number"
+          :model-value="typeof config.limit === 'number' ? config.limit : 100"
+          :binding="parameterExpression(config, 'limit')"
+          :readonly="readonly"
+          @update:binding="emit('binding', 'limit', $event)"
+        >
+          <Input
+            :id="`${nodeId}-database-limit`"
+            type="number"
+            min="1"
+            max="1000"
+            :model-value="typeof config.limit === 'number' ? config.limit : 100"
+            class="h-8"
+            @update:model-value="emit('change', { limit: $event === '' ? undefined : Number($event) })"
+          />
+        </ExpressionModeField>
+      </div>
+      <label class="flex items-center gap-2 text-sm">
+        <Switch
+          :model-value="config.pagination === true"
+          @update:model-value="emit('change', { pagination: $event })"
+        />
+        Paginate results
+      </label>
+      <template v-if="config.pagination === true">
+        <div class="grid gap-1">
+          <label
+            :for="`${nodeId}-database-offset`"
+            class="text-sm font-medium"
+          >Offset</label>
+          <ExpressionModeField
+            v-if="!readonly"
+            :node-id="nodeId"
+            :run-id="runId"
+            :input-id="`${nodeId}-database-offset`"
+            :model-value="offset"
+            label="Offset"
+            @update:model-value="emit('change', { offset: $event })"
+          >
+            <template #default="{ value, update }">
+              <Input
+                :id="`${nodeId}-database-offset`"
+                :model-value="typeof value === 'string' ? value : ''"
+                placeholder="0"
+                class="h-8"
+                @update:model-value="update"
+              />
+            </template>
+          </ExpressionModeField>
+          <template v-else>
             <Input
               :id="`${nodeId}-database-offset`"
-              :model-value="typeof value === 'string' ? value : ''"
-              placeholder="0"
+              :model-value="offset"
               class="h-8"
-              @update:model-value="update"
+              readonly
             />
           </template>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          The primary key is added to the sort for stable pages. For a table or view without a primary key, use a unique sort.
+        </p>
+        <ExpressionModeField
+          v-if="sort.length || parameterExpression(config, 'sort') !== undefined"
+          :node-id="nodeId"
+          :run-id="runId"
+          :input-id="`${nodeId}-database-unique-sort`"
+          label="Unique sort"
+          runtime-type="boolean"
+          :model-value="config.uniqueSort === true"
+          :binding="parameterExpression(config, 'uniqueSort')"
+          :readonly="readonly"
+          @update:binding="emit('binding', 'uniqueSort', $event)"
+        >
+          <label class="flex items-center gap-2 text-sm">
+            <Switch
+              :id="`${nodeId}-database-unique-sort`"
+              :model-value="config.uniqueSort === true"
+              @update:model-value="emit('change', { uniqueSort: $event })"
+            />
+            The sort columns uniquely identify each row
+          </label>
         </ExpressionModeField>
-        <template v-else>
-          <Input
-            :id="`${nodeId}-database-offset`"
-            :model-value="offset"
-            class="h-8"
-            readonly
-          />
-        </template>
-      </div>
-      <p class="text-xs text-muted-foreground">
-        The primary key is added to the sort for stable pages. For a table or view without a primary key, use a unique sort.
-      </p>
-      <ExpressionModeField
-        v-if="sort.length || parameterExpression(config, 'sort') !== undefined"
-        :node-id="nodeId"
-        :run-id="runId"
-        :input-id="`${nodeId}-database-unique-sort`"
-        label="Unique sort"
-        runtime-type="boolean"
-        :model-value="config.uniqueSort === true"
-        :binding="parameterExpression(config, 'uniqueSort')"
-        :readonly="readonly"
-        @update:binding="emit('binding', 'uniqueSort', $event)"
-      >
-        <label class="flex items-center gap-2 text-sm">
-          <Switch
-            :id="`${nodeId}-database-unique-sort`"
-            :model-value="config.uniqueSort === true"
-            @update:model-value="emit('change', { uniqueSort: $event })"
-          />
-          The sort columns uniquely identify each row
-        </label>
-      </ExpressionModeField>
+      </template>
     </template>
   </div>
 </template>

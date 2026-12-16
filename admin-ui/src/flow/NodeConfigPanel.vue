@@ -110,7 +110,7 @@ const dialect = computed(() => {
 const clearedColumns = { columns: undefined, filters: undefined, sort: undefined, uniqueSort: undefined, offset: undefined }
 const relationParameter = computed(() => {
   const config = props.config
-  if (stringValue('operation') === 'select' || parameterExpression(config, 'relation') !== undefined) return 'relation'
+  if (!legacyWrite.value || parameterExpression(config, 'relation') !== undefined) return 'relation'
   if (parameterExpression(config, 'table') !== undefined) return 'table'
   return !stringValue('namespace') && !stringValue('relation')
     && parameterExpression(config, 'namespace') === undefined && typeof config.table === 'string'
@@ -130,8 +130,9 @@ function setCredential(name: string, credential?: Credential) {
   }
 }
 
+const legacyWrite = computed(() => ['insert', 'upsert'].includes(stringValue('operation') ?? ''))
 function setRelation(relation: string | undefined, fromPicker: boolean) {
-  const useLegacy = !fromPicker && stringValue('operation') !== 'select' && !stringValue('namespace') && typeof props.config.table === 'string'
+  const useLegacy = !fromPicker && legacyWrite.value && !stringValue('namespace') && typeof props.config.table === 'string'
   change({ ...clearedColumns, table: useLegacy ? relation : undefined, relation: useLegacy ? undefined : relation })
 }
 

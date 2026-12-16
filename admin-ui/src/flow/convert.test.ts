@@ -136,5 +136,9 @@ describe('node schema helpers', () => {
     expect(visible({ operation: 'select', sqlVersion: 1 })).toEqual(['operation'])
     expect(outputPorts(database, { operation: 'select', pagination: true })).toEqual(['main', 'page'])
     expect(outputPorts(database, { operation: 'query', pagination: true })).toEqual(['main'])
+    expect(outputPorts(database, { operation: 'exists' })).toEqual(['main'])
+    database.behaviorVersion = 2
+    expect(outputPorts(database, { operation: 'exists', pagination: true })).toEqual(['true', 'false'])
+    expect(outputPorts(database, { operation: 'select', pagination: true })).toEqual(['main', 'page'])
   })
 })

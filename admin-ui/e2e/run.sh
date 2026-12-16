@@ -31,6 +31,10 @@ until docker exec "$postgres" pg_isready -h 127.0.0.1 -U wormation -d wormation 
   sleep 1
 done
 address="$(docker port "$postgres" 5432/tcp)"
+if [[ ${E2E_VERSIONED:-} == 1 ]]; then
+  DATABASE_URL="postgres://wormation:wormation@$address/wormation" "$server" node-versions
+  docker exec "$postgres" psql -v ON_ERROR_STOP=1 -U wormation -c 'SELECT activate_node_behavior_versions()'
+fi
 
 E2E_DATABASE_URL="postgres://wormation:wormation@$address/wormation" \
   E2E_RUNTIME="$runtime" E2E_SERVER="$server" \

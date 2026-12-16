@@ -18,6 +18,7 @@ use wormation_nodes::{
 };
 
 mod catalog;
+mod extended;
 mod select;
 pub use catalog::browse;
 #[cfg(test)]
@@ -142,9 +143,12 @@ impl Database {
 }
 
 pub fn register(registry: &mut Registry) {
-    registry.register(Arc::new(Database::Postgres));
-    registry.register(Arc::new(Database::Mysql));
-    registry.register(Arc::new(Database::Mariadb));
+    for db in [Database::Postgres, Database::Mysql, Database::Mariadb] {
+        registry.register(Arc::new(db));
+        registry
+            .register_version(2, Arc::new(extended::Extended(db)))
+            .expect("unique database behavior");
+    }
 }
 
 pub async fn test(credential: &Resolved) -> Result<(), String> {
@@ -196,6 +200,15 @@ impl DbTransaction<'_> {
         fields(otel.kind = "client", db.system.name = if matches!(self, Self::Postgres(_)) { "postgresql" } else { "mysql" },
             db.operation.name = if statement.rows { "query" } else { "execute" }))]
     async fn run(&mut self, statement: &Statement, output: &mut Output) -> Result<bool, String> {
+        self.invoke(statement, output, Response::Normal).await
+    }
+
+    async fn invoke(
+        &mut self,
+        statement: &Statement,
+        output: &mut Output,
+        response: Response,
+    ) -> Result<bool, String> {
         match self {
             Self::Postgres(tx) => {
                 let sql = if statement.legacy_pg_rows {
@@ -221,6 +234,13 @@ impl DbTransaction<'_> {
                         Value::Null => query.bind(PgNull),
                         value => query.bind(Json(value)),
                     };
+                }
+                if matches!(response, Response::Probe) {
+                    return Ok(query
+                        .fetch_optional(&mut **tx)
+                        .await
+                        .map_err(db_error)?
+                        .is_some());
                 }
                 if statement.rows {
                     let mut rows = query.fetch(&mut **tx);
@@ -252,6 +272,13 @@ impl DbTransaction<'_> {
                         Value::Null => query.bind(Option::<String>::None),
                         value => query.bind(Json(value)),
                     };
+                }
+                if matches!(response, Response::Probe) {
+                    return Ok(query
+                        .fetch_optional(&mut **tx)
+                        .await
+                        .map_err(db_error)?
+                        .is_some());
                 }
                 if statement.rows {
                     let mut rows = query.fetch(&mut **tx);
@@ -430,20 +457,30 @@ struct Output {
 
 impl Output {
     fn push(&mut self, value: Value) -> Result<(), String> {
+        self.account(&value, self.rows.len())?;
+        self.rows.push(value);
+        Ok(())
+    }
+
+    fn account(&mut self, value: &Value, index: usize) -> Result<(), String> {
         self.bytes = self.bytes.saturating_add(
             serde_json::to_vec(&value)
                 .map_err(|error| error.to_string())?
                 .len()
                 + 1,
         );
-        if self.rows.len() == MAX_ROWS || self.bytes > MAX_BYTES {
+        if index >= MAX_ROWS || self.bytes > MAX_BYTES {
             return Err(
                 "database result exceeds 10,000 rows or 8 MiB; page results in the query".into(),
             );
         }
-        self.rows.push(value);
         Ok(())
     }
+}
+
+enum Response {
+    Normal,
+    Probe,
 }
 
 struct Statement {

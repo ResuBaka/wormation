@@ -239,6 +239,36 @@ pub(super) struct Selection {
 }
 
 impl Selection {
+    /// Predicate-only operations must not validate or use hidden projection and paging fields.
+    pub(super) fn target(db: Database, config: &Value) -> Result<Self, String> {
+        let mut target = json!({"namespace": config["namespace"], "relation": config["relation"]});
+        for field in ["filters", "filterMatch"] {
+            if let Some(value) = config.get(field) {
+                target[field] = value.clone();
+            }
+        }
+        let selection = Self::new(db, &target)?;
+        if let Some(filters) = target["filters"].as_array() {
+            for (index, leaf) in filters.iter().enumerate() {
+                parse_leaf(leaf, db, &format!("filters.{}", index + 1), true)?;
+            }
+        }
+        Ok(selection)
+    }
+
+    pub(super) fn probe(&self, scope: &Scope<'_>) -> Result<Statement, String> {
+        let mut params = Vec::new();
+        let predicate = self.predicate(scope, &mut params)?;
+        Ok(Statement {
+            sql: format!("SELECT 1 FROM {}{predicate} LIMIT 1", self.table),
+            params,
+            rows: true,
+            legacy_pg_rows: false,
+            modern: true,
+            page_limit: None,
+        })
+    }
+
     pub(super) fn check_bound_filters(
         db: Database,
         config: &Value,
@@ -327,6 +357,11 @@ impl Selection {
         };
         let mut sql = format!("SELECT {projection} FROM {}", self.table);
         let mut params = Vec::new();
+        sql.push_str(&self.predicate(scope, &mut params)?);
+        self.page(sql, params, scope, keys)
+    }
+
+    fn predicate(&self, scope: &Scope<'_>, params: &mut Vec<Value>) -> Result<String, String> {
         let mut leaf = |filter: &Filter| {
             let column = self.db.quote(&filter.column)?;
             let operator = filter.operator.sql();
@@ -340,13 +375,13 @@ impl Selection {
                         .ok_or("In needs a nonempty array")?;
                     let markers = values
                         .iter()
-                        .map(|value| self.bind(&mut params, &filter.column, value.clone()))
+                        .map(|value| self.bind(params, &filter.column, value.clone()))
                         .collect::<Result<Vec<_>, _>>()?;
                     Ok(format!("{column} {operator} ({})", markers.join(", ")))
                 }
                 _ => {
                     let value = render_value(&filter.value, scope).map_err(|e| e.to_string())?;
-                    let marker = self.bind(&mut params, &filter.column, value)?;
+                    let marker = self.bind(params, &filter.column, value)?;
                     Ok(format!("{column} {operator} {marker}"))
                 }
             }
@@ -354,7 +389,7 @@ impl Selection {
         let predicate = match &self.filters {
             Filters::Group(group) => group.compile(&mut leaf, "filters")?,
             Filters::Flat(filters) => {
-                let join = match config.filter_match {
+                let join = match self.config.filter_match {
                     Some(Match::Any) => " OR ",
                     _ => " AND ",
                 };
@@ -365,11 +400,21 @@ impl Selection {
                     .join(join)
             }
         };
-        if !predicate.is_empty() {
-            sql.push_str(" WHERE ");
-            sql.push_str(&predicate);
-        }
+        Ok(if predicate.is_empty() {
+            String::new()
+        } else {
+            format!(" WHERE {predicate}")
+        })
+    }
 
+    fn page(
+        &self,
+        mut sql: String,
+        mut params: Vec<Value>,
+        scope: &Scope<'_>,
+        keys: &[String],
+    ) -> Result<(Statement, u64), String> {
+        let config = &self.config;
         if config.pagination && keys.is_empty() && (!config.unique_sort || config.sort.is_empty()) {
             return Err("pagination needs a primary key or an explicitly unique sort order".into());
         }

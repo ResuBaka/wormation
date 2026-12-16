@@ -654,6 +654,52 @@ async fn live_content_cache_pilot_matches_redis_and_postgres() {
     println!("Both caches verified cold miss, initial fill, overwrite by key, and expiry miss.");
 }
 
+#[test]
+fn probe_is_bounded_and_versioned() {
+    let mut registry = Registry::default();
+    register(&mut registry);
+    for db in [Database::Postgres, Database::Mysql, Database::Mariadb] {
+        let config = json!({"operation":"exists","namespace":"db","relation":"orders","pagination":true,"limit":0,"sort":"ignored"});
+        let kind = format!("integration.{}", db.kind());
+        for version in [None, Some(1)] {
+            assert_eq!(
+                registry
+                    .lookup(&kind, version)
+                    .unwrap()
+                    .output_ports(&config),
+                ["main"]
+            );
+        }
+        assert_eq!(
+            registry
+                .lookup(&kind, Some(2))
+                .unwrap()
+                .output_ports(&config),
+            ["true", "false"]
+        );
+        let probe = select::Selection::target(db, &config)
+            .unwrap()
+            .probe(&Scope::bare("", &Value::Null))
+            .unwrap();
+        assert_eq!(
+            probe.sql,
+            format!(
+                "SELECT 1 FROM {}.{} LIMIT 1",
+                db.quote("db").unwrap(),
+                db.quote("orders").unwrap()
+            )
+        );
+    }
+}
+
+impl TestCredential {
+    async fn v2(&self, mut config: Value, input: Vec<Value>) -> Result<PortItems, NodeError> {
+        config["credential"] = json!(Uuid::nil());
+        self.run_node(&extended::Extended(self.db), config, input)
+            .await
+    }
+}
+
 async fn live(db: Database, port_var: &str) {
     let Ok(port) = std::env::var(port_var) else {
         eprintln!("Skipping: {port_var} is not set");
@@ -681,6 +727,47 @@ async fn live(db: Database, port_var: &str) {
             "execute",
             &format!("CREATE TABLE {table} (id INTEGER {identity} PRIMARY KEY, {sort_column} INTEGER, name VARCHAR(64), amount DECIMAL(20, 2))"),
         )
+        .await;
+    let mut probe = json!({"operation":"exists","namespace":namespace,"relation":relation});
+    let abc = vec![
+        json!({"id":7,"tag":"A"}),
+        json!({"id":9,"tag":"B"}),
+        json!({"id":7,"tag":"C"}),
+    ];
+    assert_eq!(
+        fixture.v2(probe.clone(), abc.clone()).await.unwrap()["false"],
+        abc
+    );
+    assert!(
+        fixture
+            .v2(probe.clone(), vec![])
+            .await
+            .unwrap()
+            .values()
+            .all(Vec::is_empty)
+    );
+    fixture
+        .sql(
+            "execute",
+            &format!("INSERT INTO {table} (id,{sort_column}) VALUES (17,7),(18,7)"),
+        )
+        .await;
+    assert_eq!(
+        fixture.v2(probe.clone(), abc.clone()).await.unwrap()["true"],
+        abc
+    );
+    probe["filters"] = json!({"combinator":"and","children":[{"column":"sort group","operator":"eq","value":"{{ $json.id }}"},{"combinator":"or","children":[{"column":"amount","operator":"isNull"}]}]});
+    let result = fixture.v2(probe.clone(), abc.clone()).await.unwrap();
+    assert_eq!(result["true"], [&abc[0], &abc[2]].map(Clone::clone));
+    assert_eq!(result["false"], [abc[1].clone()]);
+    assert!(
+        fixture
+            .v2(probe, vec![abc[0].clone(), json!({})])
+            .await
+            .is_err()
+    );
+    fixture
+        .sql("execute", &format!("DELETE FROM {table}"))
         .await;
     let inserted = fixture
         .execute(

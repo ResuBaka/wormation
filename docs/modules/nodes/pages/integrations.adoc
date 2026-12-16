@@ -446,6 +446,14 @@ an existing object. To see the marker as an object, list `exports/` with no deli
 [[database-nodes]]
 == Database nodes
 
+With xref:development:versioning.adoc[node behavior versions] active, add a
+v2 database node or explicitly upgrade an existing node. Choose *Record Exists*
+and filter `customer_id` by `{{ $json.id }}`. Each original item takes exactly
+one branch (`true` or `false`), even when several rows match. Without conditions
+the probe checks for any row. Errors fail the check; an empty branch skips its
+consumer. This read does not lock a row across nodes. For concurrent writes use
+a unique constraint and *Upsert row*.
+
 Use *Expand editor* to edit a statement without running it. Press Ctrl+Space
 for dialect keywords. *Browse schema* lists objects visible to your credential;
 search a schema or database, then a table or view and its columns. Insert a

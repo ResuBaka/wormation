@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect'
 import { ArrowLeft, FilePenLine, FolderClosed, History, KeyRound, Package, Search, Table2, Workflow, type LucideIcon } from '@lucide/vue'
 import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
-import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { START_LOCATION, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { errorMessage, searchClient } from '@/api/client'
 import TenantAvatar from '@/components/TenantAvatar.vue'
@@ -37,6 +37,10 @@ type SearchState =
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+// Session restoration can show the header before the initial page resolves.
+// Opening then would immediately close the menu and cancel its search.
+const unavailable = computed(() => router.currentRoute.value === START_LOCATION
+  || !auth.loggedIn || !!auth.switchingTenant || auth.tenantContextStale)
 const page = useQuickActions()
 const open = ref(false)
 const tenantPicker = ref(false)
@@ -186,7 +190,7 @@ watch([tenantId, () => auth.user?.id, () => auth.tenantContextStale, () => route
 }, { flush: 'sync' })
 
 function show() {
-  if (open.value || !auth.loggedIn || auth.switchingTenant || auth.tenantContextStale
+  if (open.value || unavailable.value
     || document.querySelector('[aria-modal="true"], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return
   restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   afterClose = undefined
@@ -293,7 +297,7 @@ function keyboard(event: KeyboardEvent) {
     aria-haspopup="dialog"
     :aria-expanded="open"
     title="Quick menu (Ctrl/⌘+K)"
-    :disabled="!!auth.switchingTenant || auth.tenantContextStale"
+    :disabled="unavailable"
     @click="show"
   >
     <Search />

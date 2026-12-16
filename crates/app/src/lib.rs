@@ -25,6 +25,7 @@ pub mod trigger_samples;
 pub mod version_diff;
 pub mod workflow_archive;
 pub mod workflow_chat;
+pub mod workflow_variables;
 
 use wormation_db::DbError;
 

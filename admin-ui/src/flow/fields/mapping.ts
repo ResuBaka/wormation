@@ -7,7 +7,7 @@ import { fieldSegment } from '../dataMapping'
 export type Field = { path: string[]; type: string; displayName?: string; conversion?: string; required?: boolean; generated?: boolean; hasDefault?: boolean; nullable?: boolean }
 export type Table = { id: string; name: string; config: Config; direction: 'source' | 'target'; internal?: boolean }
 export const mappingContext: InjectionKey<Readonly<Ref<{
-  flowId: string; tables: Table[]; unconfiguredOutputs: string[]; unconfiguredInternal: string[]; mappedKeys: Set<string>
+  flowId: string; flowName?: string; tables: Table[]; unconfiguredOutputs: string[]; unconfiguredInternal: string[]; mappedKeys: Set<string>
 }>>> = Symbol('mapping')
 
 export function mappingNeighbors(

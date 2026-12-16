@@ -6,6 +6,10 @@ Import these flow bundles using **Flows → Import JSON** or **Environments → 
 
 Run [50 · Data operations](50-data-operations.json) with no input. The two shops produce totals of 8 and 12. Expect one `east` group with median 10 and population standard deviation 2.
 
+## Variables and stacks
+
+Import [53 · Persistent cursor and temporary stack](53-variable-and-stack.json) as a new flow. Run twice without input. The first Pop finds JSON null at depth zero; the second recovers `1`. The last node reports `variable.value` of `1` then `2`. Open Flow settings → Variables → Test runs to inspect or delete `cursor`. The stack is private to each run.
+
 ## Database routing
 
 [20 · Read-only fixtures](20-databases-redis-and-s3-read-only-fixtures.json) requires node behavior versions. PostgreSQL Record Exists checks two names against `pg_catalog.pg_namespace`. Known schema receives `pg_catalog` and Missing schema receives the empty name.

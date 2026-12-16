@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
+import WorkflowVariables from '@/components/WorkflowVariables.vue'
 </script>
 
 <template>
@@ -17,6 +18,12 @@ import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
         Changes apply to future runs; queued and running executions keep their original values.
       </p>
     </header>
+    <div class="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+      <WorkflowVariables tenant />
+      <p class="text-sm">
+        Tenant values can change while a run is running. Environment variables below are fixed when a run starts.
+      </p>
+    </div>
     <EnvironmentVariables editable />
   </section>
 </template>

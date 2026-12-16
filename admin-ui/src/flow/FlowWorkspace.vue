@@ -59,6 +59,7 @@ import TagPicker from './TagPicker.vue'
 import TriggerInput from './TriggerInput.vue'
 import TriggerPanel from './TriggerPanel.vue'
 import VersionDialog from './VersionDialog.vue'
+import WorkflowVariables from '@/components/WorkflowVariables.vue'
 import { type EdgeData, NODE_COMPONENT, type NodeData, fromGraph, graphEdge, nextNodeId, parseConfig, port, toGraph } from './convert'
 import { dataPolicies } from './dataPolicy'
 import { debugEntries, debugLogNames, edgeItems, failedNode, formatTime, LOG_NODE_TYPE, totalItems } from './runview'
@@ -131,6 +132,7 @@ watch(() => {
 }, key => { if (key) arrange() })
 provide(mappingContext, computed(() => ({
   flowId: props.id,
+  flowName: name.value,
   ...mappingNeighbors(selectedId.value, nodes.value, edges.value),
 })))
 const breakpoints = shallowRef(new Set<string>())
@@ -3321,6 +3323,7 @@ registerQuickActions('Flow editor actions', [
           <DialogTitle>Flow settings</DialogTitle>
           <DialogDescription>{{ readonly ? 'View the current retention limits.' : 'Organize the flow and configure execution settings.' }}</DialogDescription>
         </DialogHeader>
+        <WorkflowVariables v-if="!packageName" :flow-id="id" :flow-name="name" :readonly="readonly" />
         <details
           v-if="!packageName"
           :open="readonly || route.query.retention === '1'"

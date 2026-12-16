@@ -15,6 +15,10 @@ service VersionService {
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse);
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse);
   rpc ListVariables(ListVariablesRequest) returns (ListVariablesResponse);
+  rpc ListWorkflowVariables(ListWorkflowVariablesRequest) returns (ListWorkflowVariablesResponse);
+  rpc GetWorkflowVariable(GetWorkflowVariableRequest) returns (GetWorkflowVariableResponse);
+  rpc SetWorkflowVariable(SetWorkflowVariableRequest) returns (SetWorkflowVariableResponse);
+  rpc DeleteWorkflowVariable(DeleteWorkflowVariableRequest) returns (DeleteWorkflowVariableResponse);
   rpc SetVariable(SetVariableRequest) returns (SetVariableResponse);
   rpc ExportBundle(ExportBundleRequest) returns (ExportBundleResponse);
   rpc ImportBundle(ImportBundleRequest) returns (ImportBundleResponse);
@@ -134,6 +138,52 @@ message ListEnvironmentsResponse { repeated string names = 1; }
 
 message CreateEnvironmentRequest { string name = 1; }
 message CreateEnvironmentResponse {}
+
+message WorkflowVariableScope {
+  optional string flow_id = 1;
+  bool live = 2;
+}
+message ListWorkflowVariablesRequest {
+  WorkflowVariableScope scope = 1;
+  string search = 2;
+  string after = 3;
+  uint32 limit = 4;
+}
+message WorkflowVariableMetadata {
+  string name = 1;
+  string kind = 2;
+  string revision = 3;
+  int32 bytes = 4;
+  string writer = 5;
+  string updated_at = 6;
+}
+message ListWorkflowVariablesResponse {
+  repeated WorkflowVariableMetadata entries = 1;
+  string next = 2;
+}
+message GetWorkflowVariableRequest {
+  WorkflowVariableScope scope = 1;
+  string name = 2;
+}
+message SetWorkflowVariableRequest {
+  WorkflowVariableScope scope = 1;
+  string name = 2;
+  string value_json = 3;
+  // Empty only for create-if-absent.
+  string revision = 4;
+}
+message DeleteWorkflowVariableRequest {
+  WorkflowVariableScope scope = 1;
+  string name = 2;
+  string revision = 3;
+}
+message SetWorkflowVariableResponse { string revision = 1; }
+message DeleteWorkflowVariableResponse {}
+message GetWorkflowVariableResponse {
+  bool found = 1;
+  string value_json = 2;
+  string revision = 3;
+}
 
 message EnvironmentVariable {
   string environment = 1;

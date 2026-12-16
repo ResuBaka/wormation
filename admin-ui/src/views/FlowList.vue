@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
+import { confirmTenantReferences } from '@/flow/variableImport'
 import { registerQuickActions } from '@/composables/useQuickActions'
 import FlowDirectoryFolderRow from '@/flow/FlowDirectoryFolderRow.vue'
 import FlowDragHandle from '@/flow/FlowDragHandle.vue'
@@ -694,6 +695,7 @@ async function importFlow() {
     }
     const text = await file.text()
     const document: unknown = JSON.parse(text)
+    if (!await confirmTenantReferences(document)) return
     if (document && typeof document === 'object' && ('flows' in document || 'batches' in document)) {
       const variables = 'variables' in document ? document.variables : undefined
       if (variables && typeof variables === 'object' && Object.keys(variables).length > 0) {

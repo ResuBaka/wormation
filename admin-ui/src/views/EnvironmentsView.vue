@@ -9,6 +9,7 @@ import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import FlowIcon from '@/flow/FlowIcon.vue'
+import { confirmTenantReferences } from '@/flow/variableImport'
 import { downloadJson } from '@/lib/download'
 import { notifyError } from '@/lib/errorNotifications'
 import { useAuthStore } from '@/stores/auth'
@@ -79,7 +80,9 @@ function importBundle() {
       notifyError('Could not import the flow bundle', { message: 'Bundles are limited to 2 MiB.' })
       return
     }
-    const { flowIds } = await versionClient.importBundle({ bundleJson: await file.text(), environment })
+    const bundleJson = await file.text()
+    if (!await confirmTenantReferences(JSON.parse(bundleJson))) return
+    const { flowIds } = await versionClient.importBundle({ bundleJson, environment })
     input.value = ''
     toast.success(`Imported ${flowIds.length} inactive draft(s)`)
     await Promise.all([catalog.load(true), loadFlows()])

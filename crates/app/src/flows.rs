@@ -202,7 +202,12 @@ pub(crate) async fn require_capabilities(pool: &PgPool, definition: &FlowDefinit
     let pins: Vec<_> = definition
         .nodes
         .iter()
-        .filter_map(|node| node.behavior_version.map(|v| format!("{}@{v}", node.kind)))
+        .filter_map(|node| {
+            let version = node.behavior_version.or_else(|| {
+                matches!(node.kind.as_str(), "core.variable" | "core.stack").then_some(1)
+            });
+            version.map(|v| format!("{}@{v}", node.kind))
+        })
         .collect();
     if pins.is_empty() {
         return Ok(());

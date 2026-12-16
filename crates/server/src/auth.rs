@@ -136,6 +136,8 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/InspectNodeConfigs"
         | "/wormation.v1.FlowService/ListExpressionFunctions"
         | "/wormation.v1.VersionService/GetRetention"
+        | "/wormation.v1.VersionService/ListWorkflowVariables"
+        | "/wormation.v1.VersionService/GetWorkflowVariable"
         | "/wormation.v1.VersionService/ListVersions"
         | "/wormation.v1.VersionService/CompareVersions"
         | "/wormation.v1.FlowService/PreviewDocument"
@@ -174,6 +176,8 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/ArchiveFlow"
         | "/wormation.v1.FlowService/RestoreArchivedFlow"
         | "/wormation.v1.VersionService/ListEnvironments"
+        | "/wormation.v1.VersionService/SetWorkflowVariable"
+        | "/wormation.v1.VersionService/DeleteWorkflowVariable"
         | "/wormation.v1.VersionService/ListVariables"
         | "/wormation.v1.VersionService/UpdateRetention"
         | "/wormation.v1.VersionService/RestoreVersion"
@@ -439,6 +443,39 @@ mod tests {
             });
             assert!(!permitted(path, &principal));
         }
+    }
+
+    #[test]
+    fn workflow_variable_grants_are_tenant_and_role_scoped() {
+        let read = "/wormation.v1.VersionService/GetWorkflowVariable";
+        let write = "/wormation.v1.VersionService/SetWorkflowVariable";
+        let mut caller = Principal {
+            user_id: Some(Uuid::new_v4()),
+            tenant_id: Uuid::new_v4(),
+            email: "reader@example.test".into(),
+            display_name: "Reader".into(),
+            api_token: None,
+            role: Role::Viewer,
+            super_admin: false,
+        };
+        assert!(permitted(read, &caller));
+        assert!(!permitted(write, &caller));
+        caller.role = Role::Admin;
+        caller.api_token = Some(ApiToken {
+            id: Uuid::new_v4(),
+            scopes: [Scope::FlowsWrite].into(),
+        });
+        assert!(!permitted(read, &caller));
+        assert!(permitted(write, &caller));
+        assert!(
+            wormation_app::workflow_variables::owner(
+                caller.tenant_id,
+                None,
+                true,
+                caller.allows(Scope::Admin)
+            )
+            .is_err()
+        );
     }
 
     #[test]

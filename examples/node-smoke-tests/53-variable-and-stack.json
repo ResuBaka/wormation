@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [{
+    "key": "4deb8dc0-bd17-42d2-8b2a-0ef832d813c1",
+    "name": "53 · Persistent cursor and temporary stack",
+    "credentials": [],
+    "settings": {"tags":["node-smoke-test"]},
+    "definition": {
+      "nodes": [
+        {"id":"start","type":"trigger.start","position":{"x":0,"y":0},"config":{}},
+        {"id":"before","type":"core.variable","position":{"x":250,"y":0},"config":{"operation":"get","scope":"flow","name":"cursor","resultField":"previous"}},
+        {"id":"push","type":"core.stack","position":{"x":500,"y":0},"config":{"operation":"push","name":"orders","value":"{{ $json.previous.value }}","resultField":"pushed"}},
+        {"id":"pop","type":"core.stack","position":{"x":750,"y":0},"config":{"operation":"pop","name":"orders"}},
+        {"id":"advance","type":"core.variable","position":{"x":1000,"y":0},"config":{"operation":"increment","scope":"flow","name":"cursor"}}
+      ],
+      "edges":[
+        {"from":"start","to":"before"},
+        {"from":"before","to":"push"},
+        {"from":"push","to":"pop"},
+        {"from":"pop","to":"advance"}
+      ]
+    }
+  }]
+}

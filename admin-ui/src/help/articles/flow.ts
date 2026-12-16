@@ -220,6 +220,22 @@ export default {
       ],
     },
     {
+      title: 'Remember a cursor or flag across runs',
+      steps: [
+        'Add Variable and choose Manage variables, or open Flow settings → Variables. Test runs and Live runs are separate. This flow shares values across revisions; Tenant shares them with all workflows. Values appear in run history. Do not store secrets.',
+        'Search for a name such as enabled, choose Create, select Boolean and save false. Use in node fills the name and scope. Get returns found, value and revision under variable. Missing is distinct from a stored null.',
+        'For a cursor, Set after successful processing. Choose If absent the first time and If revision matches thereafter. Reload on conflict or review the latest value and keep your draft before saving. Increment changes a counter atomically. Delete returns its previous value.',
+        'Each operation runs once for the batch, using the first item. Choose an unused result field. A later failure does not undo a change.',
+      ],
+    },
+    {
+      title: 'Carry temporary JSON through a run',
+      steps: [
+        'Add Stack, choose Push and enter {{ $json.orderId }}. After a step replaces the input, Pop from the same name and read {{ $json.stack.value }}. Peek reads without removing. Check found for an empty stack.',
+        'Size and Clear report the new depth. Use separate result fields or remove the previous result first. Link steps to order changes. Stacks survive waits and end with the run. Child runs start empty.',
+      ],
+    },
+    {
       title: 'Write a parameterized SQL statement',
       steps: [
         'Choose either Run SQL operation. SQL is literal. For PostgreSQL enter SELECT $1::text AS value. For MySQL or MariaDB enter SELECT ? AS value. Set Bound parameters to ["{{ $json.value }}"]. PostgreSQL positions start at one; each ? takes the next value.',

@@ -1,14 +1,236 @@
 use super::{LIMITS, Outcome, execute_parallel, node, run_once};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use wormation_db::workflow_variables::{self as state, Owner};
 use wormation_db::{
     DEFAULT_TENANT_ID, RunStatus, Uuid, flows,
     queue::{self, RunMode, Start},
     retention::{DataPolicy, FlowSettings},
     runs, workflow_state,
 };
+use wormation_engine::state::{Condition, Operation, Stack, Variable};
 use wormation_engine::{Edge, FlowDefinition, Node};
 use wormation_nodes::{BuiltinOptions, MAIN, Registry};
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn variable_workers_increment_once_per_batch(pool: PgPool) {
+    let tenant = DEFAULT_TENANT_ID;
+    let mut definition = alert_flow(1);
+    definition.nodes[1] = node(
+        "suppress",
+        "core.variable",
+        json!({"name":"counter","scope":"tenant","operation":"increment"}),
+    );
+    let flow = save(&pool, tenant, &definition).await;
+    for _ in 0..100 {
+        enqueue(
+            &pool,
+            tenant,
+            flow,
+            RunMode::Manual,
+            &json!([{"id":1},{"id":2}]),
+        )
+        .await;
+    }
+    let worker = |worker: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let mut numbers = Vec::new();
+            while let Some(run) = queue::claim_next(&pool, worker).await.unwrap() {
+                let rows = finish(&pool, run).await;
+                assert_eq!(rows.len(), 2);
+                assert_eq!(rows[0]["variable"], rows[1]["variable"]);
+                numbers.push(rows[0]["variable"]["value"].as_i64().unwrap());
+            }
+            numbers
+        }
+    };
+    let (mut a, b) = tokio::join!(worker("a"), worker("b"));
+    a.extend(b);
+    a.sort_unstable();
+    assert_eq!(a, (1..=100).collect::<Vec<_>>());
+    let owner = Owner {
+        tenant,
+        flow: None,
+        manual: true,
+    };
+    for other in [
+        Owner {
+            manual: false,
+            ..owner
+        },
+        Owner {
+            flow: Some(flow),
+            ..owner
+        },
+    ] {
+        assert_eq!(
+            state::manage(&pool, other, "counter", Variable::Get)
+                .await
+                .unwrap()["found"],
+            false
+        );
+    }
+    let stale = state::manage(&pool, owner, "counter", Variable::Delete(Condition::Always))
+        .await
+        .unwrap();
+    let now = state::manage(
+        &pool,
+        owner,
+        "counter",
+        Variable::Set(Value::Null, Condition::Absent),
+    )
+    .await
+    .unwrap();
+    assert_eq!(now["found"], true);
+    assert_eq!(now["value"], Value::Null);
+    assert!(matches!(
+        state::manage(
+            &pool,
+            owner,
+            "counter",
+            Variable::Delete(Condition::Revision(
+                stale["revision"].as_str().unwrap().into()
+            ))
+        )
+        .await,
+        Err(state::Error::Conflict)
+    ));
+    assert!(matches!(
+        state::manage(&pool, owner, "counter", Variable::Increment(1)).await,
+        Err(state::Error::Type)
+    ));
+    assert!(
+        state::manage(
+            &pool,
+            owner,
+            "huge",
+            Variable::Set(json!("é".repeat(8192)), Condition::Always)
+        )
+        .await
+        .is_err()
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn variable_stack_fences_and_terminal_cleanup(pool: PgPool) {
+    let tenant = DEFAULT_TENANT_ID;
+    let flow = save(&pool, tenant, &alert_flow(1)).await;
+    for status in [
+        RunStatus::Succeeded,
+        RunStatus::Failed,
+        RunStatus::Cancelled,
+    ] {
+        let id = enqueue(&pool, tenant, flow, RunMode::Manual, &json!({})).await;
+        let claim = queue::claim_next(&pool, "a")
+            .await
+            .unwrap()
+            .unwrap()
+            .claim();
+        let apply = |action: Stack| {
+            let pool = pool.clone();
+            async move {
+                let mut tx = pool.begin().await.unwrap();
+                let result = state::execute(
+                    &mut tx,
+                    tenant,
+                    flow,
+                    claim,
+                    "main",
+                    Operation::Stack(action),
+                )
+                .await
+                .unwrap();
+                tx.commit().await.unwrap();
+                result
+            }
+        };
+        assert_eq!(apply(Stack::Push(json!("A"))).await["depth"], 1);
+        assert_eq!(apply(Stack::Push(Value::Null)).await["depth"], 2);
+        let mut tx = pool.begin().await.unwrap();
+        state::execute(
+            &mut tx,
+            tenant,
+            flow,
+            claim,
+            "main",
+            Operation::Stack(Stack::Pop),
+        )
+        .await
+        .unwrap();
+        state::execute(
+            &mut tx,
+            tenant,
+            flow,
+            claim,
+            "counter",
+            Operation::Variable {
+                tenant: false,
+                action: Variable::Increment(1),
+            },
+        )
+        .await
+        .unwrap();
+        tx.rollback().await.unwrap();
+        assert_eq!(
+            state::manage(
+                &pool,
+                Owner {
+                    tenant,
+                    flow: Some(flow),
+                    manual: true
+                },
+                "counter",
+                Variable::Get
+            )
+            .await
+            .unwrap()["found"],
+            false
+        );
+        for _ in 0..2 {
+            assert_eq!(
+                apply(Stack::Peek).await,
+                json!({"found":true,"value":null,"depth":2})
+            );
+        }
+        assert_eq!(
+            apply(Stack::Pop).await,
+            json!({"found":true,"value":null,"depth":1})
+        );
+        let (a, b) = tokio::join!(apply(Stack::Pop), apply(Stack::Pop));
+        assert_ne!(a["found"], b["found"]);
+        assert_eq!(if a["found"] == true { a } else { b }["value"], "A");
+        apply(Stack::Push(json!([1, 2]))).await;
+        assert_eq!(apply(Stack::Size).await["depth"], 1);
+        assert_eq!(apply(Stack::Clear).await["depth"], 0);
+        apply(Stack::Push(json!(1))).await;
+        queue::finish(&pool, claim, status, None).await.unwrap();
+        let left: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stack_entries WHERE tenant_id=$1 AND run_id=$2",
+        )
+        .bind(tenant)
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, 0);
+        let mut tx = pool.begin().await.unwrap();
+        assert!(matches!(
+            state::execute(
+                &mut tx,
+                tenant,
+                flow,
+                claim,
+                "main",
+                Operation::Stack(Stack::Pop)
+            )
+            .await,
+            Err(state::Error::Lost)
+        ));
+    }
+}
 
 fn dedup(id: &str, generation: i32) -> Node {
     node(
@@ -21,6 +243,220 @@ fn dedup(id: &str, generation: i32) -> Node {
             "stateGeneration": generation,
         }),
     )
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn variable_checkpoint_reclaim_and_quota(pool: PgPool) {
+    let tenant = DEFAULT_TENANT_ID;
+    let mut definition = alert_flow(1);
+    definition.nodes[1] = node(
+        "suppress",
+        "core.variable",
+        json!({"name":"cursor","operation":"increment"}),
+    );
+    let flow = save(&pool, tenant, &definition).await;
+    let owner = Owner {
+        tenant,
+        flow: Some(flow),
+        manual: true,
+    };
+    let first = enqueue(&pool, tenant, flow, RunMode::Manual, &json!({})).await;
+    let run = queue::claim_next(&pool, "a").await.unwrap().unwrap();
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let token = run.claim();
+    let outcome = run_once(
+        &pool,
+        &registry,
+        super::Limits {
+            max_node_output_bytes: 30,
+            ..LIMITS
+        },
+        run,
+    )
+    .await;
+    assert!(matches!(outcome, Outcome::Failed(_)));
+    assert_eq!(
+        state::manage(&pool, owner, "cursor", Variable::Get)
+            .await
+            .unwrap()["found"],
+        false
+    );
+    queue::finish(&pool, token, RunStatus::Failed, None)
+        .await
+        .unwrap();
+    let id = enqueue(&pool, tenant, flow, RunMode::Manual, &json!({})).await;
+    let run = queue::claim_next(&pool, "a").await.unwrap().unwrap();
+    assert_eq!(execute_parallel(&pool, run).await, Outcome::Succeeded);
+    sqlx::query(
+        "UPDATE runs SET heartbeat_at=now()-interval '100 sec' WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant)
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(queue::requeue_stale(&pool, 60, 10).await.unwrap(), 1);
+    let resumed = queue::claim_next(&pool, "b").await.unwrap().unwrap();
+    assert_eq!(finish(&pool, resumed).await[0]["variable"]["value"], 1);
+    sqlx::query("DELETE FROM runs WHERE tenant_id=$1 AND id=ANY($2)")
+        .bind(tenant)
+        .bind(vec![first, id])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let input = Value::Array(vec![json!({}); 1000]);
+    let result = run_on(&pool, "c", tenant, flow, RunMode::Manual, &input).await;
+    assert_eq!(result.len(), 1000);
+    assert!(result.iter().all(|row| row["variable"]["value"] == 2));
+    sqlx::query("INSERT INTO workflow_variables(tenant_id,flow_id,manual,name,value,bytes,writer) SELECT $1,$2,false,'k'||i,'1',1,'user' FROM generate_series(1,254) i")
+        .bind(tenant).bind(flow).execute(&pool).await.unwrap();
+    let (a, b) = tokio::join!(
+        state::manage(&pool, owner, "x", Variable::Increment(1)),
+        state::manage(&pool, owner, "y", Variable::Increment(1))
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    assert_eq!(
+        state::manage(&pool, owner, "cursor", Variable::Increment(1))
+            .await
+            .unwrap()["value"],
+        3
+    );
+    let foreign: Uuid = sqlx::query_scalar(
+        "INSERT INTO tenants(slug,name) VALUES ('other-state','Other') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(matches!(
+        state::manage(
+            &pool,
+            Owner {
+                tenant: foreign,
+                ..owner
+            },
+            "cursor",
+            Variable::Get
+        )
+        .await,
+        Err(state::Error::Missing)
+    ));
+    let isolated = Owner {
+        tenant: foreign,
+        flow: None,
+        manual: true,
+    };
+    assert_eq!(
+        state::manage(&pool, isolated, "cursor", Variable::Increment(1))
+            .await
+            .unwrap()["value"],
+        1
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn variable_stack_reclaim_wait_cancel_and_quotas(pool: PgPool) {
+    let tenant = DEFAULT_TENANT_ID;
+    let mut definition = alert_flow(1);
+    definition.nodes[1] = node(
+        "suppress",
+        "core.stack",
+        json!({"operation":"push","value":"{{ $json.id }}"}),
+    );
+    let flow = save(&pool, tenant, &definition).await;
+    let id = enqueue(&pool, tenant, flow, RunMode::Manual, &json!({"id":"A"})).await;
+    let run = queue::claim_next(&pool, "worker").await.unwrap().unwrap();
+    let old = run.claim();
+    assert_eq!(execute_parallel(&pool, run).await, Outcome::Succeeded);
+    sqlx::query(
+        "UPDATE runs SET heartbeat_at=now()-interval '100 sec' WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant)
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    queue::requeue_stale(&pool, 60, 10).await.unwrap();
+    let next = queue::claim_next(&pool, "replacement")
+        .await
+        .unwrap()
+        .unwrap();
+    let claim = next.claim();
+    assert_eq!(execute_parallel(&pool, next).await, Outcome::Succeeded);
+    let mut tx = pool.begin().await.unwrap();
+    assert!(matches!(
+        state::execute(
+            &mut tx,
+            tenant,
+            flow,
+            old,
+            "main",
+            Operation::Stack(Stack::Clear)
+        )
+        .await,
+        Err(state::Error::Lost)
+    ));
+    let top = state::execute(
+        &mut tx,
+        tenant,
+        flow,
+        claim,
+        "main",
+        Operation::Stack(Stack::Peek),
+    )
+    .await
+    .unwrap();
+    assert_eq!(top, json!({"found":true,"value":"A","depth":1}));
+    for i in 1..32 {
+        state::execute(
+            &mut tx,
+            tenant,
+            flow,
+            claim,
+            &format!("n{i}"),
+            Operation::Stack(Stack::Push(Value::Null)),
+        )
+        .await
+        .unwrap();
+    }
+    let push = Operation::Stack(Stack::Push(json!(1)));
+    assert!(matches!(
+        state::execute(&mut tx, tenant, flow, claim, "extra", push.clone()).await,
+        Err(state::Error::Quota)
+    ));
+    state::execute(
+        &mut tx,
+        tenant,
+        flow,
+        claim,
+        "n1",
+        Operation::Stack(Stack::Clear),
+    )
+    .await
+    .unwrap();
+    state::execute(&mut tx, tenant, flow, claim, "extra", push)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query("UPDATE runs SET status='waiting' WHERE tenant_id=$1 AND id=$2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    runs::request_cancel(&pool, tenant, id).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM run_stacks WHERE tenant_id=$1 AND run_id=$2"
+        )
+        .bind(tenant)
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
 }
 
 fn alert_flow(generation: i32) -> FlowDefinition {

@@ -294,6 +294,11 @@ files in the current run.
 |Process each element of an array separately.
 |Expands a selected array field into individual items; configurable output field; can carry over other fields from the original item.
 
+|*Stack* +
+`core.stack`
+|Save temporary JSON while other steps replace their inputs.
+|Push, Peek, Pop, Size or Clear once per batch; named stacks survive waits and are removed when the run ends.
+
 |*Transform Text* +
 `core.transformText`
 |Clean up or standardize strings.
@@ -303,6 +308,11 @@ files in the current run.
 `core.textFile`
 |Read a text file into a flow or write text for another file node.
 |Converts between UTF-8 strings and run-scoped binary references; strips an optional byte order mark on reads; rejects invalid UTF-8.
+
+|*Variable* +
+`core.variable`
+|Remember a cursor, counter or flag across runs.
+|Get, Set, Increment or Delete one JSON value in flow or tenant scope; test and live runs have separate state.
 
 |*Workflow Git* +
 `core.workflowGit`

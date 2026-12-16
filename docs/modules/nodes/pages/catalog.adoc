@@ -44,7 +44,9 @@ Use the browser search to find a display name or kind. Open the category to comp
 * xref:nodes:data/set.adoc[Edit Fields] (`core.set`)
 * xref:nodes:data/sort.adoc[Sort] (`core.sort`)
 * xref:nodes:data/split-out.adoc[Split Out] (`core.splitOut`)
+* xref:nodes:data/stack.adoc[Stack] (`core.stack`)
 * xref:nodes:data/transform-text.adoc[Transform Text] (`core.transformText`)
+* xref:nodes:data/variable.adoc[Variable] (`core.variable`)
 * xref:nodes:data/workflow-git.adoc[Workflow Git] (`core.workflowGit`)
 * xref:nodes:data/write-document.adoc[Write Document] (`core.writeDocument`)
 

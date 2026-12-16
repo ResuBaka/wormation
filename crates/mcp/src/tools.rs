@@ -151,6 +151,63 @@ fn sample_output(
     output(result)
 }
 
+use wormation_app::workflow_variables as state;
+
+#[derive(Deserialize, JsonSchema)]
+struct StateScope {
+    /// Omit for tenant-wide state (also requires admin).
+    flow_id: Option<String>,
+    /// False selects test runs.
+    live: bool,
+}
+impl StateScope {
+    fn owner(
+        &self,
+        parts: &Parts,
+        access: Scope,
+    ) -> Result<wormation_db::workflow_variables::Owner, ErrorData> {
+        let tenant_id = tenant(parts, access)?;
+        let flow = self
+            .flow_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()
+            .map_err(|_| ErrorData::invalid_params("invalid flow ID", None))?;
+        state::owner(
+            tenant_id,
+            flow,
+            self.live,
+            tenant(parts, Scope::Admin).is_ok(),
+        )
+        .map_err(app_error)
+    }
+}
+#[derive(Deserialize, JsonSchema)]
+struct StatePage {
+    scope: StateScope,
+    search: Option<String>,
+    after: Option<String>,
+    limit: Option<u32>,
+}
+#[derive(Deserialize, JsonSchema)]
+struct StateKey {
+    scope: StateScope,
+    name: String,
+}
+#[derive(Deserialize, JsonSchema)]
+struct StateWrite {
+    scope: StateScope,
+    name: String,
+    value_json: String,
+    revision: Option<String>,
+}
+#[derive(Deserialize, JsonSchema)]
+struct StateDelete {
+    scope: StateScope,
+    name: String,
+    revision: String,
+}
+
 fn table_authority(parts: &Parts) -> table_store::Authority {
     parts
         .extensions
@@ -1429,6 +1486,78 @@ impl Mcp {
             .await
             .map_err(app_error)?;
         output(json!({ "name": input.name }))
+    }
+
+    #[tool(
+        description = "List mutable workflow variable metadata only. Use next as after. Tenant scope also requires admin."
+    )]
+    async fn list_workflow_variables(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(i): Parameters<StatePage>,
+    ) -> Tool {
+        let owner = i.scope.owner(&parts, Scope::FlowsRead)?;
+        let (entries, next) = state::list(
+            &self.pool,
+            owner,
+            i.search.as_deref().unwrap_or_default(),
+            i.after.as_deref().unwrap_or_default(),
+            i.limit.unwrap_or_default(),
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({"entries":entries,"next":next}))
+    }
+    #[tool(
+        description = "Read one mutable variable, including its current revision. Tenant scope also requires admin."
+    )]
+    async fn get_workflow_variable(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(i): Parameters<StateKey>,
+    ) -> Tool {
+        let owner = i.scope.owner(&parts, Scope::FlowsRead)?;
+        output(
+            state::get(&self.pool, owner, &i.name)
+                .await
+                .map_err(app_error)?,
+        )
+    }
+    #[tool(
+        description = "Create a non-secret variable if absent, or replace it with its current revision. Affects subsequent reads immediately.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn set_workflow_variable(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(i): Parameters<StateWrite>,
+    ) -> Tool {
+        let owner = i.scope.owner(&parts, Scope::FlowsWrite)?;
+        let revision = state::set(
+            &self.pool,
+            owner,
+            &i.name,
+            &i.value_json,
+            i.revision.as_deref().unwrap_or_default(),
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({"revision":revision}))
+    }
+    #[tool(
+        description = "Delete a mutable variable using its current revision.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn delete_workflow_variable(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(i): Parameters<StateDelete>,
+    ) -> Tool {
+        let owner = i.scope.owner(&parts, Scope::FlowsWrite)?;
+        state::delete(&self.pool, owner, &i.name, &i.revision)
+            .await
+            .map_err(app_error)?;
+        output(json!({"deleted":true}))
     }
 
     #[tool(

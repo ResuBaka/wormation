@@ -280,6 +280,9 @@ pub(super) fn validate_local_node(
     {
         return Err(invalid("only Sub-flow triggers belong in a package"));
     }
+    if node.kind == "core.variable" && node.config["scope"] != "tenant" {
+        return Err(invalid("flow variables require a saved standalone flow"));
+    }
     if node.kind == "ai.agent" {
         let tools = &node.config["tools"];
         let tools = if let Some(text) = tools.as_str().filter(|text| !text.trim().is_empty()) {

@@ -287,7 +287,7 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
         &owner,
         "environment admin",
         false,
-        [Scope::Admin, Scope::FlowsWrite].into(),
+        [Scope::Admin, Scope::FlowsWrite, Scope::FlowsRead].into(),
         None,
     )
     .await
@@ -430,6 +430,49 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
         variables.structured_content.unwrap()["variables"],
         json!([{"environment":"qa","name":"region","value":null}])
     );
+    let key = json!({"scope":{"live":false},"name":"flag"});
+    let denied = writer_client
+        .call_tool(tool(
+            "set_workflow_variable",
+            json!({"scope":{"live":false},"name":"flag","value_json":"true"}),
+        ))
+        .await
+        .unwrap_err();
+    assert!(denied.to_string().contains("admin"));
+    let created = admin_client
+        .call_tool(tool(
+            "set_workflow_variable",
+            json!({"scope":{"live":false},"name":"flag","value_json":"false"}),
+        ))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let page = admin_client
+        .call_tool(tool(
+            "list_workflow_variables",
+            json!({"scope":{"live":false}}),
+        ))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(page["entries"][0]["kind"], "boolean");
+    assert!(page["entries"][0].get("value").is_none());
+    let flag = admin_client
+        .call_tool(tool("get_workflow_variable", key))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(flag["value"], false);
+    admin_client
+        .call_tool(tool(
+            "delete_workflow_variable",
+            json!({"scope":{"live":false},"name":"flag","revision":created["revision"]}),
+        ))
+        .await
+        .unwrap();
     admin_client.cancel().await.unwrap();
     let empty = reader_client
         .call_tool(tool("list_package_releases", json!({})))

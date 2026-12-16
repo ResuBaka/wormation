@@ -22,6 +22,8 @@ availability = {
     'integration.sshCommand': 'Requires an approved operation in `WORMATION_SSH_COMMANDS_FILE`.',
 }
 details = {
+    'core.variable': 'See xref:nodes:nodes.adoc#variable-stack[scope, lanes and revision checks].',
+    'core.stack': 'See xref:nodes:nodes.adoc#variable-stack[run lifetime and stack limits].',
     'core.if': 'The true and false branches partition input items. Empty conditions match every item. See xref:nodes:nodes.adoc#_conditions[typed comparisons and regex limits].',
     'core.filter': 'Only matches pass. See xref:nodes:nodes.adoc#_conditions[comparison rules].',
     'core.switch': 'Each rule adds a zero-based numbered port. Enable fallback for unmatched items. See xref:nodes:nodes.adoc#_conditions[conditions].',

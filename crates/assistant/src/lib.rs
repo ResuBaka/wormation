@@ -124,8 +124,16 @@ pub fn prompt(registry: &Registry, request: &Request) -> std::result::Result<Str
         .nodes
         .iter()
         .map(|node| {
+            let mut config = node.config.clone();
+            if matches!(node.kind.as_str(), "core.variable" | "core.stack")
+                && let Some(fields) = config.as_object_mut()
+            {
+                for key in ["value", "delta", "revision"] {
+                    fields.remove(key);
+                }
+            }
             json!({
-                "id": node.id, "type": node.kind, "name": node.name, "config": node.config, "behaviorVersion": node.behavior_version,
+                "id": node.id, "type": node.kind, "name": node.name, "config": config, "behaviorVersion": node.behavior_version,
                 "disabled": node.disabled, "settings": node.settings, "position": node.position,
             })
         })

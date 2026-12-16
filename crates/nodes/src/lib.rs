@@ -135,7 +135,9 @@ pub enum NodeResult {
     },
     /// Pause the run until `until`, then execute the node again with
     /// `NodeContext::resumed` set.
-    Suspend { until: DateTime<Utc> },
+    Suspend {
+        until: DateTime<Utc>,
+    },
     /// Ask the worker to open or resume a human approval for this batch.
     Approval {
         approver_email: String,
@@ -151,6 +153,7 @@ pub enum NodeResult {
     },
     /// Ask the worker to claim keys and checkpoint the accepted items together.
     Deduplicate(DedupBatch),
+    State(wormation_engine::state::Batch),
     /// Ask the worker to execute internal table reads or a fenced write batch.
     InternalTable(wormation_engine::internal_table::Batch),
     /// Ask the worker to access the current run's durable file workspace.

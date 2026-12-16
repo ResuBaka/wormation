@@ -23,6 +23,7 @@ pub(crate) mod parsers;
 mod screen_text;
 mod set;
 mod shell;
+mod state;
 mod subflow;
 mod text_file;
 mod transform;
@@ -84,6 +85,8 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(transform::Sort));
     registry.register(Arc::new(transform::Limit));
     registry.register(Arc::new(transform::Deduplicate));
+    registry.register(Arc::new(state::StateNode::Variable));
+    registry.register(Arc::new(state::StateNode::Stack));
     registry.register(Arc::new(transform::DateTime));
     registry.register(Arc::new(faker::Faker));
     registry.register(Arc::new(lorem_ipsum::LoremIpsum));

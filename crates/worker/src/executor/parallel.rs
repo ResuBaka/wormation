@@ -40,6 +40,8 @@ pub(super) fn fallback(run: &queue::ClaimedRun, order: &[&Node]) -> Option<&'sta
                     | "core.sort"
                     | "core.compareDatasets"
                     | "core.deduplicate"
+                    | "core.variable"
+                    | "core.stack"
                     | "core.http"
             )
         {

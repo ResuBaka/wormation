@@ -31,6 +31,7 @@ mod dedup;
 mod internal_table;
 mod lineage;
 mod parallel;
+mod state;
 mod trace;
 mod workflow_git;
 mod workspace;
@@ -725,6 +726,15 @@ impl Execution<'_> {
             let (mut output, response, mut errors, failure) = match result {
                 Ok(NodeResult::Output(output)) => (output, None, Vec::new(), None),
                 Ok(NodeResult::OutputWithErrors { output, errors }) => (output, None, errors, None),
+                Ok(NodeResult::State(batch)) => {
+                    match self
+                        .execute_state(node, batch, &inputs_lineage, deadline, trace)
+                        .await?
+                    {
+                        Step::Failed(error) => (PortItems::new(), None, Vec::new(), Some(error)),
+                        step => return Ok(step),
+                    }
+                }
                 Ok(NodeResult::Deduplicate(batch)) => {
                     return self
                         .execute_dedup(node, batch, &inputs_lineage, deadline, trace)
@@ -892,7 +902,7 @@ impl Execution<'_> {
                 if let Some(delay) = node
                     .settings
                     .retry
-                    .filter(|_| allows_retry)
+                    .filter(|_| allows_retry && !error.starts_with("state.conflict:"))
                     .and_then(|retry| retry.delay_after(attempt))
                 {
                     let until = Utc::now() + chrono::Duration::from_std(delay)?;

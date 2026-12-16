@@ -148,6 +148,49 @@ Disabled by default, see xref:setup:security.adoc[].
 |Turn CSV into items or export items as a CSV binary object. See <<csv-nodes>>.
 |===
 
+[#variable-stack]
+== Variables and stacks
+
+`$vars` is an environment snapshot fixed at enqueue. Use *Variable* for
+non-secret JSON that can change during a run. Choose *This flow* to share
+across revisions or *Tenant* to share across workflows. Test runs and live
+runs have separate state. A called flow uses its own ID and the originating
+lane. Workflow authors can read and write shared values through nodes even
+when only administrators can manage them directly. Values can appear in
+run history. Store secrets in credentials.
+
+. Get `cursor`. Inspect `{{ $json.variable.found }}`: missing returns false,
+  null value and null revision; a stored null has a revision and is found.
+. Fetch and process a page using `{{ $json.variable.value }}`. Keep the
+  original revision. Connect Set after successful processing, choosing a
+  different result field if `variable` is still present.
+. Set the next cursor with *If revision matches*, or *If absent* on first
+  use. A conflict requires another read. Unconditional Set is last writer
+  wins. Delete returns the previous result. Increment starts at zero and
+  accepts signed safe integers only. Each change commits with its node
+  output. A later failure does not undo it; make external effects idempotent.
+
+Use *Flow settings → Variables* or *Manage variables* on a node. Administrators
+can also open *Admin settings → Environment variables → Variables*. Choose
+the lane before editing. A save is immediate and independent of publishing.
+History pruning, archiving and rollback preserve state; hard deletion removes
+the flow's values. New copies and imports have fresh flow state. Tenant
+references address existing destination names. Limits: 256 names per flow,
+10,000 per tenant across both lanes and scopes, 16 KiB compact JSON per value.
+
+*Stack* stores temporary JSON by name in a single run. Push `{{ $json.orderId }}`
+before a step that replaces input. Pop restores it as `{{ $json.stack.value }}`.
+Peek does not consume it. Both distinguish a found null from an empty stack.
+Size and Clear report the resulting depth. Stacks survive pauses and worker
+changes but end on success, failure or cancellation. Child runs and replays
+start empty. A run can hold 32 non-empty stacks, 1,024 entries and 1 MiB total.
+
+Both nodes act once per batch using the first item. The result is added to
+each item; choose an unused result field. Empty inputs skip the operation.
+Use explicit edges to order changes, including on parallel branches. Names
+are case-sensitive, start with an ASCII letter or underscore and contain
+at most 64 ASCII letters, digits and underscores.
+
 [#data-operations]
 == Transform Text, Regex and Math
 

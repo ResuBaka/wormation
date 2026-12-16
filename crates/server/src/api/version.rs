@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::types::Json;
 use tonic::{Request, Response, Status};
+use wormation_app::workflow_variables as state;
 use wormation_app::{bundles, environments, flows, git, history, version_diff};
 use wormation_auth::Scope;
 use wormation_credentials::Address;
@@ -16,6 +17,22 @@ use super::{
 use crate::{AppState, auth};
 
 pub struct VersionApi(pub AppState);
+
+fn state_owner<T>(
+    req: &Request<T>,
+    scope: Option<&pb::WorkflowVariableScope>,
+    access: Scope,
+) -> Result<wormation_db::workflow_variables::Owner, Status> {
+    let caller = auth::require_scope(req, access)?;
+    let scope = scope.ok_or_else(|| Status::invalid_argument("choose a scope"))?;
+    state::owner(
+        caller.tenant_id,
+        scope.flow_id.as_deref().map(parse_id).transpose()?,
+        scope.live,
+        caller.allows(Scope::Admin),
+    )
+    .map_err(app_err)
+}
 
 fn policy_pb(policy: history::Policy) -> pb::RetentionPolicy {
     pb::RetentionPolicy {
@@ -384,6 +401,72 @@ impl VersionService for VersionApi {
         .await
         .map_err(app_err)?;
         Ok(Response::new(pb::CreateEnvironmentResponse {}))
+    }
+
+    async fn list_workflow_variables(
+        &self,
+        req: Request<pb::ListWorkflowVariablesRequest>,
+    ) -> Result<Response<pb::ListWorkflowVariablesResponse>, Status> {
+        let i = req.get_ref();
+        let owner = state_owner(&req, i.scope.as_ref(), Scope::FlowsRead)?;
+        let (rows, next) = state::list(&self.0.pool, owner, &i.search, &i.after, i.limit)
+            .await
+            .map_err(app_err)?;
+        let entries = rows
+            .into_iter()
+            .map(|row| pb::WorkflowVariableMetadata {
+                name: row.name,
+                kind: row.kind,
+                revision: row.revision.to_string(),
+                writer: row.writer,
+                bytes: row.bytes,
+                updated_at: row.updated_at.to_rfc3339(),
+            })
+            .collect();
+        Ok(Response::new(pb::ListWorkflowVariablesResponse {
+            entries,
+            next: next.unwrap_or_default(),
+        }))
+    }
+
+    async fn get_workflow_variable(
+        &self,
+        req: Request<pb::GetWorkflowVariableRequest>,
+    ) -> Result<Response<pb::GetWorkflowVariableResponse>, Status> {
+        let i = req.get_ref();
+        let owner = state_owner(&req, i.scope.as_ref(), Scope::FlowsRead)?;
+        let value = state::get(&self.0.pool, owner, &i.name)
+            .await
+            .map_err(app_err)?;
+        Ok(Response::new(pb::GetWorkflowVariableResponse {
+            found: value["found"] == true,
+            value_json: value["value"].to_string(),
+            revision: value["revision"].as_str().unwrap_or_default().into(),
+        }))
+    }
+
+    async fn set_workflow_variable(
+        &self,
+        req: Request<pb::SetWorkflowVariableRequest>,
+    ) -> Result<Response<pb::SetWorkflowVariableResponse>, Status> {
+        let i = req.get_ref();
+        let owner = state_owner(&req, i.scope.as_ref(), Scope::FlowsWrite)?;
+        let revision = state::set(&self.0.pool, owner, &i.name, &i.value_json, &i.revision)
+            .await
+            .map_err(app_err)?;
+        Ok(Response::new(pb::SetWorkflowVariableResponse { revision }))
+    }
+
+    async fn delete_workflow_variable(
+        &self,
+        req: Request<pb::DeleteWorkflowVariableRequest>,
+    ) -> Result<Response<pb::DeleteWorkflowVariableResponse>, Status> {
+        let i = req.get_ref();
+        let owner = state_owner(&req, i.scope.as_ref(), Scope::FlowsWrite)?;
+        state::delete(&self.0.pool, owner, &i.name, &i.revision)
+            .await
+            .map_err(app_err)?;
+        Ok(Response::new(pb::DeleteWorkflowVariableResponse {}))
     }
 
     async fn list_variables(

@@ -30,6 +30,7 @@ import { conversationSessionKey } from './workflowChat'
 
 const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptField.vue'))
 const SqlField = defineAsyncComponent(() => import('./fields/SqlField.vue'))
+const WorkflowVariables = defineAsyncComponent(() => import('@/components/WorkflowVariables.vue'))
 const DatabaseArguments = defineAsyncComponent(() => import('./fields/DatabaseArguments.vue'))
 const AgentLibrary = defineAsyncComponent(() => import('./fields/AgentLibrary.vue'))
 const DocumentFlow = defineAsyncComponent(() => import('./fields/DocumentFlow.vue'))
@@ -297,6 +298,26 @@ function applyExpanded() {
           class="muted"
         >
           This node has no parameters.
+        </p>
+        <template v-if="nodeType?.type === 'core.variable'">
+          <p class="text-xs text-muted-foreground">
+            One operation per batch, using the first item. Test runs and live runs have separate values. Tenant values can be read and changed by every workflow. Never store secrets.
+          </p>
+          <WorkflowVariables
+            :key="nodeId"
+            picker
+            :flow-id="context?.flowId ?? ''"
+            :flow-name="context?.flowName"
+            :tenant="config.scope === 'tenant'"
+            :readonly="readonly"
+            @use="(name, scope) => change({ name, scope })"
+          />
+        </template>
+        <p
+          v-else-if="nodeType?.type === 'core.stack'"
+          class="text-xs text-muted-foreground"
+        >
+          One operation per batch in this run only. Push uses the first item. Depth reports the size after the operation. Peek and Pop also return found and value. Order operations with edges.
         </p>
         <div
           v-for="field in visible"

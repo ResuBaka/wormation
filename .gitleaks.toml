@@ -39,8 +39,23 @@ commits = [
   "f6f9492b129f4c09b94aeecfe4e19817941c5812",
   "81f53d6ae9815841f9d5bcdf4332e774fd3c2b8d",
   "c5bc2b5b43dbc8e113126728641433bdfa505606",
+  "19e786850c199893a0a02ff8ea57c90a50caa710",
+  "256f52e71eed45ec2f618f40a0691a6094501ae5",
+  "53e007aadf60d3692c65f8e914da36519ec18bb9",
+  "d112f1dbca1962894a3a46ea05c99814dea2df2a",
+  "435224db1ad2792afad2ad748a265c2b8810aca5",
+  "f6f192b9d03ffd347f673f65dc47a5bc73e59a6d",
 ]
 paths = ['''^examples/node-smoke-tests/(fixtures/)?[0-9][0-9]-[^/]+\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"key":\s*"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}",?\s*$''']
+
+[[allowlists]]
+description = "Workflow UUIDs in the imported tutorial bundles"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["4e0e9c15b65ee98ba6f2d32e36df04feb03b0822"]
+paths = ['''^docs/modules/tutorials/attachments/(01|05|09|11)-[^/]+\.json$''']
 regexTarget = "line"
 regexes = ['''^\s*"key": "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}",?\s*$''']
 

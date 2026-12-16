@@ -4,10 +4,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{ExprError, Scope, render, to_text};
+mod typed;
+pub use typed::{Patterns, Typed, catalogue};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConditionGroup {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub convert_types: bool,
     #[serde(default)]
     pub combinator: Combinator,
     #[serde(default)]
@@ -73,18 +77,31 @@ pub enum Operator {
     IsFalse,
     Exists,
     NotExists,
+    #[serde(untagged)]
+    Typed(Typed),
 }
 
 impl ConditionGroup {
     pub fn validate(value: &Value, path: &str) -> Result<(), String> {
+        Self::prepare(value, path, &mut Patterns::new())
+    }
+
+    pub fn prepare(value: &Value, path: &str, patterns: &mut Patterns) -> Result<(), String> {
         fn walk(
             group: &Value,
             path: &str,
             depth: usize,
             groups: &mut usize,
             conditions: &mut usize,
+            patterns: &mut Patterns,
+            bounded: bool,
         ) -> Result<(), String> {
             *groups += 1;
+            if let Some(setting) = group.get("convertTypes")
+                && (depth != 1 || !setting.is_boolean())
+            {
+                return Err(format!("{path}: convertTypes must be a root boolean"));
+            }
             if depth > 4 || *groups > 16 {
                 return Err(format!(
                     "{path}: use at most 16 groups and four group levels"
@@ -106,14 +123,29 @@ impl ConditionGroup {
             for (index, entry) in entries.into_iter().flatten().enumerate() {
                 let path = format!("{path}.{}", index + 1);
                 if entry.get("conditions").is_some() || entry.get("combinator").is_some() {
-                    walk(entry, &path, depth + 1, groups, conditions)?;
+                    walk(
+                        entry,
+                        &path,
+                        depth + 1,
+                        groups,
+                        conditions,
+                        patterns,
+                        bounded,
+                    )?;
                 } else {
                     *conditions += 1;
-                    if *conditions > 64 {
+                    if bounded && *conditions > 64 {
                         return Err(format!("{path}: use at most 64 conditions"));
                     }
-                    serde_json::from_value::<Condition>(entry.clone())
+                    if entry.get("convertTypes").is_some() {
+                        return Err(format!("{path}: convertTypes belongs on the root group"));
+                    }
+                    let condition = serde_json::from_value::<Condition>(entry.clone())
                         .map_err(|error| format!("{path}: {error}"))?;
+                    if let Operator::Typed(op) = condition.operator {
+                        op.validate(entry, &condition, patterns)
+                            .map_err(|err| format!("{path}: {err}"))?;
+                    }
                 }
             }
             Ok(())
@@ -124,24 +156,29 @@ impl ConditionGroup {
                 .iter()
                 .any(|entry| entry.get("conditions").is_some() || entry.get("combinator").is_some())
         });
-        if nested {
-            if serde_json::to_vec(value).expect("JSON serializes").len() > 64 * 1024 {
-                return Err(format!("{path}: grouped conditions allow at most 64 KiB"));
-            }
-            walk(value, path, 1, &mut 0, &mut 0)
-        } else {
-            serde_json::from_value::<Self>(value.clone())
-                .map(|_| ())
-                .map_err(|error| format!("{path}: {error}"))
+        if nested && serde_json::to_vec(value).expect("JSON serializes").len() > 64 * 1024 {
+            return Err(format!("{path}: grouped conditions allow at most 64 KiB"));
         }
+        if !value.is_object() || value.get("conditions").is_some_and(|v| !v.is_array()) {
+            return Err(format!(
+                "{path}: expected a condition group with an array of conditions"
+            ));
+        }
+        walk(value, path, 1, &mut 0, &mut 0, patterns, nested)
     }
 
     /// An empty group matches everything.
     pub fn evaluate(&self, scope: &Scope) -> Result<bool, ExprError> {
+        self.evaluate_prepared(scope, &Patterns::new())
+    }
+    pub fn evaluate_prepared(&self, scope: &Scope, patterns: &Patterns) -> Result<bool, ExprError> {
+        self.run(scope, self.convert_types, patterns)
+    }
+    fn run(&self, scope: &Scope, convert: bool, patterns: &Patterns) -> Result<bool, ExprError> {
         match self.combinator {
             Combinator::And => {
                 for c in &self.conditions {
-                    if !c.evaluate(scope)? {
+                    if !c.evaluate(scope, convert, patterns)? {
                         return Ok(false);
                     }
                 }
@@ -149,7 +186,7 @@ impl ConditionGroup {
             }
             Combinator::Or => {
                 for c in &self.conditions {
-                    if c.evaluate(scope)? {
+                    if c.evaluate(scope, convert, patterns)? {
                         return Ok(true);
                     }
                 }
@@ -160,17 +197,28 @@ impl ConditionGroup {
 }
 
 impl Clause {
-    fn evaluate(&self, scope: &Scope) -> Result<bool, ExprError> {
+    fn evaluate(
+        &self,
+        scope: &Scope,
+        convert: bool,
+        patterns: &Patterns,
+    ) -> Result<bool, ExprError> {
         match self {
-            Self::Condition(condition) => condition.evaluate(scope),
-            Self::Group(group) => group.evaluate(scope),
+            Self::Condition(condition) => condition.run(scope, convert, patterns),
+            Self::Group(group) => group.run(scope, convert, patterns),
         }
     }
 }
 
 impl Condition {
     pub fn evaluate(&self, scope: &Scope) -> Result<bool, ExprError> {
+        self.run(scope, false, &Patterns::new())
+    }
+    fn run(&self, scope: &Scope, convert: bool, patterns: &Patterns) -> Result<bool, ExprError> {
         use Operator::*;
+        if let Typed(op) = self.operator {
+            return op.evaluate(self, scope, convert, patterns);
+        }
         let left = render(&self.left, scope)?;
         let right = || render(&self.right, scope);
         Ok(match self.operator {
@@ -195,6 +243,7 @@ impl Condition {
             IsFalse => truthy(&left) == Some(false),
             Exists => !left.is_null(),
             NotExists => left.is_null(),
+            Typed(_) => unreachable!(),
         })
     }
 }

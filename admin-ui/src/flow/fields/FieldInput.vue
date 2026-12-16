@@ -76,6 +76,7 @@ function setNumber(v: string | number) {
   <ConditionsField
     v-else-if="field.type === 'conditions'"
     v-model="model"
+    :operators="field.operators"
     :input-id="inputId"
     :node-id="nodeId"
     :run-id="runId"
@@ -99,6 +100,7 @@ function setNumber(v: string | number) {
   <RulesField
     v-else-if="field.type === 'rules'"
     v-model="model"
+    :operators="field.operators"
     :input-id="inputId"
     :node-id="nodeId"
     :run-id="runId"

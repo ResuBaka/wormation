@@ -6,10 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 import ConditionsField from './ConditionsField.vue'
-import { type ConditionGroup, newCondition } from './operators'
+import { type ConditionGroup, newCondition, type WorkflowOperator } from './operators'
 
 type Rule = { name?: string; conditions?: ConditionGroup }
-defineProps<{ inputId: string; nodeId: string; runId?: string; readonly?: boolean }>()
+defineProps<{ inputId: string; nodeId: string; runId?: string; readonly?: boolean; operators?: WorkflowOperator[] }>()
 const model = defineModel<Rule[] | undefined>()
 const rules = computed(() => model.value ?? [])
 
@@ -48,6 +48,8 @@ function update(i: number, patch: Partial<Rule>) {
         </Button>
       </div>
       <ConditionsField
+        :operators="operators"
+        :title="`Rule ${i + 1} conditions`"
         :model-value="rule.conditions"
         :input-id="`${inputId}-${i}`"
         :node-id="nodeId"
@@ -61,7 +63,7 @@ function update(i: number, patch: Partial<Rule>) {
       variant="ghost"
       size="sm"
       class="text-primary-text"
-      @click="model = [...rules, { name: '', conditions: { combinator: 'and', conditions: [newCondition()] } }]"
+      @click="model = [...rules, { name: '', conditions: { combinator: 'and', conditions: [newCondition(operators)] } }]"
     >
       <Plus /> Add rule
     </Button>

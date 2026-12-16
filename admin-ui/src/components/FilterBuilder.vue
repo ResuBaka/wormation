@@ -31,6 +31,7 @@ const props = withDefaults(defineProps<{
 const slots = defineSlots<{
   default?(): unknown
   field?(props: { condition: FilterCondition; label: string; update: (field: string) => void }): unknown
+  operator?(props: { condition: FilterCondition; label: string; update: (operator: string) => void }): unknown
   operands(props: FilterOperandsSlot): unknown
 }>()
 const group = defineModel<FilterGroup>({ required: true })
@@ -149,6 +150,15 @@ function available(options: Option[], value: string | undefined, unavailableLabe
             v-bind="slotProps"
           />
         </template>
+        <template
+          v-if="slots.operator"
+          #operator="slotProps"
+        >
+          <slot
+            name="operator"
+            v-bind="slotProps"
+          />
+        </template>
         <template #operands="slotProps">
           <slot
             name="operands"
@@ -190,14 +200,21 @@ function available(options: Option[], value: string | undefined, unavailableLabe
               @update:model-value="update(index, { id: entry.id, kind: 'condition', field: $event })"
             />
           </slot>
-          <SimpleSelect
-            :model-value="entry.operator"
-            :options="available(entry.field || slots.field ? operators(entry.field ?? '') : [], entry.operator, 'Unavailable operator')"
-            :aria-label="`${conditionLabel(index)} operator`"
-            placeholder="Choose operator"
-            :disabled="readonly || (!slots.field && !fields.some((field) => field.value === entry.field))"
-            @update:model-value="update(index, { ...entry, operator: $event, operands: keepOperandsOnOperatorChange ? entry.operands : undefined })"
-          />
+          <slot
+            name="operator"
+            :condition="entry"
+            :label="conditionLabel(index)"
+            :update="(operator: string) => update(index, { ...entry, operator })"
+          >
+            <SimpleSelect
+              :model-value="entry.operator"
+              :options="available(entry.field || slots.field ? operators(entry.field ?? '') : [], entry.operator, 'Unavailable operator')"
+              :aria-label="`${conditionLabel(index)} operator`"
+              placeholder="Choose operator"
+              :disabled="readonly || (!slots.field && !fields.some((field) => field.value === entry.field))"
+              @update:model-value="update(index, { ...entry, operator: $event, operands: keepOperandsOnOperatorChange ? entry.operands : undefined })"
+            />
+          </slot>
         </div>
         <slot
           name="operands"

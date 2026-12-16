@@ -798,9 +798,27 @@ HTML and CSS are emitted as document text; they are not sanitized for publishing
 == Conditions
 
 If, Filter and Switch use the same condition editor.
-Each condition compares a *left* value (usually `{{ $json.field }}`) with a *right* value using an operator:
-equality, contains, starts/ends with, regex, `>`, `≥`, `<`, `≤`, is empty, is true/false, exists.
-Numbers compare numerically, also when one side is a string holding a number (`"18"`).
+Choose a type and operation or search across both. Compare `{{ $json.line_count }}`
+using *Number* → *is greater than* and enter `4`. A number `5` matches;
+the string `"5"` only matches with *Convert types where required*.
+This setting applies to the whole condition tree, separately for each Switch rule.
+It accepts trimmed JSON numbers and case-insensitive boolean strings and converts
+numbers or booleans to text for string operations. It never parses collections
+or guesses dates. *Automatic (legacy)* retains its original loose comparisons.
+Upgrade all workers and servers before enabling typed writes: older readers reject the new IDs.
+
+For priority orders, use *Array* → *contains* on `{{ $json.tags }}` with
+`priority` in String mode. Add an *Any* subgroup: `{{ $json.dueAt }}` is
+before `2026-04-01T08:30:00Z` or `{{ $json.customer }}` is empty.
+Date & Time compares RFC 3339 instants, including offsets. Membership compares
+JSON values exactly. Length counts direct array elements. String operations
+are case-sensitive; use Rust regex syntax without delimiters (4 KiB pattern,
+1 MiB compiled limit).
+
+Missing and null values do not exist. Both are empty, as are `""`, `[]`
+and `{}`. Whitespace, zero, false and `{"email":null}` are not empty.
+Wrong left types do not match even negative comparisons. Invalid dynamic
+right operands raise item errors only when evaluated.
 Combine conditions with *All (AND)* or *Any (OR)*, and select *Add group*
 to nest conditions that use a different combinator. A condition list without
 any entries matches every item. Editing the conditions within a Switch rule

@@ -14,7 +14,10 @@ mod functions;
 pub use functions::call as call_function;
 mod parser;
 
-pub use condition::{Combinator, Condition, ConditionGroup, Operator};
+pub use condition::{
+    Combinator, Condition, ConditionGroup, Operator, Patterns as ConditionPatterns,
+    catalogue as condition_operators,
+};
 pub use eval::CompiledExpression;
 pub use functions::{FUNCTIONS, compare, date, format_date, shift_days, value_size};
 

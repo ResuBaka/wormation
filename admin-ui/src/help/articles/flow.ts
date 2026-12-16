@@ -205,6 +205,8 @@ export default {
       id: 'workflow-conditions',
       steps: [
         'In If or Filter, open Conditions. In Switch, add a routing rule first. Use Add condition to compare a left value and, where needed, a right value. Switch either value to Expression to read from the current item.',
+        'Select a type and operation, or search for one. For example, compare {{ $json.line_count }} using Number → is greater than and enter 4. Only numeric values match unless you enable Convert types where required for this group or Switch rule. Automatic (legacy) comparisons keep their original behavior.',
+        'To keep priority orders, use Array → contains on {{ $json.tags }} and enter priority as a String. Add an Any group: {{ $json.dueAt }} is before a deadline with an explicit offset, or {{ $json.customer }} is empty. An empty object matches; an object with an email key set to null does not.',
         'Choose All (AND) to require every condition or Any (OR) to require at least one. Use Add group when part of the rule needs different logic. For example, put Status is equal to open and Status is equal to review in an Any group inside an All group that also requires Priority > 2.',
         'Test the node and check its outputs. If routes to true or false. Filter keeps matching items. Switch applies its First matching rule or All matching rules setting and can send unmatched items to Fallback.',
       ],

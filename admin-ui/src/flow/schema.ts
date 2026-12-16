@@ -1,5 +1,6 @@
 // Node metadata helpers: config form schema, ports and labels.
 import { type NodeSettings, type NodeType, OnError } from '@/gen/wormation/v1/flow_pb'
+import type { WorkflowOperator } from './fields/operators'
 
 export const MAIN = 'main'
 export const ERROR = 'error'
@@ -45,6 +46,7 @@ export type Field = {
   mapArrayPath?: boolean
   runtimeType?: RuntimeParameterType
   options?: { value: string; label: string }[]
+  operators?: WorkflowOperator[]
   generators?: FakerGenerator[]
   maxFields?: number
   /** Show only while another field has one of these values. */

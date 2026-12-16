@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use wormation_expr::ConditionGroup;
+use wormation_expr::{ConditionGroup, ConditionPatterns};
 
 use super::descriptor;
 use crate::util::{config, schema};
@@ -17,11 +17,12 @@ struct ConditionConfig {
     conditions: ConditionGroup,
 }
 
-fn check_conditions(config: &Value) -> Result<(), String> {
+fn prepare_conditions(config: &Value) -> Result<ConditionPatterns, String> {
+    let mut patterns = ConditionPatterns::new();
     if let Some(conditions) = config.get("conditions") {
-        ConditionGroup::validate(conditions, "conditions")?;
+        ConditionGroup::prepare(conditions, "conditions", &mut patterns)?;
     }
-    Ok(())
+    Ok(patterns)
 }
 
 /// Evaluates `group` for each item and returns the per-item results.
@@ -29,12 +30,13 @@ fn evaluate_all(
     ctx: &NodeContext<'_>,
     items: &Items,
     group: &ConditionGroup,
+    patterns: &ConditionPatterns,
 ) -> Result<(Vec<Option<bool>>, Vec<ItemError>), NodeError> {
     let scope = ctx.scope();
     let mut matches = Vec::with_capacity(items.len());
     let mut errors = Vec::new();
     for (i, item) in items.iter().enumerate() {
-        match group.evaluate(&scope.item(item, items, i)) {
+        match group.evaluate_prepared(&scope.item(item, items, i), patterns) {
             Ok(value) => matches.push(Some(value)),
             Err(error) => {
                 ctx.item_error(&mut errors, i, item, error)?;
@@ -46,7 +48,13 @@ fn evaluate_all(
 }
 
 fn conditions_field() -> Value {
-    schema::field("conditions", "Conditions", "conditions")
+    with_operators(schema::field("conditions", "Conditions", "conditions"))
+}
+
+fn with_operators(mut field: Value) -> Value {
+    field["operators"] = wormation_expr::condition_operators();
+    field["convertTypes"] = json!({"type":"boolean","default":false,"scope":"root"});
+    field
 }
 
 /// Routes each item to `true` or `false`.
@@ -55,7 +63,7 @@ pub struct If;
 #[async_trait]
 impl Node for If {
     fn check_config(&self, config: &Value) -> Result<(), String> {
-        check_conditions(config)
+        prepare_conditions(config).map(drop)
     }
 
     fn descriptor(&self) -> NodeDescriptor {
@@ -73,10 +81,10 @@ impl Node for If {
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
-        self.check_config(ctx.config).map_err(NodeError::Config)?;
+        let patterns = prepare_conditions(ctx.config).map_err(NodeError::Config)?;
         let cfg: ConditionConfig = config(ctx.config)?;
         let items = ctx.take_main();
-        let (matches, errors) = evaluate_all(&ctx, &items, &cfg.conditions)?;
+        let (matches, errors) = evaluate_all(&ctx, &items, &cfg.conditions, &patterns)?;
         let (mut yes, mut no) = (Vec::new(), Vec::new());
         let mut sources = ctx.output_sources();
         for (i, (item, matched)) in items.into_iter().zip(matches).enumerate() {
@@ -106,7 +114,7 @@ pub struct Filter;
 #[async_trait]
 impl Node for Filter {
     fn check_config(&self, config: &Value) -> Result<(), String> {
-        check_conditions(config)
+        prepare_conditions(config).map(drop)
     }
 
     fn descriptor(&self) -> NodeDescriptor {
@@ -121,10 +129,10 @@ impl Node for Filter {
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
-        self.check_config(ctx.config).map_err(NodeError::Config)?;
+        let patterns = prepare_conditions(ctx.config).map_err(NodeError::Config)?;
         let cfg: ConditionConfig = config(ctx.config)?;
         let items = ctx.take_main();
-        let (matches, errors) = evaluate_all(&ctx, &items, &cfg.conditions)?;
+        let (matches, errors) = evaluate_all(&ctx, &items, &cfg.conditions, &patterns)?;
         let mut sources = ctx.output_sources();
         let out = items
             .into_iter()
@@ -178,21 +186,27 @@ enum SwitchMode {
     All,
 }
 
+fn prepare_rules(config: &Value) -> Result<ConditionPatterns, String> {
+    let mut patterns = ConditionPatterns::new();
+    if let Some(rules) = config.get("rules") {
+        let rules = rules.as_array().ok_or("rules must be an array")?;
+        for (index, rule) in rules.iter().enumerate() {
+            if let Some(conditions) = rule.get("conditions") {
+                ConditionGroup::prepare(
+                    conditions,
+                    &format!("rules.{}.conditions", index + 1),
+                    &mut patterns,
+                )?;
+            }
+        }
+    }
+    Ok(patterns)
+}
+
 #[async_trait]
 impl Node for Switch {
     fn check_config(&self, config: &Value) -> Result<(), String> {
-        if let Some(rules) = config.get("rules") {
-            let rules = rules.as_array().ok_or("rules must be an array")?;
-            for (index, rule) in rules.iter().enumerate() {
-                if let Some(conditions) = rule.get("conditions") {
-                    ConditionGroup::validate(
-                        conditions,
-                        &format!("rules.{}.conditions", index + 1),
-                    )?;
-                }
-            }
-        }
-        Ok(())
+        prepare_rules(config).map(drop)
     }
 
     fn descriptor(&self) -> NodeDescriptor {
@@ -206,7 +220,7 @@ impl Node for Switch {
                 "Routes items to one output per rule; unmatched items go to the fallback output.",
                 "signpost",
                 schema::form(vec![
-                    schema::field("rules", "Routing rules", "rules"),
+                    with_operators(schema::field("rules", "Routing rules", "rules")),
                     schema::select(
                         "mode",
                         "Mode",
@@ -236,7 +250,7 @@ impl Node for Switch {
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
-        self.check_config(ctx.config).map_err(NodeError::Config)?;
+        let patterns = prepare_rules(ctx.config).map_err(NodeError::Config)?;
         let cfg: SwitchConfig = config(ctx.config)?;
         if cfg.rules.is_empty() {
             return Err(NodeError::Config("add at least one rule".into()));
@@ -255,7 +269,7 @@ impl Node for Switch {
             matching.clear();
             let s = scope.item(item, &items, i);
             for (r, rule) in cfg.rules.iter().enumerate() {
-                match rule.conditions.evaluate(&s) {
+                match rule.conditions.evaluate_prepared(&s, &patterns) {
                     Ok(true) => {
                         matching.push(r);
                         if cfg.mode == SwitchMode::First {
@@ -304,6 +318,75 @@ mod tests {
             json!({ "age": 30 }),
             json!({ "age": 18 }),
         ]
+    }
+
+    #[tokio::test]
+    async fn typed_orders_route_with_nested_conditions_and_rule_local_conversion() {
+        let group = json!({"combinator":"and","conditions":[
+            {"left":"{{ $json.tags }}","operator":"arrayContains","right":"\"priority\""},
+            {"combinator":"or","conditions":[
+                {"left":"{{ $json.dueAt }}","operator":"dateTimeBefore","right":"2026-04-01T08:30:00Z"},
+                {"left":"{{ $json.customer }}","operator":"objectIsEmpty"}
+            ]}
+        ]});
+        let orders:Items=(0..5).map(|i|json!({
+            "tags":if i==4 {json!([])} else {json!(["priority"])},
+            "dueAt":if i==0||i==4 {"2026-04-01T10:00:00+02:00"} else {"2026-04-01T12:00:00Z"},
+            "customer":match i{2=>json!({}),3=>json!({"email":null}),_=>json!({"email":"a@example.test"})}
+        })).collect();
+        let cfg = json!({"conditions":group});
+        let expected = vec![orders[0].clone(), orders[2].clone()];
+        assert_eq!(
+            port(
+                Filter.execute(ctx(&cfg, orders.clone())).await.unwrap(),
+                "main"
+            ),
+            expected
+        );
+        let NodeResult::Output(ports) = If.execute(ctx(&cfg, orders.clone())).await.unwrap() else {
+            panic!()
+        };
+        assert_eq!(ports["true"], expected);
+        assert_eq!(ports["false"].len(), 3);
+        let rule = |convert| {
+            json!({"conditions":{"convertTypes":convert,"conditions":[{"combinator":"and","conditions":[
+                {"left":"{{ $json.line_count }}","operator":"numberGt","right":"4"}
+            ]}]}})
+        };
+        for mode in ["first", "all"] {
+            let cfg = json!({"rules":[rule(false),rule(true)],"fallback":true,"mode":mode});
+            let items = [json!(5), json!("5"), json!(4), json!("4x"), Value::Null]
+                .map(|v| json!({"line_count":v}))
+                .to_vec();
+            let NodeResult::Output(ports) = Switch.execute(ctx(&cfg, items)).await.unwrap() else {
+                panic!()
+            };
+            assert_eq!(ports["0"].len(), 1);
+            assert_eq!(ports["1"].len(), if mode == "first" { 1 } else { 2 });
+            assert_eq!(ports["fallback"].len(), 3);
+        }
+    }
+
+    #[test]
+    fn typed_validation_reports_paths() {
+        for leaf in [
+            json!({"left":"5","operator":"numberGt"}),
+            json!({"left":"5","operator":"numberGt","right":"5x"}),
+            json!({"left":"5","operator":"unknown"}),
+            json!({"combinator":"and","conditions":[],"convertTypes":true}),
+        ] {
+            let cfg = json!({"rules":[{},{"conditions":{"conditions":[leaf]}}]});
+            assert!(
+                Switch
+                    .check_config(&cfg)
+                    .unwrap_err()
+                    .contains("rules.2.conditions.1")
+            );
+        }
+        assert!(
+            If.check_config(&json!({"conditions":{"convertTypes":"true"}}))
+                .is_err()
+        );
     }
 
     #[tokio::test]

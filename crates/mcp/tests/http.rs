@@ -999,6 +999,22 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
         .unwrap();
     assert_eq!(draft["nodes"][1]["config"], config);
 
+    let mixed = json!({"conditions":{"convertTypes":true,"conditions":[
+        {"left":"{{ $json.line_count }}","operator":"numberGt","right":"4"},
+        {"left":"{{ $json.status }}","operator":"equals","right":"open"}
+    ]}});
+    let created = writer_client.call_tool(tool("create_flow", json!({
+        "name":"Typed and automatic",
+        "operations":[{"op":"add_node","type":"core.filter","id":"filter","after":"start","config":mixed}]
+    }))).await.unwrap().structured_content.unwrap();
+    let fetched = writer_client
+        .call_tool(tool("get_flow", json!({"id":created["id"]})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(fetched["nodes"][1]["config"], mixed);
+
     // A personal token loses run access immediately after its owner's role changes.
     let set_role = |role: &str| {
         sqlx::query("UPDATE memberships SET role = $3 WHERE tenant_id = $1 AND user_id = $2")

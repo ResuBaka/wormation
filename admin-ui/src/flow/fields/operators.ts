@@ -24,8 +24,16 @@ export function isUnary(op: string): boolean {
 }
 
 export type Condition = { left: string; operator: string; right: string }
-export type ConditionGroup = { combinator?: 'and' | 'or'; conditions?: (Condition | ConditionGroup)[] }
+export type ConditionGroup = { combinator?: 'and' | 'or'; conditions?: (Condition | ConditionGroup)[]; convertTypes?: boolean }
 
-export function newCondition(): Condition {
-  return { left: '{{ $json. }}', operator: 'equals', right: '' }
+export type WorkflowOperator = {
+  type: 'String' | 'Number' | 'Date & Time' | 'Boolean' | 'Array' | 'Object'
+  value: string
+  label: string
+  arity: 1 | 2
+  operand: 'none' | 'text' | 'regex' | 'number' | 'length' | 'timestamp' | 'boolean' | 'json'
+}
+
+export function newCondition(operators?: WorkflowOperator[]): Condition {
+  return { left: '{{ $json. }}', operator: operators?.some(o => o.value === 'stringEquals') ? 'stringEquals' : 'equals', right: '' }
 }

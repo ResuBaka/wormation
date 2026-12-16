@@ -751,6 +751,48 @@ mod tests {
     }
 
     #[test]
+    fn portable_mixed_conditions_preserve_rule_semantics() {
+        let registry = Registry::with_builtins(&BuiltinOptions::default());
+        let bundle = decode(include_str!(
+            "../../../examples/node-smoke-tests/04-if-filter-and-switch.json"
+        ))
+        .unwrap();
+        let source = &bundle.flows[0];
+        let rows = vec![versions::Portable {
+            id: Uuid::new_v4(),
+            portable_id: source.key,
+            name: source.name.clone(),
+            definition: sqlx::types::Json(source.definition.clone()),
+            settings: sqlx::types::Json(source.settings.clone()),
+            version: 1,
+        }];
+        let exported = export_workflows(rows, &[], &registry).unwrap();
+        let encoded = canonical_json(&super::bundle(exported, Default::default())).unwrap();
+        let imports =
+            prepare_draft_import(decode(&encoded).unwrap().flows, None, &[], &registry).unwrap();
+        let rules = |workflow: &Workflow| {
+            workflow
+                .definition
+                .nodes
+                .iter()
+                .find(|n| n.id == "switch")
+                .unwrap()
+                .config["rules"]
+                .clone()
+        };
+        let saved = rules(&imports[0].workflow);
+        assert_eq!(saved, rules(&bundle.flows[0]));
+        assert_eq!(
+            saved[0]["conditions"]["conditions"][0]["operator"],
+            "stringEquals"
+        );
+        assert_eq!(
+            saved[1]["conditions"]["conditions"][0]["operator"],
+            "equals"
+        );
+    }
+
+    #[test]
     fn only_draft_imports_defer_credential_resolution() {
         let registry = Registry::with_builtins(&BuiltinOptions::default());
         let mut workflow = decode(include_str!(

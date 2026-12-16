@@ -42,6 +42,50 @@ function catalogResponse(route: Route, message: Uint8Array) {
   })
 }
 
+test('choose typed operations and preserve selection and conversion across reload', async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('Expected the browser stack URL')
+  const transport = createGrpcWebTransport({ baseUrl: baseURL })
+  const { token } = await createClient(AuthService, transport).login(account)
+  const config = { conditions: { combinator: 'and', conditions: [
+    { left: '{{ $json.line_count }}', operator: 'stringEquals', right: '4' },
+  ] } }
+  const { flow } = await createClient(FlowService, transport).saveFlow({
+    flow: { name: 'Typed conditions', nodes: [start, { id: 'filter', type: 'core.filter', x: 290, configJson: JSON.stringify(config) }],
+      edges: [{ from: 'start', to: 'filter' }] },
+  }, { headers: { Authorization: `Bearer ${token}` } })
+  if (!flow) throw new Error('Missing filter')
+  await openFlow(page, flow.id)
+  await node(page, 'Filter').dblclick()
+  await page.getByRole('button', { name: 'String, is equal to' }).click()
+  const search = page.getByLabel('Search types and operations')
+  await search.fill('number is greater than')
+  await search.press('Enter')
+  await page.getByRole('switch', { name: /Convert types/ }).click()
+  await page.getByRole('button', { name: 'Save draft*', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
+  await page.reload()
+  await node(page, 'Filter').dblclick()
+  await expect(page.getByRole('switch', { name: /Convert types/ })).toBeChecked()
+  const picker = page.getByRole('button', { name: 'Number, is greater than', exact: true })
+  await picker.click()
+  await expect(page.getByRole('button', { name: 'Number', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await search.press('ArrowDown')
+  await expect(page.getByRole('option', { selected: true })).toHaveText('is greater than')
+  await search.press('Escape')
+  await expect(picker).toBeFocused()
+  await page.setViewportSize({ width: 390, height: 720 })
+  await picker.click()
+  await page.getByRole('button', { name: 'Number', exact: true }).click()
+  await page.getByRole('button', { name: 'Object', exact: true }).click()
+  await expect(page.getByRole('option')).toHaveCount(4)
+  await page.getByRole('option', { name: 'is empty', exact: true }).click()
+  await expect(page.getByLabel('Condition 1 right value', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Object, is empty' }).click()
+  await search.fill('length greater')
+  await search.press('Enter')
+  await expect(page.getByLabel('Condition 1 right value', { exact: true })).toHaveValue('4')
+})
+
 test('build and run a grouped Filter, and inspect If and Switch conditions', async ({ page, baseURL }) => {
   if (!baseURL) throw new Error('Expected the browser stack URL')
   const transport = createGrpcWebTransport({ baseUrl: baseURL })
@@ -68,7 +112,7 @@ test('build and run a grouped Filter, and inspect If and Switch conditions', asy
   await expect(page.getByRole('button', { name: 'Save draft*', exact: true })).toHaveCount(0)
   await node(page, 'Switch').dblclick()
   await expect(page.getByPlaceholder('Rule 1', { exact: true })).toHaveValue('Priority rule')
-  await expect(page.getByRole('group', { name: 'Conditions', exact: true })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Rule 1 conditions', exact: true })).toBeVisible()
 
   await node(page, 'Filter').dblclick()
   await page.getByRole('button', { name: 'Add group', exact: true }).press('Enter')
@@ -77,7 +121,10 @@ test('build and run a grouped Filter, and inspect If and Switch conditions', asy
   for (const [label, operator, value] of [['Condition 2.1', 'starts with', 'open'], ['Condition 2.2', 'ends with', 'review']]) {
     await group.getByRole('button', { name: 'Add condition', exact: true }).press('Enter')
     await group.getByRole('textbox', { name: `${label} left value`, exact: true }).fill('{{ $json.status }}')
-    await setOperator(page, label, operator)
+    await group.getByRole('button', { name: 'String, is equal to' }).click()
+    const search = page.getByLabel('Search types and operations')
+    await search.fill(`string ${operator}`)
+    await search.press('Enter')
     await group.getByRole('textbox', { name: `${label} right value`, exact: true }).fill(value)
   }
   await page.getByRole('button', { name: 'Save draft*', exact: true }).click()
@@ -85,6 +132,7 @@ test('build and run a grouped Filter, and inspect If and Switch conditions', asy
   await page.reload()
   await node(page, 'Filter').dblclick()
   await expect(group.getByRole('textbox', { name: 'Condition 2.2 right value' })).toHaveValue('review')
+  await expect(page.getByRole('button', { name: 'Automatic (legacy): >' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Run input', exact: true }).click()
   const input = page.getByRole('dialog', { name: 'Run input' })

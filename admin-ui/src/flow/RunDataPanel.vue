@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CircleAlert, Copy, Pin } from '@lucide/vue'
+import { create } from '@bufbuild/protobuf'
 import { computed, inject, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -13,7 +14,8 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { DataSide, type DataSource } from '@/gen/wormation/v1/run_pb'
+import { DataSide, type DataSource, GetNodeDataResponseSchema } from '@/gen/wormation/v1/run_pb'
+import { pinActions, type LocalSource } from './pins'
 
 import RunJsonView from './RunJsonView.vue'
 import { MAIN } from './schema'
@@ -24,7 +26,8 @@ import { dataFields, dragDataField, expressionNodes, type DataField, type InputP
  * panel is visible, and only the current page is kept in memory.
  */
 const props = defineProps<{
-  runId: string
+  runId?: string
+  localSources?: LocalSource[]
   nodeId: string
   side: 'input' | 'output'
   /** Changes when the node's status changes, to refresh the page. */
@@ -34,7 +37,8 @@ const props = defineProps<{
   canPin?: boolean
   insertField?: InsertMapping
 }>()
-const emit = defineEmits<{ pin: [port: string, items: unknown[]]; sample: [page?: InputPage] }>()
+const emit = defineEmits<{ sample: [page?: InputPage] }>()
+const actions = inject(pinActions, undefined)
 const highlighted = defineModel<number>('highlighted')
 const upstreamNodes = inject(expressionNodes)
 
@@ -63,13 +67,28 @@ let activeRequest: AbortController | undefined
 
 onUnmounted(() => activeRequest?.abort())
 
-const key = (s: DataSource) => `${s.nodeId}:${s.port}`
+const key = (s: DataSource) => JSON.stringify([s.nodeId, s.port, s.toPort])
 const sourceLabel = (s: DataSource) => {
   const name = upstreamNodes?.value.find(({ value }) => value === s.nodeId)?.label
   const source = name && name !== s.nodeId ? `${name} (${s.nodeId})` : s.nodeId
   const parts = props.side === 'input' ? [source, s.port !== MAIN ? s.port : ''] : [s.port]
   const target = props.side === 'input' && s.toPort !== MAIN ? ` → ${s.toPort}` : ''
+  if (props.localSources) {
+    const pinned = props.localSources.find(item => item.nodeId === s.nodeId && item.port === s.port)
+    return `Pinned · ${source} / ${s.port}${target} · ${s.itemCount} items${pinned?.items ? '' : ' (omitted)'}`
+  }
   return `${parts.filter(Boolean).join(' · ')}${target} (${s.itemCount} items)`
+}
+
+function localPage(inputs: LocalSource[]) {
+  const index = sources.value.findIndex(s => key(s) === selectedKey.value)
+  const first = index >= 0 ? index : Math.max(0, inputs.findIndex(s => s.items?.length))
+  const options = inputs.map(({ nodeId, port, toPort, items }) => ({ nodeId, port, toPort, itemCount: BigInt(items?.length ?? 0) }))
+  const items = inputs[first]?.items ?? []
+  return create(GetNodeDataResponseSchema, {
+    sources: options, selected: options[first], total: BigInt(items.length), status: 'pinned',
+    itemsJson: JSON.stringify(items.slice(offset.value, offset.value + PAGE)),
+  })
 }
 
 async function load() {
@@ -80,13 +99,13 @@ async function load() {
   loadError.value = ''
   if (props.mappingOnly) emit('sample')
   try {
-    const [nodeId, port] = selectedKey.value ? selectedKey.value.split(/:(.*)/s) : ['', '']
-    const res = await runClient.getNodeData({
+    const selected = sources.value.find(s => key(s) === selectedKey.value)
+    const res = props.localSources ? localPage(props.localSources) : await runClient.getNodeData({
       runId: props.runId,
       nodeId: props.nodeId,
       side: props.side === 'input' ? DataSide.INPUT : DataSide.OUTPUT,
-      sourceNodeId: nodeId,
-      sourcePort: port,
+      sourceNodeId: selected?.nodeId,
+      sourcePort: selected?.port,
       offset: BigInt(offset.value),
       limit: PAGE,
     }, { signal: request.signal })
@@ -114,7 +133,7 @@ async function load() {
 }
 
 watch(
-  [() => props.runId, () => props.nodeId, () => props.side],
+  [() => props.runId, () => props.nodeId, () => props.side, () => props.localSources],
   () => {
     showValues.value = false
     selectedKey.value = ''
@@ -168,20 +187,15 @@ function mapField(field: DataField) {
   if (!props.insertField?.(expression, field.arrayPath)) void copy(expression)
 }
 
-async function pin() {
-  const source = sources.value.find((entry) => key(entry) === selectedKey.value)
-  if (!source || pinning.value) return
-  const { runId, nodeId } = props
+const selectedSource = computed(() => sources.value.find(entry => key(entry) === selectedKey.value))
+const ports = computed(() => props.canPin && selectedSource.value ? actions?.ports(selectedSource.value.nodeId) ?? [] : [])
+async function pin(all = false) {
+  const source = selectedSource.value
+  if (!source || !props.runId || !actions || pinning.value) return
+  const signal = activeRequest?.signal
   pinning.value = true
   try {
-    const response = await runClient.getNodePin({ runId, nodeId, port: source.port })
-    const value: unknown = JSON.parse(response.itemsJson)
-    if (!Array.isArray(value)) throw new SyntaxError('Invalid pinned items')
-    if (props.runId === runId && props.nodeId === nodeId) emit('pin', source.port, value)
-  } catch (error) {
-    if (props.runId === runId && props.nodeId === nodeId) {
-      notifyError('Could not pin output', { error, message: error instanceof SyntaxError ? 'The recorded output is invalid.' : undefined })
-    }
+    await actions.capture(source.nodeId, props.runId, all ? undefined : source.port, () => !signal?.aborted)
   } finally {
     pinning.value = false
   }
@@ -292,6 +306,32 @@ const tableRows = computed(() => visibleItems.value.map(({ item, index }) => ({
       />
     </div>
 
+    <div
+      v-if="runId && selectedSource && ports.length && mappingReady"
+      class="flex flex-wrap items-center gap-1"
+    >
+      <Button
+        size="sm"
+        variant="outline"
+        :disabled="pinning || !items.length"
+        @click="pin()"
+      >
+        <Pin /> {{ side === 'output' ? 'Pin output' : `Pin source output · ${selectedSource.nodeId} / ${selectedSource.port}` }}
+      </Button>
+      <Button
+        v-if="side === 'output' && ports.length > 1"
+        size="sm"
+        variant="outline"
+        :disabled="pinning"
+        @click="pin(true)"
+      >
+        Pin all outputs
+      </Button>
+      <span
+        v-if="ports.length > 1"
+        class="muted"
+      >Pinning replaces this node. Unpinned ports return no items.</span>
+    </div>
     <p
       v-if="previewVisible && fields.length"
       class="text-xs text-muted-foreground"
@@ -328,16 +368,6 @@ const tableRows = computed(() => visibleItems.value.map(({ item, index }) => ({
           @click="copy(pageJson)"
         >
           <Copy />
-        </Button>
-        <Button
-          v-if="side === 'output' && canPin"
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Pin output"
-          :disabled="pinning"
-          @click="pin"
-        >
-          <Pin />
         </Button>
       </div>
       <ul

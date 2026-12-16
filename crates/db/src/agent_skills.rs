@@ -30,8 +30,16 @@ pub async fn validate(
     tenant: Uuid,
     definition: &wormation_engine::FlowDefinition,
 ) -> Result<()> {
+    validate_nodes(db, tenant, &definition.nodes).await
+}
+
+pub async fn validate_nodes<'a>(
+    db: &mut sqlx::PgConnection,
+    tenant: Uuid,
+    nodes: impl IntoIterator<Item = &'a wormation_engine::Node>,
+) -> Result<()> {
     let mut bindings = Vec::new();
-    for node in definition.nodes.iter().filter(|n| n.kind == "ai.agent") {
+    for node in nodes.into_iter().filter(|n| n.kind == "ai.agent") {
         bindings.extend(skill_bindings(&node.config["skills"]).map_err(|_| DbError::InvalidSkill)?);
     }
     if bindings.is_empty() {

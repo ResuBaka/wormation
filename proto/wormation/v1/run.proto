@@ -231,6 +231,8 @@ message StartRunRequest {
   repeated string breakpoint_node_ids = 9;
   // Supplies the input for a stop-before-target draft load.
   string trigger_sample_id = 10;
+  // Test only the draft target using its directly connected pinned outputs.
+  bool pinned_input = 11;
 }
 
 message HistoricalSource {
@@ -464,6 +466,8 @@ message GetNodePinRequest {
   string run_id = 1;
   string node_id = 2;
   string port = 3;
+  // Remaining JSON byte budget for this port, capped at 1 MiB.
+  optional uint32 max_bytes = 4;
 }
 
 message GetNodePinResponse {

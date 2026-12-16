@@ -82,6 +82,7 @@ async fn load_input_inside_loop_exposes_first_batch_without_running_target(pool:
             trigger_node: Some("start"),
             target_node: Some(target),
             stop_before_target: true,
+            pinned_input: false,
             reuse_run: None,
             historical: None,
             breakpoint_nodes: &[],

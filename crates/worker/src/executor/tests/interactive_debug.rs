@@ -34,6 +34,7 @@ async fn historical_run_reuses_all_ports_and_only_runs_the_requested_scope(pool:
         trigger_node: None,
         target_node: None,
         stop_before_target: false,
+        pinned_input: false,
         reuse_run: None,
         historical: Some(HistoricalSource {
             run: original.id,
@@ -134,6 +135,7 @@ async fn historical_run_refuses_missing_and_nonportable_data_without_queuing(poo
         trigger_node: None,
         target_node: None,
         stop_before_target: false,
+        pinned_input: false,
         reuse_run: None,
         historical: Some(HistoricalSource {
             run: original.id,
@@ -192,6 +194,7 @@ async fn breakpoints_park_and_resume_only_explicit_interactive_runs(pool: PgPool
             trigger_node: None,
             target_node: None,
             stop_before_target: false,
+            pinned_input: false,
             reuse_run: None,
             historical: None,
             breakpoint_nodes: &marked,

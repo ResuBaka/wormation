@@ -20,6 +20,7 @@ import { stickyNote } from './stickyNote'
 import NodeSettingsPanel from './NodeSettingsPanel.vue'
 import PanelResizeHandle from './PanelResizeHandle.vue'
 import RunDataPanel from './RunDataPanel.vue'
+import type { LocalSource } from './pins'
 import ExecutionError from './ExecutionError.vue'
 import ChildRuns from './ChildRuns.vue'
 import AgentTrace from './AgentTrace.vue'
@@ -48,6 +49,9 @@ const props = defineProps<{
   runError?: string
   name?: string
   pinned?: boolean
+  pinPorts?: string[]
+  localSources?: LocalSource[]
+  pinSummary?: string
   busy?: boolean
   canTest?: boolean
   testPackageFlow?: boolean
@@ -72,7 +76,7 @@ const emit = defineEmits<{
   'flush-note': []
   'update:config': [Config]; 'update:settings': [NodeSettings]; 'update:name': [string]
   'use-inline-loop': []
-  run: [action: 'input' | 'test']; pin: [port: string, items: unknown[]]; unpin: []
+  run: [action: 'input' | 'test']; managePins: []
   'update:input-trigger': [id?: string]
   close: []; delete: []; 'attach-recorded': []
 }>()
@@ -130,7 +134,7 @@ const canMap = computed(() => !note.value && !props.readonly && !props.nodeType?
 const paneVisible = computed(() => tab.value === 'params' && showMapping.value && canMap.value)
 const mappedHistory = computed(() => props.recordedWiringMatches ? props.recordedRunId : undefined)
 const mappingRunId = computed(() => paneVisible.value ? mappedHistory.value ?? props.runId : undefined)
-watch(mappingRunId, () => { inputPage.value = undefined })
+watch([mappingRunId, () => props.localSources], () => { inputPage.value = undefined })
 watch(() => props.recordedRunId, (id) => {
   if (!id && tab.value.startsWith('recorded-')) tab.value = 'params'
 })
@@ -278,7 +282,7 @@ const usage = computed(() => {
         :insert="insertTriggerField"
       />
       <ul
-        v-if="!mappingRunId"
+        v-if="!mappingRunId && !localSources"
         class="space-y-1 text-xs text-muted-foreground"
       >
         <li
@@ -295,10 +299,18 @@ const usage = computed(() => {
       >
         Upstream run failed: {{ inputError }}
       </p>
+      <p
+        v-if="pinSummary"
+        class="muted"
+      >
+        {{ pinSummary }}
+      </p>
       <RunDataPanel
-        v-if="mappingRunId && (mappedHistory || !inputRun || runFinished)"
+        v-if="localSources || (mappingRunId && (mappedHistory || !inputRun || runFinished))"
         :key="mappingRunId"
         :run-id="mappingRunId"
+        :local-sources="localSources"
+        :can-pin="!readonly && !mappedHistory && !!mappingRunId"
         :node-id="nodeId"
         side="input"
         :version="mappedHistory ? 'recorded' : inputVersion"
@@ -371,7 +383,7 @@ const usage = computed(() => {
           :status="nodeState.status === 'succeeded' && nodeState.errorCount ? 'succeeded_with_errors' : nodeState.status"
         />
         <span
-          v-else-if="!note && inputRun && runFinished"
+          v-else-if="!note && (localSources || (inputRun && runFinished))"
           class="text-xs text-muted-foreground"
         >Not run</span>
         <Button
@@ -472,12 +484,12 @@ const usage = computed(() => {
           <Play /> {{ testPackageFlow ? 'Test flow from here' : 'Test this node' }}
         </Button>
         <Button
-          v-if="pinned"
+          v-if="pinPorts?.length"
           size="sm"
           variant="ghost"
-          @click="emit('unpin')"
+          @click="emit('managePins')"
         >
-          <PinOff /> Unpin
+          <PinOff /> Manage pins
         </Button>
       </div>
       <p
@@ -646,7 +658,6 @@ const usage = computed(() => {
             side="output"
             :version="version"
             :can-pin="!readonly"
-            @pin="(port, items) => emit('pin', port, items)"
           />
         </TabsContent>
         <TabsContent

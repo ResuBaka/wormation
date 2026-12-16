@@ -46,6 +46,20 @@ pub async fn preview(
     }
     let mut run_input = Value::Null;
     let mut sample = json!({});
+    if !request.draft_item_json.is_empty() {
+        if request.draft_item_json.len() > 1024 * 1024
+            || !request.run_id.is_empty()
+            || request.sample.is_some()
+        {
+            return Err(Status::invalid_argument(
+                "Provide one local draft item up to 1 MiB without a run",
+            ));
+        }
+        sample = serde_json::from_str::<Value>(&request.draft_item_json)
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(|| Status::invalid_argument("Expected a draft item object"))?;
+    }
     let mut outputs = None;
     let variables;
     let templated = is_template(&request.expression);

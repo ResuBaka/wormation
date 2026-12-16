@@ -248,6 +248,8 @@ message PreviewExpressionRequest {
   // Select an input item from a connected source port in the run snapshot.
   ExpressionInputSample sample = 5;
   bool diagnostics = 6;
+  // One local draft item; mutually exclusive with recorded samples.
+  string draft_item_json = 7;
 }
 
 message PreviewExpressionResponse {

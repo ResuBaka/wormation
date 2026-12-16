@@ -145,10 +145,14 @@ async fn from_snapshot(
         .iter()
         .map(|state| (state.node_id.as_str(), state))
         .collect::<HashMap<_, _>>();
-    let path = run
-        .stop_node
-        .as_deref()
-        .map(|target| definition.run_scope(target, run.stop_before_target));
+    let path = run.stop_node.as_deref().map(|target| {
+        definition.execution_scope(
+            run.summary.trigger_node.as_deref(),
+            target,
+            run.stop_before_target,
+            run.pinned_input,
+        )
+    });
     let end = run.summary.finished_at.unwrap_or_else(Utc::now);
     let elapsed_ms = (end - run.summary.created_at).num_milliseconds().max(0);
     let queue_end = run

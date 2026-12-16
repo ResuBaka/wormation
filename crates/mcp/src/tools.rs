@@ -801,6 +801,8 @@ struct Start {
     target_node: Option<String>,
     /// With a draft and target, load the target's input without running it.
     stop_before_target: Option<bool>,
+    /// Run only the enabled draft target using its direct pinned input.
+    pinned_input: Option<bool>,
     /// Use a prepared trigger sample for a stop-before-target draft load.
     trigger_sample_id: Option<Uuid>,
     /// Reuse a completed run's upstream output when testing the target alone.
@@ -2710,7 +2712,10 @@ impl Mcp {
         if input.wait_seconds.unwrap_or_default() > 0 {
             crate::tenant(&parts, Scope::RunsRead)?;
         }
-        if input.reuse_run_id.is_some() || input.historical_source.is_some() {
+        if input.pinned_input == Some(true)
+            || input.reuse_run_id.is_some()
+            || input.historical_source.is_some()
+        {
             crate::tenant(&parts, Scope::RunsRead)?;
         }
         let historical = if let Some(source) = &input.historical_source {
@@ -2775,6 +2780,7 @@ impl Mcp {
                 trigger_node: input.trigger_node.as_deref(),
                 target_node: input.target_node.as_deref(),
                 stop_before_target: input.stop_before_target.unwrap_or_default(),
+                pinned_input: input.pinned_input.unwrap_or_default(),
                 reuse_run: input.reuse_run_id.as_deref().map(id).transpose()?,
                 historical,
                 breakpoint_nodes: &input.breakpoint_node_ids,

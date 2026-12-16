@@ -7,7 +7,7 @@ export const DATA_ARRAY_PATH = 'application/x-wormation-array-path'
 export type DataField = { path: string; label: string; depth: number; type: string; preview?: string; description?: string; arrayPath?: string }
 export type InsertMapping = (expression: string, arrayPath?: string) => boolean
 export type InputPage = {
-  runId: string
+  runId?: string
   nodeId: string
   sourceNodeId: string
   sourcePort: string

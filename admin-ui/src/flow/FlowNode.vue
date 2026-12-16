@@ -9,6 +9,7 @@ import { useFlowStore } from '@/stores/flows'
 import { useRunStore } from '@/stores/run'
 
 import type { NodeData } from './convert'
+import { pinActions } from './pins'
 import { categoryStyle } from './nodeCategories'
 import { outputKey, quickAddKey } from './quickAdd'
 import { totalItems } from './runview'
@@ -22,6 +23,7 @@ const props = defineProps<NodeProps<Node<NodeData>> & { breakpoint?: boolean; pa
 const emit = defineEmits<{ 'resize-start': [ResizeParams]; 'resize-end': [ResizeParams]; 'style-note': [NodeData['config']]; edit: [] }>()
 const note = computed(() => stickyNote(props.data.config))
 const flows = useFlowStore()
+const pins = inject(pinActions, undefined)
 const run = useRunStore()
 const { updateNodeInternals } = useVueFlow()
 const quickAdd = inject(quickAddKey, undefined)
@@ -167,12 +169,16 @@ watch(
           aria-hidden="true"
         />
       </span>
-      <Pin
+      <button
         v-if="data.pinData"
-        class="pin"
-        role="img"
-        aria-label="Pinned data"
-      />
+        class="pin nodrag"
+        :disabled="readonly"
+        aria-label="Manage pins"
+        @click.stop="pins?.manage(id)"
+        @dblclick.stop
+      >
+        <Pin class="size-3.5" />
+      </button>
       <CircleDot
         v-if="breakpoint || paused"
         class="absolute left-1 top-1 size-4 text-destructive"

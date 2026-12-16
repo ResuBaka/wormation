@@ -4,6 +4,15 @@ export default {
   intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
   sections: [
     {
+      title: 'Test with pinned data',
+      steps: [
+        'In Output choose Pin output for the whole selected port, even on a filtered page. Pin all outputs captures every port together. In Input use Pin source output to capture the named upstream port.',
+        'Open Manage pins from the canvas pin or node panel. Paste a JSON array of objects, replace from a recorded run, remove a port or clear all. Keep the total under 1 MiB per node. Saving the flow stores these samples for manual use only.',
+        'Choose Load input downstream. Direct pins appear immediately without a run. Other required branches still run and can have side effects. An enabled pin replaces all outputs; omitted ports and empty arrays supply no items.',
+        'Map fields and choose Test this node to execute only the open node. If an expression needs an earlier node hidden by a pin, unpin or change the sample. Production runs ignore pins.',
+      ],
+    },
+    {
       title: 'Schedule a flow in local time',
       steps: [
         'Add Schedule. Under Guided, choose Weekly, select Weekdays and set At to 09:00. Search Time zone for Berlin and choose Europe/Berlin. Check the sentence before saving.',

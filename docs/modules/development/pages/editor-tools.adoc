@@ -199,11 +199,26 @@ Open the node editor or use the *Node actions* (`…`) menu on the canvas:
 If you add a `linked()` reference to an indirect predecessor, load input again so the
 upstream steps can record ancestry for that reference.
 
-Click *Pin output* in the Output tab to save an entire port's output on the draft. The total
-limit is 1 MiB per node. A manual run substitutes pinned output when it reaches that node,
-allowing downstream changes to be tested with stable fixtures. Production webhooks and
-scheduled runs ignore pins. Use *Unpin* to remove the fixtures. Saving or exporting the flow
-includes its pins, so remove sample data that should not be shared first.
+Select *Pin output* in Output or *Pin source output* in Input to capture one complete
+recorded port, regardless of pagination or search. *Pin all outputs* captures every port
+from one run atomically. The limit is 1 MiB of serialized UTF-8 JSON per node.
+Open *Manage pins* from the canvas pin or node panel to paste an array of objects,
+replace a port, remove one or clear all. Each change can be undone.
+Saving or exporting the flow includes the samples. Remove sensitive data first.
+
+*Load input* stops at enabled pins along paths from the selected trigger. A pin
+replaces the whole node: omitted ports and explicit empty arrays supply no items.
+Direct pins display immediately without queuing a run. *Test this node* runs only
+the enabled, unpinned target when input is nonempty. For indirect or mixed inputs,
+only necessary upstream branches run; live branches can have side effects.
+References behind a cut require unpinning or another fixture. Disabled nodes still
+pass through. Ordinary manual execution reaches pins in graph order, and production
+triggers ignore them.
+
+Upgrade all workers before enabling the new server and editor together. The server
+requires every online worker to advertise `draft:pinned-input:v1`. The MCP run
+tool accepts `pinned_input: true` with a draft, target and applicable trigger for
+direct testing; use `stop_before_target` separately to load mixed inputs.
 
 == Reuse a historical execution
 

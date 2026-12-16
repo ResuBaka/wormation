@@ -43,6 +43,8 @@ import FlowBreadcrumbs from './FlowBreadcrumbs.vue'
 import FlowEdge from './FlowEdge.vue'
 import FlowIcon from './FlowIcon.vue'
 import FlowNode from './FlowNode.vue'
+import ManagePins from './ManagePins.vue'
+import { capturePins, pinActions, planPins, readPins, validatePins, type Pins, type LocalSource } from './pins'
 import { NOTE_INITIAL_WIDTH, noteSize } from './stickyNote'
 import type { ResizeParams } from '@xyflow/vue'
 import { useNodeDiagnostics } from './nodeDiagnostics'
@@ -490,6 +492,7 @@ useEventListener(window, 'pointercancel', finishCancelledDrag)
 
 async function restoreHistory(value: string | undefined) {
   if (!value || readonly.value) return
+  invalidatePins()
   applyingHistory = true
   const flow = fromJsonString(FlowSchema, value)
   applyAssistantDraft(flow)
@@ -1897,7 +1900,30 @@ function countInput(id: string) {
   }
   return total
 }
-const inputCount = computed(() => countInput(selectedId.value ?? ''))
+const pinPlan = computed(() => {
+  const trigger = inputTriggerId.value
+  const target = selectedId.value
+  if (!trigger || !target || packageName.value || readonly.value || selectedRecorded.value || !nodes.value.some(n => n.data?.pinData)) return
+  return planPins(nodes.value, edges.value, trigger, target)
+})
+const localInput = shallowRef<LocalSource[]>()
+const pinLoad = ref<string>()
+let pinGeneration = 0
+function invalidatePins() {
+  pinGeneration++
+  localInput.value = undefined
+  if (pinLoad.value && pinLoad.value === run.runId) run.clear()
+  pinLoad.value = undefined
+}
+watch(() => run.runId, id => { if (id) localInput.value = undefined })
+const needsTrigger = computed(() => pinPlan.value?.needsTrigger ?? true)
+const pinSummary = computed(() => {
+  const plan = pinPlan.value
+  if (!plan || !pinLoad.value || pinLoad.value !== run.runId) return
+  const ran = [...plan.steps].filter(id => !plan.pins.has(id) && run.nodes.get(id)?.status === 'succeeded')
+  return `Pinned: ${[...plan.pins.keys()].join(', ')} · Ran: ${ran.join(', ') || 'none'}`
+})
+const inputCount = computed(() => localInput.value?.reduce((total, source) => total + (source.items?.length ?? 0), 0) ?? countInput(selectedId.value ?? ''))
 const inputSources = computed(() => (incomingByNode.value.get(selectedId.value ?? '') ?? []).map((edge) => ({
   id: edge.id,
   label: `${nodes.value.find((node) => node.id === edge.source)?.data?.name || edge.source} · ${port(edge.sourceHandle)} → ${port(edge.targetHandle)}`,
@@ -1993,6 +2019,9 @@ function openMemberTest(triggerNodeId = selectedId.value) {
 }
 
 function canTest(id: string) {
+  if (localInput.value && selectedId.value === id) {
+    return !!inputCount.value && !selected.value?.data?.disabled && !selected.value?.data?.pinData
+  }
   const source = !stash.value && recorded.value?.nodeId === id ? recorded.value : undefined
   if (source && !typeOf(id)?.trigger) {
     return source.hasInput && recordedWiringMatches.value
@@ -2018,8 +2047,15 @@ async function nodeAction(nodeId: string, action: 'input' | 'test') {
   if (action === 'input') nodePanel.value?.openInput()
   if (readonly.value || runBusy.value) return
   if (action === 'test' && !canTest(nodeId)) return
-  if (action === 'input' && sampleBlocksLoad.value) return
-  const sample = action === 'input' && canLoadSample.value ? triggerSample.value?.id : undefined
+  if (action === 'input' && pinPlan.value?.direct) {
+    inputTrigger.value = inputTriggerId.value
+    run.clear()
+    partialRun.value = undefined
+    localInput.value = [...pinPlan.value.sources]
+    return
+  }
+  if (action === 'input' && needsTrigger.value && sampleBlocksLoad.value) return
+  const sample = action === 'input' && needsTrigger.value && canLoadSample.value ? triggerSample.value?.id : undefined
   if (packageName.value) {
     if (sample && inputTriggerId.value) {
       await loadMemberSample(nodeId, inputTriggerId.value, sample)
@@ -2118,9 +2154,12 @@ async function execute(
     return
   }
   const reuse = action === 'test' && !typeOf(targetNodeId)?.trigger
+  const pinnedInput = reuse && !!localInput.value && targetNodeId === selectedId.value
+  const scoped = !!pinPlan.value && (action === 'input' || pinnedInput || (reuse && pinLoad.value === run.runId))
+  const generation = pinGeneration
   const source = replay ?? (reuse && recorded.value?.nodeId === targetNodeId ? recorded.value : undefined)
   if (!auth.operator || stash.value || (readonly.value && (targetNodeId || reuse)) || runBusy.value) return
-  if (!sampleId && inputError.value && !reuse && !source) {
+  if (!sampleId && inputError.value && !reuse && !source && !(scoped && !needsTrigger.value)) {
     runAfterInputEdit.value = () => execute(targetNodeId, action)
     showInput.value = true
     return
@@ -2134,27 +2173,31 @@ async function execute(
     const names = debugLogNames(definition.nodes, reuse ? targetNodeId : undefined)
     const { runId } = await runClient.startRun({
       flowId: props.id,
-      inputJson: reuse || source || sampleId ? undefined : runInput.value,
+      inputJson: reuse || source || sampleId || (scoped && !needsTrigger.value) ? undefined : runInput.value,
       triggerSampleId: sampleId,
       draft: auth.editor ? definition : undefined,
-      triggerNodeId: source ? undefined : action === 'input' ? inputTriggerId.value : reuse ? runStatus.value?.triggerNodeId
+      triggerNodeId: source ? undefined : action === 'input' || pinnedInput ? inputTriggerId.value : reuse ? runStatus.value?.triggerNodeId
         : typeOf(targetNodeId)?.trigger ? targetNodeId : selectedTrigger,
       targetNodeId: source ? undefined : targetNodeId,
-      reuseRunId: reuse && !source ? run.runId : undefined,
+      reuseRunId: reuse && !source && !pinnedInput ? run.runId : undefined,
+      pinnedInput,
       stopBeforeTarget: action === 'input',
       historicalSource: source ? {
         runId: source.runId,
         nodeId: source.nodeId,
         mode: replay ? HistoricalRunMode.REUSE_OUTPUT : HistoricalRunMode.TEST_NODE,
       } : undefined,
-      breakpointNodeIds: auth.editor && (!action || (action === 'test' && honorBreakpoints.value))
+      breakpointNodeIds: auth.editor && !pinnedInput && (!action || (action === 'test' && honorBreakpoints.value))
         ? markedNodeIds.value : [],
     })
+    if (scoped && generation !== pinGeneration) return
+    pinLoad.value = scoped ? runId : undefined
+    localInput.value = undefined
     debugRun.value = { id: runId, names }
     partialRun.value = targetNodeId && action ? { id: runId, nodeId: targetNodeId, action, sample } : undefined
     void run.watch(runId)
   } catch (err) {
-    notifyError('Could not start the flow', { error: err })
+    if (!scoped || generation === pinGeneration) notifyError('Could not start the flow', { error: err })
   } finally {
     starting.value = false
   }
@@ -2173,15 +2216,49 @@ function updateNodePresentation(patch: Partial<Pick<NodeData, 'name' | 'pinData'
     ? { ...node, data: { ...node.data, ...patch } } : node)
 }
 
-function pinOutput(port: string, items: unknown[]) {
-  const pins = { ...parseConfig(selected.value?.data?.pinData || ''), [port]: items }
-  const pinData = JSON.stringify(pins)
-  if (new TextEncoder().encode(pinData).length > 1024 * 1024) {
-    notifyError('Could not pin output', { message: 'Pinned output exceeds 1 MiB per node.' })
-    return
-  }
-  updateNodePresentation({ pinData })
+const managedId = ref<string>()
+const managed = computed(() => nodes.value.find(n => n.id === managedId.value))
+function pinPorts(id: string) {
+  const data = nodes.value.find(n => n.id === id)?.data
+  if (!data || readonly.value || auth.tenantContextStale || ['core.approval', 'core.loop', 'core.note'].includes(data.type)) return []
+  return outputPorts(typeOf(id), data.config, data.settings, data.runtimePorts)
 }
+function setPins(id: string, pins: Pins) {
+  const ports = pinPorts(id)
+  if (!ports.length) return
+  const pinData = validatePins(pins, ports)
+  flushNote()
+  nodes.value = nodes.value.map(n => n.id === id && n.data ? { ...n, data: { ...n.data, pinData } } : n)
+}
+provide(pinActions, {
+  ports: pinPorts,
+  manage: id => { if (pinPorts(id).length) managedId.value = id },
+  async capture(id, runId, port, current) {
+    const data = nodes.value.find(n => n.id === id)?.data
+    const ports = pinPorts(id)
+    if (!data || !ports.length || runId !== run.runId) return
+    const original = snapshot()
+    const generation = pinGeneration
+    const selection = selectedId.value
+    const valid = () => current() && generation === pinGeneration && runId === run.runId && original === snapshot()
+      && selection === selectedId.value && !readonly.value && !auth.tenantContextStale
+    try {
+      const state = run.nodes.get(id)
+      if (!state || !['succeeded', 'skipped'].includes(state.status) || runStatus.value?.dataDiscarded
+        || Object.keys(state.itemCounts).some(key => !ports.includes(key))) {
+        throw Error('Recorded output is unavailable or the output ports have changed.')
+      }
+      const next = await capturePins(port ? readPins(data.pinData) : {}, ports, port ? [port] : ports, async (key, maxBytes) => {
+        if (!valid()) throw Error('The draft changed.')
+        if (!state.itemCounts[key]) return '[]'
+        return (await runClient.getNodePin({ runId, nodeId: id, port: key, maxBytes })).itemsJson
+      })
+      if (valid()) setPins(id, next)
+    } catch (error) {
+      if (valid()) notifyError('Could not pin output', { error })
+    }
+  },
+})
 
 async function stop() {
   try {
@@ -2275,6 +2352,7 @@ function onRunDeleted(id: string) {
 }
 
 const runStatus = computed(() => run.state?.run)
+watch([() => pinPlan.value?.signature, () => flowSettings.value.environment, () => props.id, selectedId, inputTriggerId], invalidatePins)
 
 const sampleSource = computed<SampleTrigger | undefined>((previous) => {
   if (readonly.value || !auth.operator) return
@@ -3123,6 +3201,16 @@ registerQuickActions('Flow editor actions', [
       @published="updateVersionState"
     />
 
+    <ManagePins
+      v-if="managed?.data && pinPorts(managed.id).length"
+      :key="managed.id"
+      :node-id="managed.id"
+      :pins="managed.data.pinData"
+      :ports="pinPorts(managed.id)"
+      :run-id="run.nodes.has(managed.id) && !runStatus?.dataDiscarded ? run.runId : undefined"
+      @apply="setPins(managed.id, $event)"
+      @close="managedId = undefined"
+    />
     <NodeSidePanel
       v-if="detailsOpen && selected?.data"
       :key="selected.id"
@@ -3145,6 +3233,9 @@ registerQuickActions('Flow editor actions', [
       :run-error="runFailure?.node?.id === selected.id || (partialRun?.id === run.runId && partialRun?.nodeId === selected.id && partialRun.action === 'test') ? runFailure?.message : undefined"
       :name="selected.data.name"
       :pinned="!!selected.data.pinData"
+      :pin-ports="pinPorts(selected.id)"
+      :local-sources="localInput"
+      :pin-summary="pinSummary"
       :busy="runBusy"
       :can-test="canTest(selected.id)"
       :test-package-flow="!!packageName && selected.data.type === 'trigger.subflow'"
@@ -3155,7 +3246,7 @@ registerQuickActions('Flow editor actions', [
       :upstream-nodes="upstreamNodes"
       :trigger-fields="triggerFields"
       :workflow-chat-input="sampleSource?.kind === 'trigger.conversation'"
-      :sample-blocks-load="sampleBlocksLoad"
+      :sample-blocks-load="needsTrigger && sampleBlocksLoad"
       :run-finished="!!runStatus?.finishedAt"
       :input-run="partialRun?.id === run.runId && partialRun?.nodeId === selected.id && partialRun.action === 'input'"
       :input-error="runFailure?.message"
@@ -3171,8 +3262,7 @@ registerQuickActions('Flow editor actions', [
       @update:name="updateNodePresentation({ name: $event })"
       @run="nodeAction(selected.id, $event)"
       @update:input-trigger="(trigger) => { if (trigger !== inputTriggerId) void clearSample(); inputTrigger = trigger }"
-      @pin="pinOutput"
-      @unpin="updateNodePresentation({ pinData: '' })"
+      @manage-pins="managedId = selected.id"
       @attach-recorded="useRecordedData"
       @delete="deleteNode(selected.id)"
       @close="closeDetails"
@@ -3186,7 +3276,7 @@ registerQuickActions('Flow editor actions', [
           class="mb-2"
         />
         <TriggerInput
-          v-if="sampleSource"
+          v-if="sampleSource && needsTrigger"
           v-model:example="sampleExample"
           :flow-id="id"
           :trigger="sampleSource"

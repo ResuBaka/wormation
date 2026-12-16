@@ -54,6 +54,7 @@ pub struct RunRow {
     pub variables: Json<Value>,
     pub stop_node: Option<String>,
     pub stop_before_target: bool,
+    pub pinned_input: bool,
     pub trace_detail: bool,
 }
 
@@ -74,7 +75,7 @@ pub async fn get(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<Option<RunR
     Ok(sqlx::query_as(concat!(
         "SELECT ",
         summary_columns!(),
-        ", r.definition, r.settings, r.variables, r.stop_node, r.stop_before_target, r.trace_detail
+        ", r.definition, r.settings, r.variables, r.stop_node, r.stop_before_target, r.pinned_input, r.trace_detail
           FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
          WHERE r.tenant_id = $1 AND r.id = $2"
     ))
@@ -467,8 +468,11 @@ pub async fn pin_output(
     run: Uuid,
     node: &str,
     port: &str,
+    max_bytes: Option<u32>,
 ) -> Result<Option<(i32, Option<Json<Value>>)>> {
-    let limit = wormation_engine::MAX_PIN_BYTES as i32;
+    let limit = max_bytes
+        .unwrap_or(u32::MAX)
+        .min(wormation_engine::MAX_PIN_BYTES as u32) as i32;
     Ok(sqlx::query_as(
         "SELECT o.size_bytes, CASE WHEN o.size_bytes <= $5 THEN o.items END
             FROM node_run_outputs o

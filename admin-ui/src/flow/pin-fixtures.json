@@ -1,0 +1,9 @@
+[
+  {"edges":["s:a","a:p","p:t"],"pins":["p","t"],"steps":["p"],"direct":true},
+  {"edges":["s:a","a:p","p:b","b:t"],"pins":["p"],"steps":["b","p"],"direct":false},
+  {"edges":["s:a","a:p","p:t","a:c","c:t"],"pins":["p"],"steps":["a","c","p","s"],"direct":false},
+  {"edges":["s:p","p:q","q:t"],"pins":["p","q"],"steps":["q"],"direct":true},
+  {"edges":["s:p","p:q","q:t"],"pins":["p","q"],"disabled":"q","steps":["p","q"],"direct":false},
+  {"edges":["s:p","p:t","other:b","b:t"],"pins":["p","b"],"steps":["p"],"direct":true},
+  {"edges":["s:p","p:t"],"pins":["t"],"steps":[],"direct":false}
+]

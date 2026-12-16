@@ -61,7 +61,8 @@ watch([preview, previewRunId, sample, () => props.nodeId, environment], ([source
       }
       const response = await flowClient.previewExpression({
         expression: source, runId, nodeId, environment, diagnostics: true,
-        sample: sample && { sourceNodeId: sample.sourceNodeId, sourcePort: sample.sourcePort, offset: sample.offset },
+        sample: runId && sample ? { sourceNodeId: sample.sourceNodeId, sourcePort: sample.sourcePort, offset: sample.offset } : undefined,
+        draftItemJson: sample && !runId ? JSON.stringify(sample.items[0]) : undefined,
       }, { signal: request.signal })
       if (!request.signal.aborted) {
         if (response.diagnostic) {

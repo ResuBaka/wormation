@@ -1685,6 +1685,7 @@ async fn disabled_http_forwards_items_and_can_be_reused(pool: PgPool) {
         trigger_node: None,
         target_node: Some("set"),
         stop_before_target: false,
+        pinned_input: false,
         reuse_run: Some(claim.id),
         historical: None,
         breakpoint_nodes: &[],
@@ -1723,6 +1724,205 @@ async fn disabled_http_forwards_items_and_can_be_reused(pool: PgPool) {
             .unwrap(),
         expected
     );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn pinned_input_cuts_credentials_and_reuses_only_planned_checkpoints(pool: PgPool) {
+    use wormation_app::runs::{self, Start};
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let tenant = DEFAULT_TENANT_ID;
+    let flow = start(&pool, number_flow(), json!({})).await;
+    queue::finish(&pool, flow.claim(), RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+    let mut graph = number_flow();
+    let mut source = node("p", "core.noop", json!({}));
+    source
+        .pin_data
+        .insert("main".into(), vec![json!({"amount":42})]);
+    graph.nodes.extend([
+        node(
+            "fetch",
+            "core.http",
+            json!({"url":"https://unused.invalid","authMode":"credential","credential":Uuid::new_v4()}),
+        ),
+        source,
+        node("later", "core.noop", json!({})),
+    ]);
+    graph.edges = vec![
+        Edge::new("start", "fetch"),
+        Edge::new("fetch", "p"),
+        Edge::new("p", "set"),
+        Edge::new("set", "later"),
+    ];
+    let request = Start {
+        flow: flow.flow_id,
+        draft: Some(&graph),
+        trace_detail: false,
+        trigger_node: Some("start"),
+        target_node: Some("set"),
+        stop_before_target: false,
+        pinned_input: true,
+        reuse_run: None,
+        historical: None,
+        breakpoint_nodes: &[],
+        settings: None,
+        input: &Value::Null,
+    };
+    assert!(matches!(
+        runs::start(&pool, &registry, tenant, Start { ..request }).await,
+        Err(wormation_app::Error::Conflict(_))
+    ));
+    sqlx::query("INSERT INTO worker_registrations (instance_id,worker_id,version,build_commit,last_seen_at,credential_key_id,node_capabilities) VALUES (gen_random_uuid(),'pin-test','1','test',now(),'',ARRAY[$1])")
+        .bind(wormation_engine::PIN_INPUT_CAPABILITY).execute(&pool).await.unwrap();
+    let mut indirect = graph.clone();
+    let mut invalid = graph.clone();
+    invalid.nodes[1].config =
+        json!({"assignments":[{"name":"amount","value":"{{ $('fetch').all()[0].amount }}"}]});
+    let failure = runs::start(
+        &pool,
+        &registry,
+        tenant,
+        Start {
+            draft: Some(&invalid),
+            ..request
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        failure
+            .to_string()
+            .contains("`fetch` is unavailable behind a pin"),
+        "{failure}"
+    );
+    indirect.nodes.push(node("live", "core.noop", json!({})));
+    indirect.edges[2] = Edge::new("p", "live");
+    indirect.edges.push(Edge::new("live", "set"));
+    assert!(
+        runs::start(
+            &pool,
+            &registry,
+            tenant,
+            Start {
+                draft: Some(&indirect),
+                ..request
+            }
+        )
+        .await
+        .is_err()
+    );
+    let mut reuse = None;
+    for (definition, before) in [(&graph, false), (&indirect, true), (&indirect, false)] {
+        let id = runs::start(
+            &pool,
+            &registry,
+            tenant,
+            Start {
+                draft: Some(definition),
+                stop_before_target: before,
+                pinned_input: definition == &graph,
+                reuse_run: reuse,
+                ..request
+            },
+        )
+        .await
+        .unwrap();
+        let run = queue::claim_next(&pool, "pin-test").await.unwrap().unwrap();
+        assert!(run.pinned_input);
+        let claim = run.claim();
+        assert_eq!(
+            run_once(&pool, &registry, LIMITS, run).await,
+            Outcome::Succeeded
+        );
+        queue::finish(&pool, claim, RunStatus::Succeeded, None)
+            .await
+            .unwrap();
+        let state = states(&pool, id).await;
+        assert!(
+            !state.contains_key("start")
+                && !state.contains_key("fetch")
+                && !state.contains_key("later")
+        );
+        assert_eq!(state.contains_key("set"), !before);
+        assert_eq!(state.contains_key("live"), definition == &indirect);
+        if before {
+            reuse = Some(id);
+        } else {
+            assert_eq!(
+                queue::port_items(&pool, tenant, id, "set", "main")
+                    .await
+                    .unwrap()[0]["amount"],
+                42
+            );
+        }
+        assert!(
+            queue::node_states(&pool, Uuid::new_v4(), id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let fixture = axum::Router::new().route(
+        "/",
+        axum::routing::get(move || async move {
+            counter.fetch_add(1, Ordering::SeqCst);
+            "{}"
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+    let mut mixed = graph.clone();
+    mixed.nodes[2].config = json!({"url": format!("http://{address}/")});
+    for expected in [0, 1] {
+        if expected == 1 {
+            mixed.edges.push(Edge::new("fetch", "set"));
+        }
+        let id = runs::start(
+            &pool,
+            &registry,
+            tenant,
+            Start {
+                draft: Some(&mixed),
+                pinned_input: false,
+                stop_before_target: true,
+                ..request
+            },
+        )
+        .await
+        .unwrap();
+        let run = queue::claim_next(&pool, "pin-test").await.unwrap().unwrap();
+        assert_eq!(
+            run_once(&pool, &registry, LIMITS, run).await,
+            Outcome::Succeeded
+        );
+        sqlx::query("UPDATE runs SET heartbeat_at=now()-interval '100 seconds' WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant).bind(id).execute(&pool).await.unwrap();
+        assert_eq!(queue::requeue_stale(&pool, 60, 10).await.unwrap(), 1);
+        let resumed = queue::claim_next(&pool, "pin-reclaim")
+            .await
+            .unwrap()
+            .unwrap();
+        let claim = resumed.claim();
+        assert_eq!(
+            run_once(&pool, &registry, LIMITS, resumed).await,
+            Outcome::Succeeded
+        );
+        queue::finish(&pool, claim, RunStatus::Succeeded, None)
+            .await
+            .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), expected);
+    }
+    server.abort();
 }
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
@@ -1774,6 +1974,7 @@ async fn loads_input_before_target_and_reuses_it_to_test_only_the_target(pool: P
         trigger_node: None,
         target_node: Some("set"),
         stop_before_target: true,
+        pinned_input: false,
         reuse_run: None,
         historical: None,
         breakpoint_nodes: &[],
@@ -2388,6 +2589,7 @@ async fn dispatches_error_flow_once_and_copies_outputs_for_retry(pool: PgPool) {
             trigger_node: None,
             target_node: Some("after"),
             stop_before_target: true,
+            pinned_input: false,
             reuse_run: None,
             historical: None,
             breakpoint_nodes: &[],
@@ -2426,6 +2628,7 @@ async fn dispatches_error_flow_once_and_copies_outputs_for_retry(pool: PgPool) {
             trigger_node: None,
             target_node: None,
             stop_before_target: false,
+            pinned_input: false,
             reuse_run: None,
             historical: Some(runs::HistoricalSource {
                 run: claim.id,

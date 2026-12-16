@@ -348,7 +348,11 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
             .map(|key| key.public().id())
             .unwrap_or_default(),
         registration_shutdown.clone(),
-        registry.capabilities(),
+        {
+            let mut capabilities = registry.capabilities();
+            capabilities.push(wormation_engine::PIN_INPUT_CAPABILITY.into());
+            capabilities
+        },
     ));
 
     let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(config.concurrency));

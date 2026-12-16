@@ -31,6 +31,7 @@ pub struct ClaimedRun {
     pub trigger_node: Option<String>,
     pub stop_node: Option<String>,
     pub stop_before_target: bool,
+    pub pinned_input: bool,
     pub history_test: bool,
     pub breakpoint_nodes: Option<Vec<String>>,
     pub mode: String,
@@ -83,6 +84,7 @@ pub struct Start<'a> {
     pub settings: Option<&'a FlowSettings>,
     pub stop_node: Option<&'a str>,
     pub stop_before_target: bool,
+    pub pinned_input: bool,
     pub version: Option<i64>,
     pub trace_detail: bool,
     pub history_source: Option<(Uuid, &'a str)>,
@@ -100,6 +102,7 @@ impl<'a> Start<'a> {
             settings: None,
             stop_node: None,
             stop_before_target: false,
+            pinned_input: false,
             version: None,
             trace_detail: false,
             history_source: None,
@@ -125,7 +128,7 @@ pub async fn enqueue<'e>(
          "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition, trace_parent, data_policy,
                             trigger_node, response_mode, response_until, settings, stop_node, flow_version, variables,
                             trace_detail, stop_before_target, history_run_id, history_node_id, history_test,
-                            breakpoint_nodes, internal_table_access, internal_table_actor)
+                            breakpoint_nodes, internal_table_access, internal_table_actor, pinned_input)
           SELECT f.tenant_id, f.id, $3, $4,
                    CASE WHEN $16::uuid IS NULL THEN $5 ELSE
                        (SELECT input FROM runs WHERE tenant_id = f.tenant_id AND flow_id = f.id AND id = $16)
@@ -139,7 +142,7 @@ pub async fn enqueue<'e>(
                      rustmation_variables(f.tenant_id, effective.settings), $14, $15, $16, $17,
                      $16::uuid IS NOT NULL AND $12::text IS NOT NULL, $18,
                      CASE WHEN $4 = 'manual' THEN $19 WHEN $6::jsonb IS NULL THEN coalesce(p.internal_table_access, 0) ELSE 0 END,
-                     CASE WHEN $4 = 'manual' THEN $20 WHEN $6::jsonb IS NULL THEN p.internal_table_actor END
+                     CASE WHEN $4 = 'manual' THEN $20 WHEN $6::jsonb IS NULL THEN p.internal_table_actor END, $21
            FROM (SELECT * FROM flows WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
                    AND archive_id IS NULL FOR SHARE) f
            LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
@@ -169,6 +172,7 @@ pub async fn enqueue<'e>(
     .bind((!start.breakpoint_nodes.is_empty()).then_some(start.breakpoint_nodes))
     .bind(start.table_authority.access.code())
     .bind(start.table_authority.actor)
+    .bind(start.pinned_input)
     .fetch_optional(executor)
     .await?)
 }
@@ -182,7 +186,7 @@ macro_rules! claim_sql {
          WHERE ", $predicate, "
            RETURNING id, tenant_id, flow_id, input, definition, attempts, trace_parent, trigger_node, stop_node, stop_before_target, mode,
                       settings, variables, started_at, heartbeat_at AS claimed_at, trace_detail, parallel_nodes, awaited_by_parent,
-                       package_test_entry, history_test, breakpoint_nodes, internal_table_access,
+                       package_test_entry, history_test, pinned_input, breakpoint_nodes, internal_table_access,
                       response_mode IS NOT NULL AS response_expected,
                      EXISTS (SELECT 1 FROM node_runs n WHERE n.tenant_id = runs.tenant_id
                          AND n.run_id = runs.id) AS has_progress,
@@ -400,12 +404,27 @@ pub enum RetryResult {
 
 #[derive(sqlx::FromRow)]
 pub struct ReuseSource {
+    pub pinned_input: bool,
     pub definition: Json<FlowDefinition>,
     pub input: Json<Value>,
     pub trigger_node: Option<String>,
     pub manual: bool,
     pub variables: Json<Value>,
     pub environment: Option<String>,
+}
+
+/// Read only the immutable mode before preflight. Lock and recheck the full
+/// checkpoint later, without holding a connection across other pool queries.
+pub async fn uses_pinned_input(pool: &PgPool, tenant: Uuid, flow: Uuid, id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT pinned_input FROM runs WHERE tenant_id=$1 AND flow_id=$2 AND id=$3",
+    )
+    .bind(tenant)
+    .bind(flow)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .unwrap_or(false))
 }
 
 pub async fn reuse_source<'e>(
@@ -416,7 +435,7 @@ pub async fn reuse_source<'e>(
     historical: bool,
 ) -> Result<Option<ReuseSource>> {
     Ok(sqlx::query_as(
-        "SELECT definition, CASE WHEN $4 THEN '{}'::jsonb ELSE input END AS input,
+        "SELECT pinned_input, definition, CASE WHEN $4 THEN '{}'::jsonb ELSE input END AS input,
                 trigger_node, mode = 'manual' AS manual, variables, settings->>'environment' AS environment FROM runs
          WHERE tenant_id = $1 AND flow_id = $2 AND id = $3 AND status IN ('succeeded','failed','cancelled')
            AND data_policy <> 'none' AND NOT (data_policy = 'on_error' AND status = 'succeeded')
@@ -571,7 +590,7 @@ pub async fn retry_authorized(
     let run: Uuid = sqlx::query_scalar(
         "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition,
                             trace_parent, data_policy, trigger_node, settings, retry_of, stop_node, flow_version, variables,
-                            trace_detail, stop_before_target, internal_table_access, internal_table_actor)
+                            trace_detail, stop_before_target, internal_table_access, internal_table_actor, pinned_input)
          SELECT r.tenant_id, r.flow_id, r.trigger, 'manual', r.input,
                 CASE WHEN $3 THEN f.definition ELSE r.definition END, $4, 'full',
                 CASE WHEN $3 AND r.definition <> f.definition THEN NULL ELSE r.trigger_node END,
@@ -579,7 +598,7 @@ pub async fn retry_authorized(
                  CASE WHEN $3 AND r.definition <> f.definition THEN NULL ELSE r.stop_node END,
                  CASE WHEN $3 THEN f.draft_version ELSE r.flow_version END,
                  CASE WHEN $3 THEN rustmation_variables(r.tenant_id, f.settings) ELSE r.variables END,
-                 r.trace_detail, r.stop_before_target, $5, $6
+                 r.trace_detail, r.stop_before_target, $5, $6, r.pinned_input
          FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
          WHERE r.tenant_id = $1 AND r.id = $2 RETURNING id",
     )

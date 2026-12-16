@@ -47,6 +47,7 @@ pub struct Start<'a> {
     pub trigger_node: Option<&'a str>,
     pub target_node: Option<&'a str>,
     pub stop_before_target: bool,
+    pub pinned_input: bool,
     pub reuse_run: Option<Uuid>,
     pub historical: Option<HistoricalSource<'a>>,
     pub breakpoint_nodes: &'a [String],
@@ -99,15 +100,78 @@ pub async fn start_authorized(
         ));
     }
     let definition = input.draft.unwrap_or(&saved.definition.0);
-    let table_scope = input
-        .historical
-        .filter(|source| source.mode == HistoricalMode::TestNode)
-        .map(|source| definition.run_scope(source.node, false))
+    let historical = input.historical;
+    if input.pinned_input
+        && (input.draft.is_none()
+            || input.stop_before_target
+            || input.reuse_run.is_some()
+            || historical.is_some()
+            || !input.breakpoint_nodes.is_empty()
+            || input.target_node.is_none())
+    {
+        return Err(Error::Invalid("Pinned input requires a draft target without history, reuse, breakpoints or stop-before".into()));
+    }
+    let reuse_pins = if let Some(id) = input.reuse_run {
+        queue::uses_pinned_input(pool, tenant, input.flow, id).await?
+    } else {
+        false
+    };
+    let mut planned_trigger = input.trigger_node;
+    let plan = if let Some(target) = input.target_node.filter(|_| {
+        input.pinned_input
+            || reuse_pins
+            || (input.stop_before_target
+                && definition
+                    .nodes
+                    .iter()
+                    .any(|n| !n.disabled && !n.pin_data.is_empty()))
+    }) {
+        if planned_trigger.is_none() {
+            let path = definition.path_to(target);
+            let mut candidates = definition
+                .nodes
+                .iter()
+                .filter(|n| path.contains(n.id.as_str()) && registry.is_trigger(&n.kind));
+            planned_trigger = candidates.next().map(|n| n.id.as_str());
+            if candidates.next().is_some() {
+                return Err(Error::Invalid(
+                    "choose which upstream trigger to use for loading input".into(),
+                ));
+            }
+        }
+        planned_trigger.and_then(|id| definition.pin_plan(id, target, !input.stop_before_target))
+    } else {
+        None
+    };
+    if input.pinned_input && !plan.as_ref().is_some_and(|p| p.direct && p.has_items) {
+        return Err(Error::Invalid(
+            "Test requires nonempty direct pinned input".into(),
+        ));
+    }
+    if reuse_pins && plan.is_none() {
+        return Err(Error::Conflict("Pinned inputs changed; use Load input"));
+    }
+    if plan.is_some()
+        && !wormation_db::workers::supports(pool, wormation_engine::PIN_INPUT_CAPABILITY).await?
+    {
+        return Err(Error::Conflict(
+            "Upgrade all online workers before using pinned input",
+        ));
+    }
+    let table_scope = plan
+        .as_ref()
+        .map(|p| p.steps.difference(&p.sources).copied().collect())
         .or_else(|| {
             input
-                .target_node
-                .filter(|_| input.stop_before_target)
-                .map(|target| definition.run_scope(target, true))
+                .historical
+                .filter(|source| source.mode == HistoricalMode::TestNode)
+                .map(|source| definition.run_scope(source.node, false))
+                .or_else(|| {
+                    input
+                        .target_node
+                        .filter(|_| input.stop_before_target)
+                        .map(|target| definition.run_scope(target, true))
+                })
         });
     crate::internal_tables::check_execution_scope(
         pool,
@@ -131,7 +195,6 @@ pub async fn start_authorized(
             "breakpoints require a draft test and up to 50 valid node IDs".into(),
         ));
     }
-    let historical = input.historical;
     if historical.is_some()
         && (input.draft.is_none()
             || input.stop_before_target
@@ -164,6 +227,23 @@ pub async fn start_authorized(
         definition
             .validate_through(registry, source.node)
             .map_err(|error| Error::Invalid(error.to_string()))?;
+    } else if let Some(plan) = &plan {
+        let target = input
+            .target_node
+            .and_then(|id| definition.node(id))
+            .filter(|n| !registry.is_trigger(&n.kind) && n.kind != "core.note")
+            .ok_or_else(|| Error::Invalid("Pinned input requires a non-trigger target".into()))?;
+        if input.draft.is_none()
+            || (input.stop_before_target && input.reuse_run.is_some())
+            || (!input.stop_before_target && (target.disabled || !target.pin_data.is_empty()))
+        {
+            return Err(Error::Invalid(
+                "Load a draft without reuse; test an enabled, unpinned node".into(),
+            ));
+        }
+        definition
+            .validate_pin_plan(registry, &target.id, plan)
+            .map_err(|e| Error::Invalid(e.to_string()))?;
     } else if input.stop_before_target {
         let target = input
             .target_node
@@ -187,8 +267,16 @@ pub async fn start_authorized(
         .iter()
         .any(|n| n.kind == "ai.agent" && !n.config["skills"].is_null())
     {
-        wormation_db::agent_skills::validate(&mut *pool.acquire().await?, tenant, definition)
-            .await?;
+        wormation_db::agent_skills::validate_nodes(
+            &mut *pool.acquire().await?,
+            tenant,
+            definition.nodes.iter().filter(|n| {
+                plan.as_ref().is_none_or(|p| {
+                    p.steps.contains(n.id.as_str()) && !p.sources.contains(n.id.as_str())
+                })
+            }),
+        )
+        .await?;
     }
     wormation_db::flows::validate_error_flow(pool, tenant, Some(input.flow), input.settings)
         .await?;
@@ -204,6 +292,9 @@ pub async fn start_authorized(
     // Replayed ancestors, disabled steps and pinned data need no live credentials.
     let executing = definition.nodes.iter().filter(|node| {
         let id = node.id.as_str();
+        if plan.as_ref().is_some_and(|p| !p.steps.contains(id)) {
+            return false;
+        }
         if node.disabled || !node.pin_data.is_empty() {
             return false;
         }
@@ -228,13 +319,15 @@ pub async fn start_authorized(
     };
     let source_id = historical.map(|source| source.run).or(input.reuse_run);
     let source = if let (Some(tx), Some(id)) = (&mut tx, source_id) {
-        Some(
-            queue::reuse_source(&mut **tx, tenant, input.flow, id, historical.is_some())
-                .await?
-                .ok_or(Error::Conflict(
-                    "select a finished run with retained output from this flow",
-                ))?,
-        )
+        let source = queue::reuse_source(&mut **tx, tenant, input.flow, id, historical.is_some())
+            .await?
+            .ok_or(Error::Conflict(
+                "select a finished run with retained output from this flow",
+            ))?;
+        if input.reuse_run.is_some() && source.pinned_input != reuse_pins {
+            return Err(Error::Conflict("Input checkpoint changed; use Load input"));
+        }
+        Some(source)
     } else {
         None
     };
@@ -253,7 +346,7 @@ pub async fn start_authorized(
         None
     };
     let trigger_node = match (
-        historical_trigger.or(input.trigger_node),
+        historical_trigger.or(planned_trigger),
         path.as_ref().filter(|_| input.stop_before_target),
     ) {
         (None, Some(path)) => {
@@ -289,6 +382,7 @@ pub async fn start_authorized(
         settings: input.settings.or(Some(&saved.settings.0)),
         stop_node: history_test.map(|source| source.node).or(input.target_node),
         stop_before_target: input.stop_before_target,
+        pinned_input: plan.is_some(),
         trace_detail: (input.trace_detail && input.draft.is_some())
             || !input.breakpoint_nodes.is_empty(),
         history_source: historical.map(|source| (source.run, source.node)),
@@ -318,6 +412,15 @@ pub async fn start_authorized(
             "reusing output requires a target node".into(),
         ));
     };
+    if let Some(plan) = &plan {
+        let old = source.definition.pin_plan(&trigger.id, target, true);
+        if !old.is_some_and(|p| p.steps == plan.steps && p.sources == plan.sources) {
+            return Err(Error::Conflict(
+                "Pinned input wiring changed; use Load input",
+            ));
+        }
+        path.clone_from(&plan.steps);
+    }
     if historical.is_none() || history_test.is_some() {
         path.remove(target);
     }
@@ -335,7 +438,13 @@ pub async fn start_authorized(
         .select_trigger(registry, source.trigger_node.as_deref())
         .map_err(|error| Error::Invalid(error.to_string()))?;
     if old_trigger.id != trigger.id
-        || !compatible(definition, &source.definition, &path, source.manual)
+        || !compatible(
+            definition,
+            &source.definition,
+            &path,
+            source.manual,
+            plan.as_ref(),
+        )
         || !definition
             .incoming(target)
             .eq(source.definition.incoming(target))
@@ -445,11 +554,19 @@ fn compatible(
     old: &FlowDefinition,
     path: &std::collections::HashSet<&str>,
     source_manual: bool,
+    plan: Option<&wormation_engine::PinPlan<'_>>,
 ) -> bool {
     path.iter().all(|id| {
         let Some((a, b)) = current.node(id).zip(old.node(id)) else {
             return false;
         };
+        if plan.is_some_and(|p| p.sources.contains(id)) {
+            return a.kind == b.kind
+                && a.behavior_version == b.behavior_version
+                && a.pin_data == b.pin_data
+                && !b.disabled
+                && source_manual;
+        }
         a.kind == b.kind
             && a.behavior_version == b.behavior_version
             && a.disabled == b.disabled

@@ -315,7 +315,10 @@ impl RunService for RunApi {
         if req.get_ref().draft.is_some() {
             auth::require_scope(&req, wormation_auth::Scope::FlowsWrite)?;
         }
-        if !req.get_ref().reuse_run_id.is_empty() || req.get_ref().historical_source.is_some() {
+        if req.get_ref().pinned_input
+            || !req.get_ref().reuse_run_id.is_empty()
+            || req.get_ref().historical_source.is_some()
+        {
             auth::require_scope(&req, wormation_auth::Scope::RunsRead)?;
         }
         let req = req.into_inner();
@@ -403,6 +406,7 @@ impl RunService for RunApi {
                 target_node: (!req.target_node_id.is_empty())
                     .then_some(req.target_node_id.as_str()),
                 stop_before_target: req.stop_before_target,
+                pinned_input: req.pinned_input,
                 reuse_run: (!req.reuse_run_id.is_empty())
                     .then(|| parse_id(&req.reuse_run_id))
                     .transpose()?,
@@ -433,14 +437,24 @@ impl RunService for RunApi {
         } else {
             &input.port
         };
-        let Some((_, items)) = runs::pin_output(&self.state.pool, tenant, id, &input.node_id, port)
-            .await
-            .map_err(db_err)?
+        let Some((_, items)) = runs::pin_output(
+            &self.state.pool,
+            tenant,
+            id,
+            &input.node_id,
+            port,
+            input.max_bytes,
+        )
+        .await
+        .map_err(db_err)?
         else {
             return Err(Status::not_found("no retained items on this port"));
         };
-        let items = items
-            .ok_or_else(|| Status::resource_exhausted("pinning is limited to 1 MiB per node"))?;
+        let items = items.ok_or_else(|| {
+            Status::resource_exhausted(
+                "Pin budget exceeded. Paste a smaller sample in Manage pins.",
+            )
+        })?;
         Ok(Response::new(pb::GetNodePinResponse {
             items_json: items.0.to_string(),
         }))

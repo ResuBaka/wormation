@@ -43,6 +43,16 @@ pub struct FlowDefinition {
     pub edges: Vec<Edge>,
 }
 
+pub const PIN_INPUT_CAPABILITY: &str = "draft:pinned-input:v1";
+
+/// A structural plan only. Item payloads stay in the snapshot and per-port store.
+pub struct PinPlan<'a> {
+    pub sources: HashSet<&'a str>,
+    pub steps: HashSet<&'a str>,
+    pub direct: bool,
+    pub has_items: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     /// Unique within the flow.
@@ -300,6 +310,94 @@ impl FlowDefinition {
         path
     }
 
+    /// Only draft input loads and their explicit tests opt into cutting edges.
+    pub fn pin_plan<'a>(
+        &'a self,
+        trigger: &'a str,
+        target: &'a str,
+        include_target: bool,
+    ) -> Option<PinPlan<'a>> {
+        let nodes: HashMap<_, _> = self.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let mut incoming = HashMap::<&str, Vec<&Edge>>::new();
+        let mut outgoing = HashMap::<&str, Vec<&str>>::new();
+        for edge in &self.edges {
+            incoming.entry(&edge.to).or_default().push(edge);
+            outgoing.entry(&edge.from).or_default().push(&edge.to);
+        }
+        let mut reachable = HashSet::new();
+        let mut pending = vec![trigger];
+        while let Some(id) = pending.pop() {
+            if reachable.insert(id) {
+                pending.extend(outgoing.get(id).into_iter().flatten().copied());
+            }
+        }
+        let mut sources = HashSet::new();
+        let mut steps = HashSet::new();
+        let parents = |id: &str| {
+            incoming
+                .get(id)
+                .into_iter()
+                .flatten()
+                .filter(|e| reachable.contains(e.from.as_str()))
+        };
+        pending.extend(parents(target).map(|e| e.from.as_str()));
+        while let Some(id) = pending.pop() {
+            if !steps.insert(id) {
+                continue;
+            }
+            let node = nodes.get(id)?;
+            if !node.disabled && !node.pin_data.is_empty() {
+                sources.insert(id);
+            } else {
+                pending.extend(parents(id).map(|e| e.from.as_str()));
+            }
+        }
+        if sources.is_empty() {
+            return None;
+        }
+        let direct = sources.len() == steps.len();
+        let has_items = parents(target).any(|e| {
+            nodes[e.from.as_str()]
+                .pin_data
+                .get(&e.from_port)
+                .is_some_and(|items| !items.is_empty())
+        });
+        if include_target {
+            steps.insert(target);
+        }
+        Some(PinPlan {
+            sources,
+            steps,
+            direct,
+            has_items,
+        })
+    }
+
+    pub fn validate_pin_plan(
+        &self,
+        catalog: &dyn NodeCatalog,
+        target: &str,
+        plan: &PinPlan<'_>,
+    ) -> Result<Vec<&Node>, ValidationError> {
+        self.validate_scoped_plan(catalog, Some(target), false, Some(plan))
+    }
+
+    pub fn execution_scope<'a>(
+        &'a self,
+        trigger: Option<&'a str>,
+        target: &'a str,
+        before: bool,
+        pinned: bool,
+    ) -> HashSet<&'a str> {
+        if pinned {
+            return trigger
+                .and_then(|id| self.pin_plan(id, target, !before))
+                .map(|p| p.steps)
+                .unwrap_or_default();
+        }
+        self.run_scope(target, before)
+    }
+
     /// Full validation: graph structure, node types, trigger roots, and
     /// that every edge connects existing ports.
     pub fn validate(&self, catalog: &dyn NodeCatalog) -> Result<Vec<&Node>, ValidationError> {
@@ -327,6 +425,16 @@ impl FlowDefinition {
         catalog: &dyn NodeCatalog,
         target: Option<&str>,
         stop_before: bool,
+    ) -> Result<Vec<&Node>, ValidationError> {
+        self.validate_scoped_plan(catalog, target, stop_before, None)
+    }
+
+    fn validate_scoped_plan(
+        &self,
+        catalog: &dyn NodeCatalog,
+        target: Option<&str>,
+        stop_before: bool,
+        plan: Option<&PinPlan<'_>>,
     ) -> Result<Vec<&Node>, ValidationError> {
         let order = self.execution_order()?;
         let scope = target.map(|target| self.run_scope(target, stop_before));
@@ -363,7 +471,23 @@ impl FlowDefinition {
             {
                 return Err(ValidationError::CannotDisable(node.id.clone()));
             }
-            if !node.disabled {
+            if !node.disabled
+                && plan.is_none_or(|p| {
+                    p.steps.contains(node.id.as_str()) && !p.sources.contains(node.id.as_str())
+                })
+            {
+                if let Some(plan) = plan {
+                    for id in catalog.references(node) {
+                        if !plan.steps.contains(id.as_str()) {
+                            return Err(ValidationError::InvalidType {
+                                node: node.id.clone(),
+                                reason: format!(
+                                    "Reference to `{id}` is unavailable behind a pin. Unpin the source or supply a different fixture."
+                                ),
+                            });
+                        }
+                    }
+                }
                 catalog
                     .check_config(node)
                     .map_err(|reason| ValidationError::InvalidType {
@@ -573,6 +697,74 @@ mod tests {
 
     fn edge(from: &str, to: &str) -> Edge {
         Edge::new(from, to)
+    }
+
+    #[test]
+    fn draft_pin_plans_match_editor() {
+        #[derive(Deserialize)]
+        struct Case {
+            edges: Vec<String>,
+            pins: Vec<String>,
+            disabled: Option<String>,
+            steps: HashSet<String>,
+            direct: bool,
+        }
+        let fixtures = include_str!("../../../admin-ui/src/flow/pin-fixtures.json");
+        for case in serde_json::from_str::<Vec<Case>>(fixtures).unwrap() {
+            let graph = FlowDefinition {
+                nodes: ["s", "a", "b", "p", "q", "t", "c", "other"]
+                    .map(|id| {
+                        let mut n = node(id, "noop");
+                        if case.pins.contains(&n.id) {
+                            n.pin_data
+                                .insert("main".into(), vec![serde_json::json!({})]);
+                        }
+                        n.disabled = case.disabled.as_deref() == Some(id);
+                        n
+                    })
+                    .into(),
+                edges: case
+                    .edges
+                    .iter()
+                    .map(|e| {
+                        let (a, b) = e.split_once(':').unwrap();
+                        edge(a, b)
+                    })
+                    .collect(),
+            };
+            let plan = graph.pin_plan("s", "t", false);
+            assert_eq!(plan.as_ref().is_some_and(|p| p.direct), case.direct);
+            assert_eq!(
+                plan.map(|p| p.steps).unwrap_or_default(),
+                case.steps.iter().map(String::as_str).collect()
+            );
+        }
+    }
+
+    #[test]
+    fn pinned_merge_keeps_edge_order_and_never_falls_back_to_live_ports() {
+        let mut graph = FlowDefinition {
+            nodes: vec![node("s", "start"), node("p", "if"), node("t", "merge")],
+            edges: vec![
+                edge("s", "p"),
+                edge("p", "t").ports("false", "input2"),
+                edge("p", "t").ports("true", "input1"),
+            ],
+        };
+        graph.nodes[1].pin_data.insert("false".into(), vec![]);
+        let plan = graph.pin_plan("s", "t", true).unwrap();
+        assert!(plan.direct && !plan.has_items);
+        assert_eq!(
+            graph
+                .incoming("t")
+                .map(|e| e.to_port.as_str())
+                .collect::<Vec<_>>(),
+            ["input2", "input1"]
+        );
+        graph.nodes[1]
+            .pin_data
+            .insert("true".into(), vec![serde_json::json!({})]);
+        assert!(graph.pin_plan("s", "t", true).unwrap().has_items);
     }
 
     #[test]

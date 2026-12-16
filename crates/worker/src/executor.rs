@@ -87,11 +87,27 @@ pub async fn run(
     let mut linked_sources = BTreeSet::new();
     let definition = &run.definition.0;
     let input_target = run.stop_node.as_deref().filter(|_| run.stop_before_target);
-    let scope = run
+    let mut scope = run
         .stop_node
         .as_deref()
-        .filter(|_| run.stop_before_target || run.history_test)
-        .map(|target| definition.run_scope(target, run.stop_before_target));
+        .filter(|_| run.stop_before_target || run.history_test || run.pinned_input)
+        .map(|target| {
+            definition.execution_scope(
+                run.trigger_node.as_deref(),
+                target,
+                run.stop_before_target,
+                run.pinned_input,
+            )
+        });
+    if run.pinned_input
+        && let Some(live) = &mut scope
+    {
+        for node in &definition.nodes {
+            if !node.disabled && !node.pin_data.is_empty() {
+                live.remove(node.id.as_str());
+            }
+        }
+    }
     if let Err(error) = wormation_app::internal_tables::check_execution_scope(
         pool,
         run.tenant_id,
@@ -193,11 +209,29 @@ pub async fn run(
 impl Execution<'_> {
     async fn walk(&mut self, run: &queue::ClaimedRun) -> anyhow::Result<Outcome> {
         let definition = &run.definition.0;
-        let validation = match run.stop_node.as_deref() {
-            Some(target) if run.stop_before_target => {
+        let plan = if run.pinned_input {
+            let Some(plan) = run
+                .trigger_node
+                .as_deref()
+                .zip(run.stop_node.as_deref())
+                .and_then(|(trigger, target)| {
+                    definition.pin_plan(trigger, target, !run.stop_before_target)
+                })
+            else {
+                return Ok(Outcome::Failed("Invalid pinned input scope".into()));
+            };
+            Some(plan)
+        } else {
+            None
+        };
+        let validation = match (run.stop_node.as_deref(), plan.as_ref()) {
+            (Some(target), Some(plan)) => definition.validate_pin_plan(self.registry, target, plan),
+            (Some(target), _) if run.stop_before_target => {
                 definition.validate_before(self.registry, target)
             }
-            Some(target) if run.history_test => definition.validate_through(self.registry, target),
+            (Some(target), _) if run.history_test => {
+                definition.validate_through(self.registry, target)
+            }
             _ => definition.validate(self.registry),
         };
         let order = match validation {
@@ -214,7 +248,8 @@ impl Execution<'_> {
             return Ok(Outcome::Cancelled);
         }
         // The option stays present after consuming the last breakpoint.
-        if run.breakpoint_nodes.is_none()
+        if !run.pinned_input
+            && run.breakpoint_nodes.is_none()
             && (run.settings.0.parallel_nodes || run.parallel_nodes == Some(true))
         {
             let parallel = if let Some(recorded) = run.parallel_nodes {
@@ -257,10 +292,14 @@ impl Execution<'_> {
             incoming.entry(&edge.to).or_default().push(edge);
         }
         let mut completed: HashMap<String, PortCounts> = HashMap::new();
-        let only = run
-            .stop_node
-            .as_deref()
-            .map(|target| definition.run_scope(target, run.stop_before_target));
+        let only = run.stop_node.as_deref().map(|target| {
+            definition.execution_scope(
+                run.trigger_node.as_deref(),
+                target,
+                run.stop_before_target,
+                run.pinned_input,
+            )
+        });
 
         for node in order {
             if only
@@ -306,7 +345,12 @@ impl Execution<'_> {
                         .is_some_and(|count| *count > 0)
                 })
                 .collect();
-            if node.id != trigger.id && inputs.is_empty() {
+            if node.id != trigger.id
+                && inputs.is_empty()
+                && !plan
+                    .as_ref()
+                    .is_some_and(|p| p.sources.contains(node.id.as_str()))
+            {
                 queue::node_skipped(self.pool, self.claim, &node.id).await?;
                 continue;
             }
